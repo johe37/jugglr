@@ -163,6 +163,20 @@ export async function act(action: Action, opts: { key?: string; quiet?: boolean 
   }
 }
 
+/** Worktree branches being made, by the workspace they come from. An entry stays until the hub's state has the new workspace, or the start fails. */
+export const [creating, setCreating] = createSignal<Record<string, { branch: string; workspace?: string }>>({});
+
+const dropCreating = (parent: string) => setCreating(({ [parent]: _, ...rest }) => rest);
+
+export async function startBranch(parent: string, branch: string): Promise<ActionResult> {
+  setCreating((c) => ({ ...c, [parent]: { branch } }));
+  const r = await act({ type: "start_branch", workspace: parent, branch }, { key: `start_branch:${parent}` });
+  const workspace = r.ok ? r.workspace : null;
+  if (workspace && !raw?.workspaces.some((w) => w.name === workspace)) setCreating((c) => ({ ...c, [parent]: { branch, workspace } }));
+  else dropCreating(parent);
+  return r;
+}
+
 // ---- Live state
 
 /** What a close removes, hidden at once. An entry stays until the hub's state no longer has it, or the close fails. */
@@ -196,6 +210,7 @@ function visible(s: State): State {
 }
 
 function prune(s: State) {
+  for (const [parent, c] of Object.entries(creating())) if (c.workspace && s.workspaces.some((w) => w.name === c.workspace)) dropCreating(parent);
   for (const [name, h] of hidden.workspaces) if (h.done && !s.workspaces.some((w) => w.name === name)) hidden.workspaces.delete(name);
   for (const [id, h] of hidden.windows) if (h.done && !s.workspaces.some((w) => w.windows.some((x) => x.id === id))) hidden.windows.delete(id);
   for (const [name, o] of orders) {

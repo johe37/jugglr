@@ -186,6 +186,8 @@ export interface Workspace {
   name: string;
   path: string;
   short_path: string;
+  /** The workspace where this worktree branch's base is checked out. */
+  parent: string | null;
   git: Git | null;
   mr: Mr | null;
   windows: Win[];

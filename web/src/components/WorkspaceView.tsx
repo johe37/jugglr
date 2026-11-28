@@ -1,6 +1,6 @@
 import { For, Show, batch, createEffect, createMemo, createSignal, lazy, onCleanup, onMount, untrack } from "solid-js";
 import { type Agent, type GitFile, type Win, type Workspace } from "../api";
-import { act, ask, backTo, closeWindow as closeWin, closeWorkspace as closeWs, draft, forgetLastWindow, go, hasAgent, isBusy, lastWindow, moveWindow, noAgent, openDiff, closeDiff, pinDiff, diffId, diffLabel, diffTabs, isDiff, modes, setModes, state, store, toast } from "../store";
+import { act, ask, backTo, closeWindow as closeWin, closeWorkspace as closeWs, draft, forgetLastWindow, go, hasAgent, isBusy, lastWindow, moveWindow, noAgent, openDiff, closeDiff, pinDiff, diffId, diffLabel, diffTabs, isDiff, modes, setModes, startBranch, state, store, toast } from "../store";
 import { pipelineTone } from "../gitlab";
 import { cls, layoutChar, modelName, worst } from "../util";
 import { DiffPane } from "./ChangesReview";
@@ -165,7 +165,7 @@ function SidePanel(p: { ws: Workspace }) {
       confirm: "Start",
       run: (branch) =>
         branch &&
-        act({ type: "start_branch", workspace: p.ws.name, branch }, { key: `start_branch:${p.ws.name}` }).then(
+        startBranch(p.ws.name, branch).then(
           (r) => r.ok && r.workspace && go({ view: "workspace", name: r.workspace, window: r.window ?? null }),
         ),
     });

@@ -27,6 +27,8 @@ pub struct GitStatus {
     /// Commits on this branch that the base lacks, and commits on the base since this branch was made.
     pub base_ahead: u32,
     pub base_behind: u32,
+    /// The worktree where the base is checked out, so the page can show this one under it.
+    pub base_dir: Option<String>,
 }
 
 fn git(cwd: &str, args: &[&str]) -> Option<String> {
@@ -188,6 +190,7 @@ impl GitCache {
             let mut it = counts.split_whitespace().map(|n| n.parse().unwrap_or(0));
             st.base_ahead = it.next().unwrap_or(0);
             st.base_behind = it.next().unwrap_or(0);
+            st.base_dir = checked_out(repo, &base).map(|d| crate::tmux::canonical(&d));
             st.base = Some(base);
         }
         if self.gens.lock().unwrap().get(repo).copied() == generation {

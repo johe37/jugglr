@@ -1,6 +1,6 @@
 //! The JSON the page renders, built from a Snapshot.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::process::Command;
 
 use serde_json::{Value, json};
@@ -167,7 +167,7 @@ fn running(pid: u32) -> Option<String> {
     Some(if line.chars().count() > 60 { format!("{}…", line.chars().take(60).collect::<String>()) } else { line })
 }
 
-fn workspace(ws: &Workspace, snap: &Snapshot) -> Value {
+fn workspace(ws: &Workspace, snap: &Snapshot, by_dir: &HashMap<String, &str>) -> Value {
     let windows: Vec<Value> = ws
         .windows
         .iter()
@@ -191,6 +191,8 @@ fn workspace(ws: &Workspace, snap: &Snapshot) -> Value {
         "name": ws.name,
         "path": ws.path,
         "short_path": shorten(&ws.path),
+        // The workspace where this worktree branch's base is checked out.
+        "parent": ws.git.as_ref().and_then(|g| by_dir.get(g.base_dir.as_deref()?)).filter(|&&n| n != ws.name),
         "git": ws.git.as_ref().map(git),
         "mr": ws.mr.as_ref().map(|m| mr(m, Some(ws))),
         "windows": windows,
@@ -245,8 +247,10 @@ fn agent(a: &Agent) -> Value {
 
 pub fn state(snap: &Snapshot, cfg: &Config) -> Value {
     let usage = snap.usage.as_ref().map(|u| json!({"five_hour": u.five_hour, "seven_day": u.seven_day}));
+    // Canonical, like base_dir, since a session's path can go through a symlink such as /home.
+    let by_dir: HashMap<String, &str> = snap.workspaces.iter().map(|w| (crate::tmux::canonical(&w.path), w.name.as_str())).collect();
     json!({
-        "workspaces": snap.workspaces.iter().map(|w| workspace(w, snap)).collect::<Vec<_>>(),
+        "workspaces": snap.workspaces.iter().map(|w| workspace(w, snap, &by_dir)).collect::<Vec<_>>(),
         "agents": snap.agents.iter().map(agent).collect::<Vec<_>>(),
         "usage": usage,
         "agent": {

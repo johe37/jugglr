@@ -1,9 +1,9 @@
-import { For, Show, createMemo, createSignal, onCleanup } from "solid-js";
-import type { Agent, UsageWindow } from "../api";
-import { act, chatWorkspace, readStored, writeStored, closeChat, closeDiff, pinDiff, diffId, diffLabel, diffTabs, closeWindow, closeWorkspace, connection, go, href, now, isBusy, newChat, openPalette, reopen, route, setPrefix, setSettingsOpen, state, store } from "../store";
+import { type JSX, For, Show, createMemo, createSignal, onCleanup } from "solid-js";
+import type { Agent, UsageWindow, Workspace } from "../api";
+import { act, chatWorkspace, readStored, writeStored, closeChat, closeDiff, pinDiff, diffId, diffLabel, diffTabs, closeWindow, closeWorkspace, connection, creating, go, href, now, isBusy, newChat, openPalette, reopen, route, setPrefix, setSettingsOpen, state, store } from "../store";
 import { showFiveHour, showWeekly, tabsMode } from "../settings";
 import { MOD, alive, cls, until, worst } from "../util";
-import { Bot, Chat, ChevronDown, Cog, FileDiff, Folder, Git, Keyboard, PanelLeft, Plus, Search, X } from "./icons";
+import { Bot, Branch, Chat, ChevronDown, Cog, FileDiff, Folder, Git, Keyboard, PanelLeft, Plus, Search, X } from "./icons";
 import { stored, toggleNav } from "../layout";
 import { attention } from "../gitlab";
 import { IconButton, Spinner, StatusDot, kindIcon, SectionTitle, Ago } from "./ui";
@@ -104,6 +104,19 @@ function Meter(p: { label: string; w: UsageWindow }) {
 export function Sidebar(p: { onNavigate?: () => void }) {
   const r = route;
   const workspaces = createMemo(() => state.workspaces.filter((w) => w.path !== state.chat_dir).sort((a, b) => a.name.localeCompare(b.name)));
+  // A worktree branch sits under the workspace where its base is checked out. Only one level deep,
+  // so a chain or a loop of bases still shows every workspace.
+  const nesting = createMemo(() => {
+    const byName = new Map(workspaces().map((w) => [w.name, w]));
+    const roots: Workspace[] = [];
+    const kids = new Map<string, Workspace[]>();
+    for (const w of workspaces()) {
+      const p = w.parent ? byName.get(w.parent) : undefined;
+      if (p && !(p.parent && byName.has(p.parent))) kids.set(p.name, [...(kids.get(p.name) ?? []), w]);
+      else roots.push(w);
+    }
+    return { roots, kids };
+  });
   const chats = createMemo(() => {
     const ws = chatWorkspace();
     return ws ? ws.windows.filter((w) => w.kind === "agent").map((win) => ({ ws, win })) : [];
@@ -228,12 +241,14 @@ export function Sidebar(p: { onNavigate?: () => void }) {
           onAdd={() => openPalette("open")}
         />
         <Show when={workspacesOpen()}>
-          <For each={workspaces()} fallback={<div class="px-2.5 py-2 text-sm text-fg-3">No workspaces open. Press O to open one.</div>}>
-            {(w) => {
+          <For each={nesting().roots} fallback={<div class="px-2.5 py-2 text-sm text-fg-3">No workspaces open. Press O to open one.</div>}>
+            {function item(w: Workspace): JSX.Element {
               const agents = () => store.byWorkspace().get(w.name) ?? [];
               const waiting = () => agents().filter((a) => a.status === "waiting").length;
               const tree = () => tabsMode() !== "tabs" && w.windows.length > (tabsMode() === "tree" ? 0 : 1);
               const open = () => isExpanded(w.name);
+              const kids = () => nesting().kids.get(w.name) ?? [];
+              const nested = () => !!w.parent && !!nesting().kids.get(w.parent)?.includes(w);
               return (
                 <div>
                   <div
@@ -269,8 +284,14 @@ export function Sidebar(p: { onNavigate?: () => void }) {
                         <Show when={w.git?.branch}>
                           <div class="truncate text-xs text-fg-3">
                             {w.git!.branch}
-                            <Show when={w.git!.base}>
+                            <Show when={w.git!.base && !nested()}>
                               <span> ← {w.git!.base}</span>
+                            </Show>
+                            <Show when={w.git!.base && w.git!.base_ahead}>
+                              <span class="text-accent" title={`${w.git!.base_ahead} commit${w.git!.base_ahead === 1 ? "" : "s"} to merge into ${w.git!.base}`}>
+                                {" "}
+                                ↑{w.git!.base_ahead}
+                              </span>
                             </Show>
                             <Show when={w.git!.dirty}>
                               <span class="text-waiting"> · {w.git!.dirty}</span>
@@ -384,6 +405,20 @@ export function Sidebar(p: { onNavigate?: () => void }) {
                           );
                         }}
                       </For>
+                    </div>
+                  </Show>
+                  <Show when={kids().length || creating()[w.name]}>
+                    <div class="mb-1 ml-[13px] flex flex-col gap-px border-l border-line pl-1.5">
+                      <For each={kids()}>{item}</For>
+                      <Show when={creating()[w.name]?.branch}>
+                        {(branch) => (
+                          <div class="flex h-8 animate-fade-in items-center gap-2 pl-2.5 text-sm text-fg-3" title={`Making ${branch()} from ${w.git?.branch ?? w.name} in a new worktree`}>
+                            <Spinner size={11} />
+                            <Branch size={12} />
+                            <span class="truncate">Creating {branch()}…</span>
+                          </div>
+                        )}
+                      </Show>
                     </div>
                   </Show>
                 </div>
