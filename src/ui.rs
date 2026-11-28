@@ -1734,7 +1734,7 @@ fn draw_modal(f: &mut Frame, app: &mut App, area: Rect) {
         Modal::Branch { path, base, input } => {
             let rect = centered(area, 72, 8);
             f.render_widget(Clear, rect);
-            let block = modal_block(&format!("New branch from {base}"));
+            let block = modal_block(&format!("New worktree branch from {base}"));
             let inner = block.inner(rect).inner(Margin::new(1, 0));
             f.render_widget(block, rect);
             let field = Rect { y: inner.y + 1, height: 1, ..inner };

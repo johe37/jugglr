@@ -134,7 +134,7 @@ function SidePanel(p: { ws: Workspace }) {
     // Mirrors git::branch_dir: next to the checkout, named after it and the branch.
     const dir = (name: string) => `${p.ws.short_path.replace(/\/+$/, "")}-${(name || "<name>").replaceAll("/", "-")}`;
     ask({
-      title: `New branch from ${from}`,
+      title: `New worktree branch from ${from}`,
       input: { placeholder: "Branch name", note: (name) => `Worktree: ${dir(name)}. The agent starts there; Merge back puts it into ${from}.` },
       confirm: "Start",
       run: (branch) =>
@@ -218,8 +218,8 @@ function SidePanel(p: { ws: Workspace }) {
                 </Button>
               </Show>
             </Show>
-            <Button size="sm" variant="secondary" class="w-full" loading={isBusy(`start_branch:${p.ws.name}`)} onClick={newBranch} title="A new branch in its own worktree, with an agent">
-              <Plus size={13} /> New branch from {g()!.branch}
+            <Button size="sm" variant="secondary" class="w-full" loading={isBusy(`start_branch:${p.ws.name}`)} onClick={newBranch} title="Makes a branch in a separate worktree and starts an agent there. This checkout stays as it is.">
+              <Plus size={13} /> New worktree branch from {g()!.branch}
             </Button>
           </section>
         </Show>
