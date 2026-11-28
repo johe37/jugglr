@@ -98,6 +98,25 @@ export function Confirm() {
                     aria-label={i().placeholder}
                     class="mt-3 h-8 w-full rounded-md border border-line-strong bg-panel px-2 font-mono text-sm outline-none placeholder:text-fg-3 focus:border-accent/60"
                   />
+                  <Show when={i().suggest?.(text().trim()).length}>
+                    <div class="mt-2 max-h-52 overflow-y-auto rounded-lg border border-line bg-panel p-1" role="listbox">
+                      <For each={i().suggest!(text().trim())}>
+                        {(s) => (
+                          <button
+                            role="option"
+                            class="flex w-full items-baseline gap-3 rounded-md px-2 py-1 text-left text-fg-2 hover:bg-hover hover:text-fg"
+                            onClick={() => {
+                              setText(s.value);
+                              confirm();
+                            }}
+                          >
+                            <span class="min-w-0 truncate font-mono text-sm">{s.label}</span>
+                            <span class="ml-auto shrink-0 text-xs text-fg-3">{s.detail}</span>
+                          </button>
+                        )}
+                      </For>
+                    </div>
+                  </Show>
                   <Show when={i().note}>{(note) => <p class="mt-1.5 text-sm text-fg-3">{note()(text().trim())}</p>}</Show>
                 </>
               )}
@@ -112,7 +131,7 @@ export function Confirm() {
                 disabled={!!c().input && !text().trim()}
                 onClick={confirm}
               >
-                {c().confirm}
+                {typeof c().confirm === "function" ? (c().confirm as (t: string) => string)(text().trim()) : (c().confirm as string)}
               </Button>
             </div>
           </div>

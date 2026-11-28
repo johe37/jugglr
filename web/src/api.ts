@@ -301,6 +301,7 @@ export type Action =
   | { type: "open_workspace"; path: string; kind?: "agent" | "shell" | "nvim" }
   | { type: "close_workspace"; workspace: string }
   | { type: "start_branch"; workspace: string; branch: string }
+  | { type: "open_branch"; workspace: string; branch: string }
   | { type: "merge_back"; workspace: string }
   | { type: "close_window"; window: string }
   | { type: "move_window"; window: string; before: string | null }
@@ -370,4 +371,10 @@ export async function getJSON<T>(url: string): Promise<T> {
 export function wsURL(path: string): string {
   const proto = location.protocol === "https:" ? "wss:" : "ws:";
   return `${proto}//${location.host}${path}`;
+}
+
+/** Local and remote branches, newest first; a local one names the worktree that has it checked out. */
+export interface Branches {
+  current: string | null;
+  branches: [kind: "local" | "remote", name: string, ref: string, worktree: string | null][];
 }

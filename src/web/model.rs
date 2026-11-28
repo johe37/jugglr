@@ -425,13 +425,16 @@ pub fn commit_files(path: &str, sha: &str) -> Value {
 /// Local and remote branches as [kind, name, full ref], most recently committed first.
 pub fn branches(path: &str) -> Value {
     let Some(root) = toplevel(path) else { return json!({"current": null, "branches": []}) };
-    let out = git_out(&root, &["for-each-ref", "--sort=-committerdate", "--format=%(refname)", "refs/heads", "refs/remotes"]).unwrap_or_default();
+    let out = git_out(&root, &["for-each-ref", "--sort=-committerdate", "--format=%(refname)%09%(worktreepath)", "refs/heads", "refs/remotes"]).unwrap_or_default();
     let list: Vec<Value> = out
         .lines()
-        .filter(|r| !r.ends_with("/HEAD"))
-        .filter_map(|r| {
+        .filter_map(|l| {
+            let (r, worktree) = l.split_once('\t').unwrap_or((l, ""));
+            if r.ends_with("/HEAD") {
+                return None;
+            }
             let (kind, name) = r.strip_prefix("refs/heads/").map(|n| ("local", n)).or_else(|| r.strip_prefix("refs/remotes/").map(|n| ("remote", n)))?;
-            Some(json!([kind, name, r]))
+            Some(json!([kind, name, r, (!worktree.is_empty()).then_some(worktree)]))
         })
         .collect();
     let current = git_out(&root, &["symbolic-ref", "-q", "HEAD"]).map(|s| s.trim().to_string()).filter(|s| !s.is_empty());

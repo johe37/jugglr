@@ -1,6 +1,6 @@
 import { For, Show, batch, createEffect, createMemo, createSignal, lazy, onCleanup, onMount, untrack } from "solid-js";
-import { type Agent, type GitFile, type Win, type Workspace } from "../api";
-import { act, ask, backTo, closeWindow as closeWin, closeWorkspace as closeWs, draft, forgetLastWindow, go, hasAgent, isBusy, lastWindow, moveWindow, noAgent, openDiff, closeDiff, pinDiff, diffId, diffLabel, diffTabs, isDiff, modes, setModes, startBranch, state, store, toast } from "../store";
+import { getJSON, type Agent, type Branches, type GitFile, type Win, type Workspace } from "../api";
+import { act, ask, backTo, closeWindow as closeWin, closeWorkspace as closeWs, draft, forgetLastWindow, go, hasAgent, isBusy, lastWindow, moveWindow, noAgent, openDiff, closeDiff, pinDiff, diffId, diffLabel, diffTabs, isDiff, modes, setModes, startBranch, state, store, tilde, toast } from "../store";
 import { pipelineTone } from "../gitlab";
 import { cls, layoutChar, modelName, worst } from "../util";
 import { DiffPane } from "./ChangesReview";
@@ -159,15 +159,58 @@ function SidePanel(p: { ws: Workspace }) {
     const from = g()!.branch!;
     // Mirrors git::branch_dir: next to the checkout, named after it and the branch.
     const dir = (name: string) => `${p.ws.short_path.replace(/\/+$/, "")}-${(name || "<name>").replaceAll("/", "-")}`;
+    const [list, setList] = createSignal<Branches["branches"]>([]);
+    getJSON<Branches>(`/api/branches?path=${encodeURIComponent(p.ws.path)}`).then((b) => setList(b.branches), () => {});
+    // Local branches first; a remote one only when no local branch has its name, as git then makes one that tracks it.
+    const existing = () => {
+      const names = new Set(list().flatMap(([kind, name]) => (kind === "local" ? [name] : [])));
+      const out: { name: string; worktree: string | null; remote: string | null }[] = [];
+      for (const [kind, name, , worktree] of list()) {
+        if (kind === "local") {
+          if (name !== from) out.push({ name, worktree, remote: null });
+          continue;
+        }
+        const [remote, short] = [name.slice(0, name.indexOf("/")), name.slice(name.indexOf("/") + 1)];
+        if (!names.has(short)) {
+          names.add(short);
+          out.push({ name: short, worktree: null, remote });
+        }
+      }
+      return out;
+    };
+    const find = (name: string) => existing().find((b) => b.name === name);
+    const workspaceAt = (path: string | null) => (path ? state.workspaces.find((w) => w.path === path) : undefined);
+    const detail = (b: ReturnType<typeof find> & {}) => (workspaceAt(b.worktree) ? "open" : b.worktree ? "worktree" : (b.remote ?? "branch"));
+    const note = (name: string) => {
+      const b = find(name);
+      if (!name) return `Pick a branch, or type a name for a new one from ${from}.`;
+      if (!b) return `New branch from ${from} in ${dir(name)}. The agent starts there; Merge back puts it into ${from}.`;
+      const ws = workspaceAt(b.worktree);
+      if (ws) return `Goes to the workspace ${ws.name}.`;
+      if (b.worktree) return `Opens a workspace in ${tilde(b.worktree)}.`;
+      return `Checks out ${b.remote ? `${b.remote}/${name}` : name} in ${dir(name)}.`;
+    };
+    const open = (branch: string) =>
+      act({ type: "open_branch", workspace: p.ws.name, branch }, { key: `start_branch:${p.ws.name}` }).then(
+        (r) => r.ok && (r.workspace ? go({ view: "workspace", name: r.workspace, window: null }) : r.path && go({ view: "open", path: r.path })),
+      );
     ask({
-      title: `New worktree branch from ${from}`,
-      input: { placeholder: "Branch name", note: (name) => `Worktree: ${dir(name)}. The agent starts there; Merge back puts it into ${from}.` },
-      confirm: "Start",
-      run: (branch) =>
-        branch &&
-        startBranch(p.ws.name, branch).then(
-          (r) => r.ok && r.workspace && go({ view: "workspace", name: r.workspace, window: r.window ?? null }),
-        ),
+      title: "Worktree branch",
+      input: {
+        placeholder: "Branch name",
+        note,
+        suggest: (q) =>
+          existing()
+            .filter((b) => b.name.toLowerCase().includes(q.toLowerCase()))
+            .slice(0, 50)
+            .map((b) => ({ value: b.name, label: b.name, detail: detail(b) })),
+      },
+      confirm: (name) => (find(name) ? "Open" : "Start"),
+      run: (branch) => {
+        if (!branch) return;
+        if (find(branch)) return void open(branch);
+        void startBranch(p.ws.name, branch).then((r) => r.ok && r.workspace && go({ view: "workspace", name: r.workspace, window: r.window ?? null }));
+      },
     });
   };
   const mergeBack = () => {
@@ -244,8 +287,8 @@ function SidePanel(p: { ws: Workspace }) {
                 </Button>
               </Show>
             </Show>
-            <Button size="sm" variant="secondary" class="w-full" loading={isBusy(`start_branch:${p.ws.name}`)} onClick={newBranch} title={`Makes a branch from ${g()!.branch} in a separate worktree and starts an agent there. This checkout stays as it is.`}>
-              <Plus size={13} /> New worktree branch
+            <Button size="sm" variant="secondary" class="w-full" loading={isBusy(`start_branch:${p.ws.name}`)} onClick={newBranch} title={`Opens a branch in its own worktree, or makes a new one from ${g()!.branch} and starts an agent there. This checkout stays as it is.`}>
+              <Plus size={13} /> Worktree branch…
             </Button>
           </section>
         </Show>

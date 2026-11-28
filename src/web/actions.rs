@@ -34,6 +34,8 @@ pub enum Action {
     CloseWorkspace { workspace: String },
     /// Make branch from the workspace's branch in its own worktree, and open a workspace there with the agent.
     StartBranch { workspace: String, branch: String },
+    /// Open the worktree that has branch, checking it out next to the workspace when none has it.
+    OpenBranch { workspace: String, branch: String },
     /// Put the workspace's branch on top of the branch it was started from, and move that branch to it.
     MergeBack { workspace: String },
     CloseWindow { window: String },
@@ -432,6 +434,11 @@ pub fn run(hub: &Hub, action: Action) -> Result<Done, String> {
             let (name, command) = (crate::app::window_name("agent"), crate::app::window_command("agent"));
             let (session, w) = new_workspace(&dir, &name, command.as_deref())?;
             Ok(Done { message: Some(format!("Started {} from {base} in {}", branch.trim(), shorten(&dir))), workspace: Some(session), window: w, path: Some(dir) })
+        }
+        Action::OpenBranch { workspace, branch } => {
+            let path = workspace_path(hub, &workspace)?;
+            let dir = tmux::canonical(&crate::git::open_branch(&path, branch.trim())?);
+            Ok(Done { workspace: open_for(hub, &dir), path: Some(dir), ..Done::default() })
         }
         Action::MergeBack { workspace } => {
             let ws = hub.snapshot().workspaces.iter().find(|w| w.name == workspace).cloned().ok_or("This workspace is gone")?;

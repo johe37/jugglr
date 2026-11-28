@@ -308,6 +308,23 @@ pub fn start_branch(cwd: &str, branch: &str) -> Result<(String, String), String>
     Ok((d, base))
 }
 
+/// The worktree that has branch checked out, made next to the checkout at cwd when there is none.
+/// A branch only on a remote gets a local branch that tracks it. Unlike `start_branch`, no base is set.
+pub fn open_branch(cwd: &str, branch: &str) -> Result<String, String> {
+    run(cwd, 5, "git", &["check-ref-format", "--branch", branch]).map_err(|_| format!("'{branch}' is not a valid branch name"))?;
+    if let Some(dir) = checked_out(cwd, branch) {
+        return Ok(dir);
+    }
+    let root = run(cwd, 5, "git", &["rev-parse", "--show-toplevel"])?.trim().to_string();
+    let dir = branch_dir(&root, branch);
+    if dir.exists() {
+        return Err(format!("{} is in the way", crate::config::shorten(&dir.display().to_string())));
+    }
+    let d = dir.display().to_string();
+    run(cwd, 60, "git", &["worktree", "add", "-q", &d, branch])?;
+    Ok(d)
+}
+
 /// The worktree that has branch checked out.
 fn checked_out(cwd: &str, branch: &str) -> Option<String> {
     let want = format!("branch refs/heads/{branch}");
@@ -462,6 +479,26 @@ mod tests {
         assert_eq!(st(None, &["origin"]).push_remote(), Some("origin"));
         assert_eq!(st(None, &["origin", "fork"]).push_remote(), None, "two remotes and no upstream: ask");
         assert_eq!(st(None, &[]).push_remote(), None);
+    }
+
+    #[test]
+    fn opens_existing_branches_in_worktrees() {
+        let dir = std::env::temp_dir().join(format!("jugglr-open-branch-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let main = dir.join("main");
+        std::fs::create_dir_all(&main).unwrap();
+        let m = main.to_str().unwrap();
+        let sh = |args: &[&str]| run(m, 30, "git", args).unwrap();
+        sh(&["init", "-q", "-b", "main"]);
+        sh(&["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "first"]);
+        sh(&["branch", "feature"]);
+        let wt = open_branch(m, "feature").unwrap();
+        assert_eq!(wt, branch_dir(m, "feature").display().to_string());
+        assert_eq!(base_of(m, "feature"), None);
+        assert_eq!(open_branch(m, "feature").unwrap(), wt, "the worktree is found again");
+        assert_eq!(open_branch(&wt, "main").unwrap(), m, "a branch checked out elsewhere opens there");
+        assert!(open_branch(m, "missing").is_err());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

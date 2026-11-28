@@ -1,6 +1,6 @@
 import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, type JSX } from "solid-js";
 import { Portal } from "solid-js/web";
-import { getJSON, type Commit, type Workspace } from "../api";
+import { getJSON, type Branches, type Commit, type Workspace } from "../api";
 import { act, agentLabel, copy, go, hasAgent, openDiff, toast } from "../store";
 import { cls } from "../util";
 import { ArrowDown, ArrowUp, Branch, Check, Chevron, ChevronDown, Copy, FileDiff, Menu, Refresh, Search, Sparkles, X } from "./icons";
@@ -18,11 +18,6 @@ interface Page {
   ahead?: number;
   behind?: number;
   error?: string;
-}
-
-interface Branches {
-  current: string | null;
-  branches: [kind: "local" | "remote", name: string, ref: string][];
 }
 
 const FILE_TONE: Record<string, string> = { M: "text-waiting", A: "text-add", D: "text-del", R: "text-working" };

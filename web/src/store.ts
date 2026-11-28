@@ -599,12 +599,18 @@ export const [draft, setDraft] = createSignal<{ agent: string; text: string } | 
 export const [confirmBox, setConfirmBox] = createSignal<{
   title: string;
   body?: string;
-  confirm: string;
+  /** The button's label; with an input it may depend on the text. */
+  confirm: string | ((text: string) => string);
   danger?: boolean;
   /** Options to pick one of before confirming; the first is chosen at the start. */
   choices?: string[];
   /** A text field; run gets its text, and confirming needs some. note says what the text leads to. */
-  input?: { placeholder: string; note?: (text: string) => string };
+  input?: {
+    placeholder: string;
+    note?: (text: string) => string;
+    /** Values to pick instead of typing, for the text so far. Picking one confirms it. */
+    suggest?: (text: string) => { value: string; label: string; detail?: string }[];
+  };
   run: (choice?: string) => void;
 } | null>(null);
 /** Chat or terminal for each agent window you switched; the others follow agentView. */
