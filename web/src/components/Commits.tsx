@@ -2,6 +2,7 @@ import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, type 
 import { Portal } from "solid-js/web";
 import { getJSON, type Branches, type Commit, type Workspace } from "../api";
 import { act, agentLabel, ask, copy, go, hasAgent, openDiff, toast } from "../store";
+import { COLORS, emptyGraph, graph, type GraphRow, type GraphState } from "../graph";
 import { cls } from "../util";
 import { ArrowDown, ArrowUp, Branch, Check, Chevron, ChevronDown, Copy, FileDiff, Menu, Refresh, Search, Sparkles, Trash, Undo, X } from "./icons";
 import { Ago, SectionTitle, Spinner } from "./ui";
@@ -28,6 +29,45 @@ const REF_TONE: Record<string, string> = {
   remote: "bg-working-soft text-working",
   tag: "bg-waiting-soft text-waiting",
 };
+
+const LANE = 10;
+/** The node is level with the title's middle. */
+const NODE_Y = 13;
+const BEND = NODE_Y + 12;
+const LANE_COLOR = ["var(--accent)", "var(--working)", "var(--idle)", "var(--waiting)", "var(--danger)"];
+if (LANE_COLOR.length !== COLORS) throw new Error("LANE_COLOR must have COLORS entries");
+
+/** One row's part of the graph. Its lanes stretch down to the row's bottom, however tall the row grows. */
+function GraphCell(p: { row: GraphRow; cols: number; merge: boolean; title?: string }) {
+  const x = (col: number) => col * LANE + LANE / 2 + 1;
+  const stroke = (l: { color: number; dim: boolean }) => ({ stroke: LANE_COLOR[l.color], "stroke-opacity": l.dim ? 0.35 : 1 });
+  const curve = (x1: number, y1: number, x2: number, y2: number) => `M${x1} ${y1}C${x1} ${(y1 + y2) / 2} ${x2} ${(y1 + y2) / 2} ${x2} ${y2}`;
+  return (
+    <div class="relative shrink-0" style={{ width: `${p.cols * LANE + 2}px` }} aria-hidden="true">
+      <svg class="absolute inset-0 h-full w-full" fill="none" stroke-width="1.5">
+        <For each={p.row.through}>{(l) => <line x1={x(l.from)} y1="0" x2={x(l.to)} y2="100%" style={stroke(l)} />}</For>
+        <For each={p.row.into}>{(l) => <path d={curve(x(l.from), 0, x(l.to), NODE_Y)} style={stroke(l)} />}</For>
+        <For each={p.row.out}>
+          {(l) =>
+            l.from === l.to ? (
+              <line x1={x(l.from)} y1={NODE_Y} x2={x(l.to)} y2="100%" style={stroke(l)} />
+            ) : (
+              <>
+                <path d={curve(x(l.from), NODE_Y, x(l.to), BEND)} style={stroke(l)} />
+                <line x1={x(l.to)} y1={BEND} x2={x(l.to)} y2="100%" style={stroke(l)} />
+              </>
+            )
+          }
+        </For>
+        <circle cx={x(p.row.col)} cy={NODE_Y} r={p.merge ? 4 : 3.5} fill={p.merge ? "var(--panel)" : LANE_COLOR[p.row.color]} stroke={LANE_COLOR[p.row.color]} opacity={p.row.dim ? 0.45 : 1}>
+          <Show when={p.title}>
+            <title>{p.title}</title>
+          </Show>
+        </circle>
+      </svg>
+    </div>
+  );
+}
 
 /** A list fixed to the screen at a point, so the scrolling side panel never cuts it off. */
 /** anchor is the button that opens it: a press there must not close it just before the click opens it again. */
@@ -257,7 +297,7 @@ export function Commits(p: { ws: Workspace }) {
   };
   const drop = (c: Commit, keep: boolean) => {
     // Unknown while searching: the list then skips commits.
-    const later = query() ? null : items().indexOf(c);
+    const later = query() ? null : items().slice(0, items().indexOf(c)).filter((_, i) => rows()[i]?.col === 0).length;
     const pushed = !c.unpushed && !!p.ws.git?.upstream ? " It is already pushed: the next push must force." : "";
     const s = (n: number) => (n === 1 ? "" : "s");
     const body = keep
@@ -276,8 +316,23 @@ export function Commits(p: { ws: Workspace }) {
   const browse = ([kind, name]: Ref) => {
     setRev(kind === "tag" ? `refs/tags/${name}` : kind === "remote" ? `refs/remotes/${name}` : name === "HEAD" ? null : `refs/heads/${name}`);
   };
-  // Own commits come first on the first-parent line, so the branch starts after the last of them.
-  const forkAt = (i: number) => !query() && i > 0 && items()[i - 1].own && !items()[i].own;
+  // Drawn on from where the last page ended, while the commits above are the same objects.
+  let drawn: { list: Commit[]; dimmed: boolean; rows: GraphRow[]; state: GraphState } = { list: [], dimmed: false, rows: [], state: emptyGraph() };
+  const rows = createMemo(() => {
+    if (query()) return [];
+    const list = items();
+    // Only a branch with commits of its own tones down those it shares with base.
+    const dimmed = !!page().ahead;
+    const n = drawn.list.length;
+    const keep = dimmed === drawn.dimmed && n <= list.length && drawn.list.every((c, i) => c === list[i]);
+    const from = keep ? n : 0;
+    const g = graph(list.slice(from), keep ? drawn.state : emptyGraph(), (i) => dimmed && !list[from + i].own);
+    drawn = { list, dimmed, rows: keep ? [...drawn.rows, ...g.rows] : g.rows, state: g.state };
+    return drawn.rows;
+  });
+  // The branch's own first-parent line, which a search shows alone. Only its commits can be taken off the branch.
+  const onLine = (c: Commit) => !!query() || rows()[items().indexOf(c)]?.col === 0;
+  const cols = createMemo(() => rows().reduce((m, r) => Math.max(m, r.lanesIn, r.lanesOut, r.col + 1), 1));
 
   const revLabel = () => {
     const r = rev();
@@ -413,100 +468,94 @@ export function Commits(p: { ws: Workspace }) {
       <div class="flex flex-col">
         <For each={items()} fallback={<div class="px-2 py-3 text-sm text-fg-3">{loading() ? <Spinner size={14} /> : empty()}</div>}>
           {(c, i) => (
-            <div>
-              <Show when={forkAt(i())}>
-                <div class="my-1 flex items-center gap-2 px-1 text-xs text-fg-3">
-                  <span class="h-px flex-1 bg-line" />
-                  <span class="min-w-0 truncate">
-                    branched from <span class="font-mono">{page().base}</span>
-                  </span>
-                  <span class="h-px flex-1 bg-line" />
-                </div>
+            <div class="flex">
+              <Show when={rows()[i()]}>
+                {(r) => <GraphCell row={r()} cols={cols()} merge={(c.parents?.length ?? 0) > 1} title={r().dim ? `On ${page().base}` : undefined} />}
               </Show>
-              <div
-                class={cls(
-                  "group flex min-w-0 items-start gap-1 rounded-md border-l-2 px-1 py-1 hover:bg-hover",
-                  c.own ? "border-accent" : "border-transparent",
-                  menu()?.c.sha === c.sha && "bg-hover",
-                )}
-                title={c.own ? `Not on ${page().base}` : undefined}
-                onContextMenu={(e) => (e.preventDefault(), setMenu({ x: e.clientX, y: e.clientY, c }))}
-              >
-                <button
-                  class="mt-0.5 grid size-4 shrink-0 place-items-center text-fg-3 hover:text-fg"
-                  aria-label={open().has(c.sha) ? "Hide files" : "Show files"}
-                  aria-expanded={open().has(c.sha)}
-                  onClick={() => toggle(c.sha)}
+              <div class="min-w-0 flex-1">
+                <div
+                  class={cls(
+                    "group flex min-w-0 items-start gap-1 rounded-md px-1 py-1 hover:bg-hover",
+                    menu()?.c.sha === c.sha && "bg-hover",
+                  )}
+                  onContextMenu={(e) => (e.preventDefault(), setMenu({ x: e.clientX, y: e.clientY, c }))}
                 >
-                  <Chevron size={12} class={cls("transition-transform", open().has(c.sha) && "rotate-90")} />
-                </button>
-                <button class="min-w-0 flex-1 text-left" title={c.message ? `${c.title}\n\n${c.message}` : c.title} onClick={() => show(c, null)} onDblClick={() => show(c, null, false)}>
-                  <div class="truncate text-sm text-fg">{c.title}</div>
-                  <div class="flex min-w-0 items-center gap-1 text-xs text-fg-3">
-                    <span class="font-mono">{c.short}</span>
-                    <Show when={c.message}>
-                      <span title="Has a description">
-                        <Menu size={11} />
+                  <button
+                    class="mt-0.5 grid size-4 shrink-0 place-items-center text-fg-3 hover:text-fg"
+                    aria-label={open().has(c.sha) ? "Hide files" : "Show files"}
+                    aria-expanded={open().has(c.sha)}
+                    onClick={() => toggle(c.sha)}
+                  >
+                    <Chevron size={12} class={cls("transition-transform", open().has(c.sha) && "rotate-90")} />
+                  </button>
+                  <button class="min-w-0 flex-1 text-left" title={c.message ? `${c.title}\n\n${c.message}` : c.title} onClick={() => show(c, null)} onDblClick={() => show(c, null, false)}>
+                    <div class="truncate text-sm text-fg">{c.title}</div>
+                    <div class="flex min-w-0 items-center gap-1 text-xs text-fg-3">
+                      <span class="font-mono">{c.short}</span>
+                      <Show when={c.message}>
+                        <span title="Has a description">
+                          <Menu size={11} />
+                        </span>
+                      </Show>
+                      <Show when={c.unpushed}>
+                        <span title="Not pushed" class="text-waiting">
+                          <ArrowUp size={11} />
+                        </span>
+                      </Show>
+                      <span class="min-w-0 truncate">
+                        · {c.author} · <Ago ts={c.created} suffix />
                       </span>
-                    </Show>
-                    <Show when={c.unpushed}>
-                      <span title="Not pushed" class="text-waiting">
-                        <ArrowUp size={11} />
-                      </span>
-                    </Show>
-                    <span class="min-w-0 truncate">
-                      · {c.author} · <Ago ts={c.created} suffix />
-                    </span>
+                    </div>
+                  </button>
+                  <button
+                    class="mt-0.5 grid size-5 shrink-0 place-items-center rounded text-fg-3 opacity-0 hover:bg-raised hover:text-fg focus:opacity-100 group-hover:opacity-100"
+                    aria-label="Copy SHA"
+                    title={`Copy ${c.sha}`}
+                    onClick={() => copy(c.sha, c.short)}
+                  >
+                    <Copy size={12} />
+                  </button>
+                </div>
+                <Show when={c.refs?.length}>
+                  <div class="mb-0.5 ml-6 flex flex-wrap gap-1">
+                    <For each={c.refs}>
+                      {(r) => (
+                        <button
+                          class={cls("max-w-full truncate rounded px-1 font-mono text-[11px] leading-4 hover:brightness-110", REF_TONE[r[0]] ?? REF_TONE.local)}
+                          title={r[0] === "tag" ? `Tag ${r[1]}: show its history` : `Show ${r[1]}`}
+                          onClick={() => browse(r as Ref)}
+                        >
+                          {r[0] === "tag" ? `# ${r[1]}` : r[1]}
+                        </button>
+                      )}
+                    </For>
                   </div>
-                </button>
-                <button
-                  class="mt-0.5 grid size-5 shrink-0 place-items-center rounded text-fg-3 opacity-0 hover:bg-raised hover:text-fg focus:opacity-100 group-hover:opacity-100"
-                  aria-label="Copy SHA"
-                  title={`Copy ${c.sha}`}
-                  onClick={() => copy(c.sha, c.short)}
-                >
-                  <Copy size={12} />
-                </button>
+                </Show>
+                <Show when={open().has(c.sha)}>
+                  <div class="mb-1 ml-5 flex flex-col">
+                    <Show when={files()[c.sha]} fallback={<div class="px-1.5 py-0.5"><Spinner size={12} /></div>}>
+                      {(list) => (
+                        <For each={list()} fallback={<div class="px-1.5 py-0.5 text-sm text-fg-3">No files</div>}>
+                          {([code, file]) => {
+                            const i = file.lastIndexOf("/");
+                            return (
+                              <button class="flex min-w-0 items-center gap-2 rounded-md px-1.5 py-0.5 text-left hover:bg-hover" title={file} onClick={() => show(c, file)} onDblClick={() => show(c, file, false)}>
+                                <span class={cls("w-3 shrink-0 text-center font-mono text-xs font-semibold", FILE_TONE[code] ?? "text-fg-2")}>{code}</span>
+                                <span class="min-w-0 truncate font-mono text-sm">
+                                  <span class="text-fg">{file.slice(i + 1)}</span>
+                                  <Show when={i > 0}>
+                                    <span class="ml-1.5 text-fg-3">{file.slice(0, i)}</span>
+                                  </Show>
+                                </span>
+                              </button>
+                            );
+                          }}
+                        </For>
+                      )}
+                    </Show>
+                  </div>
+                </Show>
               </div>
-              <Show when={c.refs?.length}>
-                <div class="mb-0.5 ml-6 flex flex-wrap gap-1">
-                  <For each={c.refs}>
-                    {(r) => (
-                      <button
-                        class={cls("max-w-full truncate rounded px-1 font-mono text-[11px] leading-4 hover:brightness-110", REF_TONE[r[0]] ?? REF_TONE.local)}
-                        title={r[0] === "tag" ? `Tag ${r[1]}: show its history` : `Show ${r[1]}`}
-                        onClick={() => browse(r as Ref)}
-                      >
-                        {r[0] === "tag" ? `# ${r[1]}` : r[1]}
-                      </button>
-                    )}
-                  </For>
-                </div>
-              </Show>
-              <Show when={open().has(c.sha)}>
-                <div class="mb-1 ml-5 flex flex-col">
-                  <Show when={files()[c.sha]} fallback={<div class="px-1.5 py-0.5"><Spinner size={12} /></div>}>
-                    {(list) => (
-                      <For each={list()} fallback={<div class="px-1.5 py-0.5 text-sm text-fg-3">No files</div>}>
-                        {([code, file]) => {
-                          const i = file.lastIndexOf("/");
-                          return (
-                            <button class="flex min-w-0 items-center gap-2 rounded-md px-1.5 py-0.5 text-left hover:bg-hover" title={file} onClick={() => show(c, file)} onDblClick={() => show(c, file, false)}>
-                              <span class={cls("w-3 shrink-0 text-center font-mono text-xs font-semibold", FILE_TONE[code] ?? "text-fg-2")}>{code}</span>
-                              <span class="min-w-0 truncate font-mono text-sm">
-                                <span class="text-fg">{file.slice(i + 1)}</span>
-                                <Show when={i > 0}>
-                                  <span class="ml-1.5 text-fg-3">{file.slice(0, i)}</span>
-                                </Show>
-                              </span>
-                            </button>
-                          );
-                        }}
-                      </For>
-                    )}
-                  </Show>
-                </div>
-              </Show>
             </div>
           )}
         </For>
@@ -535,7 +584,7 @@ export function Commits(p: { ws: Workspace }) {
                 <MenuItem icon={<Copy size={14} />} label="Copy SHA" run={() => copy(m.c.sha, "SHA")} close={close} />
                 <MenuItem label="Copy short SHA" run={() => copy(m.c.short, "short SHA")} close={close} />
                 <MenuItem label="Copy message" run={() => copy(m.c.message ? `${m.c.title}\n\n${m.c.message}` : m.c.title, "message")} close={close} />
-                <Show when={!rev()}>
+                <Show when={!rev() && onLine(m.c)}>
                   <div class="my-1 h-px bg-line" />
                   <MenuItem icon={<Undo size={14} />} label="Uncommit, keep changes" run={() => drop(m.c, true)} close={close} />
                   <MenuItem icon={<Trash size={14} />} label="Drop commit" run={() => drop(m.c, false)} close={close} />

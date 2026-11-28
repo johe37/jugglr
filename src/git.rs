@@ -271,6 +271,11 @@ pub fn drop_commit(cwd: &str, sha: &str, keep: bool) -> Result<String, String> {
     run(cwd, 5, "git", &["merge-base", "--is-ancestor", sha, "HEAD"]).map_err(|_| "The commit is not on the checked-out branch".to_string())?;
     let parent = format!("{sha}^");
     run(cwd, 5, "git", &["rev-parse", "--verify", "--quiet", &parent]).map_err(|_| "It is the first commit: there is nothing to go back to".to_string())?;
+    // A commit of a merged branch: resetting to its parent would leave the branch.
+    let line = run(cwd, 5, "git", &["rev-list", "--first-parent", &format!("{parent}..HEAD")]).unwrap_or_default();
+    if !line.lines().any(|l| l == sha || l.starts_with(sha)) {
+        return Err("The commit came in with a merge: it is not on the branch's own line".into());
+    }
     let short = run(cwd, 5, "git", &["rev-parse", "--short", sha])?.trim().to_string();
     let later: u32 = run(cwd, 5, "git", &["rev-list", "--count", &format!("{sha}..HEAD")])?.trim().parse().unwrap_or(0);
     if keep {
@@ -606,6 +611,13 @@ mod tests {
         let c3 = sh(&["rev-parse", "HEAD~2"]).trim().to_string();
         assert!(drop_commit(d, &c3, false).is_err(), "c2 changes the file c makes");
         assert_eq!(log(), "c2\nd\nc\na\n", "nothing changed");
+
+        sh(&["checkout", "-q", "-b", "side", "HEAD~1"]);
+        let side = commit("s", "1");
+        sh(&["checkout", "-q", "main"]);
+        sh(&["merge", "-q", "--no-ff", "-m", "merge side", "side"]);
+        assert!(drop_commit(d, &side, true).is_err(), "a merged commit is not on the branch's own line");
+        assert_eq!(sh(&["log", "-1", "--format=%s"]), "merge side\n");
         std::fs::remove_dir_all(dir).unwrap();
     }
 

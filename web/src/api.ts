@@ -111,6 +111,8 @@ export interface Commit {
   message: string;
   author: string;
   created: number;
+  /** Absent in a merge request's commits. */
+  parents?: string[];
   /** [head | local | remote | tag, name]: the branches and tags that point at it. */
   refs?: [string, string][];
   /** On a branch with an upstream: the upstream lacks it. */

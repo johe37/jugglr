@@ -351,7 +351,7 @@ fn decorations(d: &str) -> Vec<Value> {
         .collect()
 }
 
-/// A page of a branch's commits, newest first, on its first-parent line.
+/// A page of a branch's commits, newest first: all of them in topological order, or a search or the commits behind on the first-parent line.
 pub fn commits(path: &str, q: &LogQuery) -> Value {
     let Some(root) = toplevel(path) else { return json!({"commits": [], "more": false}) };
     let rev = q.rev.unwrap_or("HEAD");
@@ -361,7 +361,9 @@ pub fn commits(path: &str, q: &LogQuery) -> Value {
     // git ANDs --grep with --author, so a search filters here: in the message, the author or the sha.
     let search = q.search.map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty());
     let log = |range: &str| {
-        let mut args = vec!["log", "--no-color", "--first-parent", "--decorate=full", "--format=%x1e%H%x1f%h%x1f%s%x1f%b%x1f%an%x1f%ct%x1f%D"];
+        // Topological order keeps a parent below all its children, so the page draws its graph lanes in one pass.
+        let order = if search.is_some() || q.behind { "--first-parent" } else { "--topo-order" };
+        let mut args = vec!["log", "--no-color", order, "--decorate=full", "--format=%x1e%H%x1f%h%x1f%s%x1f%b%x1f%an%x1f%ct%x1f%D%x1f%P"];
         let (skip, n) = (format!("--skip={}", q.skip), format!("-n{}", q.limit + 1));
         if search.is_none() {
             args.extend([skip.as_str(), n.as_str()]);
@@ -372,13 +374,13 @@ pub fn commits(path: &str, q: &LogQuery) -> Value {
             .split('\x1e')
             .filter_map(|rec| {
                 let f: Vec<&str> = rec.split('\x1f').collect();
-                let [sha, short, title, body, author, ct, refs] = f[..] else { return None };
+                let [sha, short, title, body, author, ct, refs, parents] = f[..] else { return None };
                 if let Some(s) = &search {
                     if ![title, body, author].iter().any(|t| t.to_lowercase().contains(s.as_str())) && !sha.starts_with(s.as_str()) {
                         return None;
                     }
                 }
-                Some(json!({"sha": sha, "short": short, "title": title, "message": body.trim(), "author": author, "created": ct.parse::<u64>().unwrap_or(0), "refs": decorations(refs.trim())}))
+                Some(json!({"sha": sha, "short": short, "title": title, "message": body.trim(), "author": author, "created": ct.parse::<u64>().unwrap_or(0), "refs": decorations(refs.trim()), "parents": parents.split_whitespace().collect::<Vec<_>>()}))
             })
             .skip(if search.is_some() { q.skip } else { 0 })
             .take(q.limit + 1)
@@ -387,7 +389,7 @@ pub fn commits(path: &str, q: &LogQuery) -> Value {
         list.truncate(q.limit);
         (list, more)
     };
-    // Counted on the first-parent line, as the list is: on the default branch, a merged MR is one commit.
+    // Counted on the first-parent line: on the default branch, a merged MR is one commit.
     let base = base_branch(&root, rev);
     let base = base.as_deref();
     let shas = |range: &str| git_out(&root, &["rev-list", "--first-parent", "-n", "1000", "--end-of-options", range]).unwrap_or_default();
@@ -400,7 +402,7 @@ pub fn commits(path: &str, q: &LogQuery) -> Value {
     let (mut list, more) = log(rev);
     let own = base.map(|b| shas(&format!("{b}..{rev}"))).unwrap_or_default();
     let own: HashSet<&str> = own.lines().collect();
-    let unpushed = shas(&format!("{rev}@{{upstream}}..{rev}"));
+    let unpushed = git_out(&root, &["rev-list", "-n", "1000", "--end-of-options", &format!("{rev}@{{upstream}}..{rev}")]).unwrap_or_default();
     let unpushed: HashSet<&str> = unpushed.lines().collect();
     for c in &mut list {
         let sha = c["sha"].as_str().unwrap_or_default().to_string();
@@ -531,7 +533,7 @@ mod tests {
         sh(&["checkout", "-q", "feature"]);
         assert_eq!(commits(p, &q(0, 50))["behind"], json!(1));
         assert_eq!(titles(&commits(p, &LogQuery { behind: true, ..q(0, 50) })), ["on main"]);
-        let found = commits(p, &LogQuery { search: Some("ADD"), ..q(0, 50) });
+        let found = commits(p, &LogQuery { search: Some("ADD A"), ..q(0, 50) });
         assert_eq!(found["commits"].as_array().unwrap().len(), 1, "search ignores case");
         assert_eq!(commits(p, &LogQuery { search: Some("T"), ..q(0, 50) })["commits"].as_array().unwrap().len(), 3, "the author matches");
         let sha = commits(p, &q(1, 1))["commits"][0]["sha"].as_str().unwrap().to_string();
@@ -540,9 +542,21 @@ mod tests {
         assert!(d.contains("+hello") && d.starts_with("diff --git"), "{d}");
         assert_eq!(commits(p, &LogQuery { rev: Some("main"), ..q(0, 50) })["commits"].as_array().unwrap().len(), 2);
         assert_eq!(commits(p, &LogQuery { rev: Some("--all"), ..q(0, 50) })["error"], json!("Unknown branch"));
-        assert_eq!(branches(p), json!({"current": "refs/heads/feature", "branches": [["local", "feature", "refs/heads/feature", p], ["local", "main", "refs/heads/main", null]]}));
+        let mut b = branches(p);
+        // Sorted by commit time, which is the same second here.
+        b["branches"].as_array_mut().unwrap().sort_by_key(|b| b[1].as_str().unwrap().to_string());
+        assert_eq!(b, json!({"current": "refs/heads/feature", "branches": [["local", "feature", "refs/heads/feature", p], ["local", "main", "refs/heads/main", null]]}));
         sh(&["update-ref", "refs/remotes/upstream/master", "HEAD"]);
         assert_eq!(commits(p, &q(0, 50))["base"], json!("upstream/master"), "upstream wins over main");
+        let parents = |v: &Value, i: usize| v["commits"][i]["parents"].as_array().unwrap().len();
+        assert_eq!(parents(&commits(p, &q(0, 50)), 0), 1);
+        sh(&["merge", "-q", "--no-ff", "-m", "merge main", "main"]);
+        let v = commits(p, &q(0, 50));
+        assert_eq!(titles(&v), ["merge main", "on main", "second", "add a", "base"], "the merged commit is listed, above the parent of both");
+        assert_eq!((parents(&v, 0), parents(&v, 4)), (2, 0));
+        assert_eq!(v["commits"][0]["parents"][1], v["commits"][1]["sha"]);
+        assert_eq!((&v["commits"][1]["own"], &v["ahead"], &v["behind"]), (&json!(false), &json!(1), &json!(0)), "upstream/master is base now");
+        assert_eq!(titles(&commits(p, &LogQuery { search: Some("m"), ..q(0, 50) })), ["merge main"], "a search stays on the first-parent line");
         std::fs::remove_dir_all(dir).unwrap();
     }
 }
