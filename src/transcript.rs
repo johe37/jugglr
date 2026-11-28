@@ -109,7 +109,8 @@ fn apply(t: &mut Transcript, r: &Value) {
         }
         Some("assistant") => {
             let m = &r["message"];
-            if let Some(model) = m["model"].as_str() {
+            // Errors and interrupts are written as replies from "<synthetic>".
+            if let Some(model) = m["model"].as_str().filter(|m| !m.starts_with('<')) {
                 t.model = Some(model.into());
             }
             if r["isSidechain"] != true {

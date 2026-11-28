@@ -1,7 +1,7 @@
 import { Show } from "solid-js";
 import type { Agent } from "../api";
 import { act, agentRoute, go, isBusy } from "../store";
-import { cls } from "../util";
+import { cls, modelName } from "../util";
 import { Branch, Check, Chevron, Done, Hand, X } from "./icons";
 import { Markdown } from "./Markdown";
 import { Reply } from "./Reply";
@@ -35,7 +35,10 @@ export function AgentCard(p: { agent: Agent; focused?: boolean; onFocus?: () => 
             <span class="truncate">{a().branch}</span>
           </span>
         </Show>
-        <Ago ts={a().timestamp} suffix class="ml-auto shrink-0 text-sm tabular-nums text-fg-3" />
+        <Show when={modelName(a().model)}>
+          <span class="ml-auto shrink-0 text-sm text-fg-3" title={a().model ?? undefined}>{modelName(a().model)}</span>
+        </Show>
+        <Ago ts={a().timestamp} suffix class={cls("shrink-0 text-sm tabular-nums text-fg-3", !modelName(a().model) && "ml-auto")} />
         <button
           class="-mr-1.5 inline-flex shrink-0 items-center gap-0.5 rounded-md px-1.5 py-0.5 text-sm text-fg-2 hover:bg-hover hover:text-fg"
           onClick={(e) => {

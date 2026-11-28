@@ -2,7 +2,7 @@ import { For, Show, batch, createEffect, createMemo, createSignal, lazy, onClean
 import { type Agent, type GitFile, type Win, type Workspace } from "../api";
 import { act, ask, backTo, closeWindow as closeWin, closeWorkspace as closeWs, draft, forgetLastWindow, go, hasAgent, isBusy, lastWindow, moveWindow, noAgent, openDiff, closeDiff, pinDiff, diffId, diffLabel, diffTabs, isDiff, modes, setModes, state, store, toast } from "../store";
 import { pipelineTone } from "../gitlab";
-import { cls, layoutChar, worst } from "../util";
+import { cls, layoutChar, modelName, worst } from "../util";
 import { DiffPane } from "./ChangesReview";
 import { Commits } from "./Commits";
 import { Conversation } from "./Conversation";
@@ -741,6 +741,9 @@ export function WorkspaceView(p: { name: string; window: string | null }) {
                 {(a) => (
                   <div class="mr-1 flex items-center gap-2">
                     <StatusPill status={a().status} title={[a().status === "working" ? (a().tool ?? "Thinking…") : a().status === "waiting" ? a().message : null, a().model].filter(Boolean).join(" · ")} />
+                    <Show when={modelName(a().model)}>
+                      <span class="hidden shrink-0 text-sm text-fg-3 sm:inline" title={a().model ?? undefined}>{modelName(a().model)}</span>
+                    </Show>
                     <Show when={a().status === "waiting" && !a().needs_permission}>
                       <Button size="sm" variant="ghost" class="shrink-0" onClick={() => act({ type: "mark_done", agent: a().key })} title="Stop showing it as waiting (m)">
                         <Done size={13} /> Done
