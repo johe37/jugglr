@@ -16,7 +16,10 @@ export TMUX_TMPDIR=${XDG_RUNTIME_DIR:-/tmp}/jugglr-demo
 OUTER_TMUX=${TMUX:-}
 ATTACH="TMUX_TMPDIR=$TMUX_TMPDIR tmux -L jugglr attach -t _hub"
 
-tmux -L jugglr kill-server 2>/dev/null || true
+# tmux falls back to /tmp when TMUX_TMPDIR is missing, which would kill the real hub.
+if [ -d "$TMUX_TMPDIR" ]; then
+    tmux -L jugglr kill-server 2>/dev/null || true
+fi
 case ${1:-start} in
 stop)
     rm -rf "$D" "$TMUX_TMPDIR"
