@@ -58,6 +58,8 @@ pub enum Action {
     OpenMr { workspace: String },
     /// Commit the staged changes, or all of them when nothing is staged.
     Commit { workspace: String, message: String },
+    /// Take a commit off the checked-out branch; keep leaves its changes staged.
+    DropCommit { workspace: String, sha: String, keep: bool },
     /// Run git status again now, instead of when the cached one is old.
     RefreshGit { workspace: String },
     Stage { workspace: String, files: Vec<String> },
@@ -590,6 +592,15 @@ pub fn run(hub: &Hub, action: Action) -> Result<Done, String> {
             }
             let r = crate::git::commit(&ws.path, message.trim());
             forget_git(hub, &ws.path);
+            Ok(said(r?))
+        }
+        Action::DropCommit { workspace, sha, keep } => {
+            let path = workspace_path(hub, &workspace)?;
+            if !super::review::is_sha(&sha) {
+                return Err("Not a commit".into());
+            }
+            let r = crate::git::drop_commit(&path, &sha, keep);
+            forget_git(hub, &path);
             Ok(said(r?))
         }
         Action::RefreshGit { workspace } => {

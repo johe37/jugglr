@@ -264,6 +264,39 @@ pub fn commit(cwd: &str, message: &str) -> Result<String, String> {
     Ok(format!("Committed {}", head(cwd).unwrap_or_default()))
 }
 
+/// Take commit sha off the checked-out branch.
+/// keep resets to its parent and leaves its changes, and those of every later commit, staged.
+/// Otherwise its changes are thrown away and the later commits are put back on its parent.
+pub fn drop_commit(cwd: &str, sha: &str, keep: bool) -> Result<String, String> {
+    run(cwd, 5, "git", &["merge-base", "--is-ancestor", sha, "HEAD"]).map_err(|_| "The commit is not on the checked-out branch".to_string())?;
+    let parent = format!("{sha}^");
+    run(cwd, 5, "git", &["rev-parse", "--verify", "--quiet", &parent]).map_err(|_| "It is the first commit: there is nothing to go back to".to_string())?;
+    let short = run(cwd, 5, "git", &["rev-parse", "--short", sha])?.trim().to_string();
+    let later: u32 = run(cwd, 5, "git", &["rev-list", "--count", &format!("{sha}..HEAD")])?.trim().parse().unwrap_or(0);
+    if keep {
+        run(cwd, 30, "git", &["reset", "-q", "--soft", &parent])?;
+        return Ok(if later == 0 { format!("Uncommitted {short}: its changes are staged") } else { format!("Uncommitted {} commits: their changes are staged", later + 1) });
+    }
+    if later == 0 {
+        // --keep, unlike --hard, keeps uncommitted changes and refuses when they touch the same files.
+        run(cwd, 30, "git", &["reset", "-q", "--keep", &parent]).map_err(|e| format!("{e}. Commit or stash your changes first"))?;
+        return Ok(format!("Dropped {short}"));
+    }
+    if !run(cwd, 5, "git", &["rev-list", "--merges", &format!("{sha}..HEAD")])?.trim().is_empty() {
+        return Err("Merge commits come after it. Drop it in a terminal instead".into());
+    }
+    if !run(cwd, 5, "git", &["status", "--porcelain", "--untracked-files=no"])?.trim().is_empty() {
+        return Err("Commit or stash your changes first".into());
+    }
+    if let Err(e) = run(cwd, 120, "git", &["rebase", "-q", "--onto", &parent, sha]) {
+        if run(cwd, 30, "git", &["rebase", "--abort"]).is_ok() {
+            return Err("Later commits depend on it: dropping it gives conflicts. Nothing changed".into());
+        }
+        return Err(e);
+    }
+    Ok(format!("Dropped {short}; {later} later {} put back", if later == 1 { "commit is" } else { "commits are" }))
+}
+
 /// The short id of the commit checked out in cwd.
 pub fn head(cwd: &str) -> Option<String> {
     run(cwd, 5, "git", &["rev-parse", "--short", "HEAD"]).ok().map(|s| s.trim().to_string())
@@ -498,6 +531,54 @@ mod tests {
         assert_eq!(open_branch(m, "feature").unwrap(), wt, "the worktree is found again");
         assert_eq!(open_branch(&wt, "main").unwrap(), m, "a branch checked out elsewhere opens there");
         assert!(open_branch(m, "missing").is_err());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn drops_commits() {
+        let dir = std::env::temp_dir().join(format!("jugglr-drop-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let d = dir.to_str().unwrap();
+        let sh = |args: &[&str]| run(d, 30, "git", args).unwrap();
+        sh(&["init", "-q", "-b", "main"]);
+        sh(&["config", "user.name", "t"]);
+        sh(&["config", "user.email", "t@t"]);
+        let commit = |file: &str, text: &str| {
+            std::fs::write(dir.join(file), text).unwrap();
+            sh(&["add", "-A"]);
+            sh(&["commit", "-q", "-m", file]);
+            sh(&["rev-parse", "HEAD"]).trim().to_string()
+        };
+        let first = commit("a", "1");
+        assert!(drop_commit(d, &first, true).is_err(), "the first commit has no parent");
+        let b = commit("b", "1");
+        let c = commit("c", "1");
+        let log = || sh(&["log", "--format=%s"]);
+
+        drop_commit(d, &b, false).unwrap();
+        assert_eq!(log(), "c\na\n");
+        assert!(!dir.join("b").exists());
+
+        let c2 = sh(&["rev-parse", "HEAD"]).trim().to_string();
+        assert!(drop_commit(d, &c, true).is_err(), "the old c is no longer on the branch");
+        drop_commit(d, &c2, true).unwrap();
+        assert_eq!(log(), "a\n");
+        assert_eq!(sh(&["diff", "--cached", "--name-only"]), "c\n");
+
+        sh(&["commit", "-q", "-m", "c"]);
+        let d1 = commit("d", "1");
+        std::fs::write(dir.join("d"), "2").unwrap();
+        assert!(drop_commit(d, &d1, false).is_err(), "a change to d would be lost");
+        std::fs::write(dir.join("a"), "2").unwrap();
+        let c3 = sh(&["rev-parse", "HEAD~1"]).trim().to_string();
+        assert!(drop_commit(d, &c3, false).is_err(), "a rebase needs a clean tree");
+        sh(&["checkout", "-q", "--", "a", "d"]);
+        std::fs::write(dir.join("c"), "2").unwrap();
+        sh(&["commit", "-q", "-am", "c2"]);
+        let c3 = sh(&["rev-parse", "HEAD~2"]).trim().to_string();
+        assert!(drop_commit(d, &c3, false).is_err(), "c2 changes the file c makes");
+        assert_eq!(log(), "c2\nd\nc\na\n", "nothing changed");
         std::fs::remove_dir_all(dir).unwrap();
     }
 

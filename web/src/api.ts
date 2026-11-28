@@ -314,6 +314,7 @@ export type Action =
   | { type: "pull"; workspace: string }
   | { type: "open_mr"; workspace: string }
   | { type: "commit"; workspace: string; message: string }
+  | { type: "drop_commit"; workspace: string; sha: string; keep: boolean }
   | { type: "refresh_git"; workspace: string }
   | { type: "stage"; workspace: string; files: string[] }
   | { type: "unstage"; workspace: string; files: string[] }

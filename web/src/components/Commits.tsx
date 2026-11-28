@@ -1,9 +1,9 @@
 import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, type JSX } from "solid-js";
 import { Portal } from "solid-js/web";
 import { getJSON, type Branches, type Commit, type Workspace } from "../api";
-import { act, agentLabel, copy, go, hasAgent, openDiff, toast } from "../store";
+import { act, agentLabel, ask, copy, go, hasAgent, openDiff, toast } from "../store";
 import { cls } from "../util";
-import { ArrowDown, ArrowUp, Branch, Check, Chevron, ChevronDown, Copy, FileDiff, Menu, Refresh, Search, Sparkles, X } from "./icons";
+import { ArrowDown, ArrowUp, Branch, Check, Chevron, ChevronDown, Copy, FileDiff, Menu, Refresh, Search, Sparkles, Trash, Undo, X } from "./icons";
 import { Ago, SectionTitle, Spinner } from "./ui";
 
 const PAGE = 50;
@@ -254,6 +254,24 @@ export function Commits(p: { ws: Workspace }) {
     const prompt = `Review commit ${c.short} "${c.title}" by ${c.author}. See the change with \`git show ${c.sha}\`. Look for bugs, risky changes and missing tests. Do not change any files: the working tree may hold my own uncommitted work.`;
     const r = await act({ type: "new_agent", path: p.ws.path, prompt }, { key: `review-commit:${c.sha}` });
     if (r.ok && r.workspace && r.window) go({ view: "workspace", name: r.workspace, window: r.window });
+  };
+  const drop = (c: Commit, keep: boolean) => {
+    // Unknown while searching: the list then skips commits.
+    const later = query() ? null : items().indexOf(c);
+    const pushed = !c.unpushed && !!p.ws.git?.upstream ? " It is already pushed: the next push must force." : "";
+    const s = (n: number) => (n === 1 ? "" : "s");
+    const body = keep
+      ? later === 0
+        ? "Its changes stay, staged."
+        : `${later === null ? "Every later commit is" : `The ${later} later commit${s(later)} ${later === 1 ? "is" : "are"}`} uncommitted too. All the changes stay, staged.`
+      : `Its changes are thrown away. ${later === 0 ? "Uncommitted changes stay." : "The later commits are put back without it."} git reflog still has it.`;
+    ask({
+      title: keep ? `Uncommit ${c.short}?` : `Drop ${c.short}?`,
+      body: body + pushed,
+      confirm: keep ? "Uncommit" : "Drop",
+      danger: !keep,
+      run: () => void act({ type: "drop_commit", workspace: p.ws.name, sha: c.sha, keep }, { key: `git:${p.ws.name}` }),
+    });
   };
   const browse = ([kind, name]: Ref) => {
     setRev(kind === "tag" ? `refs/tags/${name}` : kind === "remote" ? `refs/remotes/${name}` : name === "HEAD" ? null : `refs/heads/${name}`);
@@ -517,6 +535,11 @@ export function Commits(p: { ws: Workspace }) {
                 <MenuItem icon={<Copy size={14} />} label="Copy SHA" run={() => copy(m.c.sha, "SHA")} close={close} />
                 <MenuItem label="Copy short SHA" run={() => copy(m.c.short, "short SHA")} close={close} />
                 <MenuItem label="Copy message" run={() => copy(m.c.message ? `${m.c.title}\n\n${m.c.message}` : m.c.title, "message")} close={close} />
+                <Show when={!rev()}>
+                  <div class="my-1 h-px bg-line" />
+                  <MenuItem icon={<Undo size={14} />} label="Uncommit, keep changes" run={() => drop(m.c, true)} close={close} />
+                  <MenuItem icon={<Trash size={14} />} label="Drop commit" run={() => drop(m.c, false)} close={close} />
+                </Show>
               </div>
             </Popup>
           );
