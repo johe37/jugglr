@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createMemo, createSignal } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal, on } from "solid-js";
 import { getJSON, type Agent } from "../api";
 import { act, draft, forgetSent, isBusy, markSent, setDraft, toast } from "../store";
 import { MODELS, basename, cls, fuzzy, modelName } from "../util";
@@ -81,6 +81,28 @@ function rank(tok: Token, data: Completions): Item[] {
   return scored.slice(0, MAX_ITEMS).map(([, f]) => ({ value: `@${f}`, label: basename(f), detail: f }));
 }
 
+// Unsent text outlives the box, so leaving a view does not throw it away.
+const drafts = new Map<string, string>();
+function loadDraft(agent: string): string {
+  const d = drafts.get(agent);
+  if (d !== undefined) return d;
+  try {
+    return sessionStorage.getItem(`reply:${agent}`) ?? "";
+  } catch {
+    return "";
+  }
+}
+function saveDraft(agent: string, text: string) {
+  if (text) drafts.set(agent, text);
+  else drafts.delete(agent);
+  try {
+    if (text) sessionStorage.setItem(`reply:${agent}`, text);
+    else sessionStorage.removeItem(`reply:${agent}`);
+  } catch {
+    /* storage can be blocked */
+  }
+}
+
 async function upload(file: File): Promise<string> {
   const r = await fetch("/api/upload", { method: "POST", headers: { "Content-Type": file.type, "x-jugglr": "1" }, body: file });
   if (!r.ok) throw new Error(await r.text());
@@ -89,7 +111,11 @@ async function upload(file: File): Promise<string> {
 
 /** One line to the agent: Enter sends it, as if typed in its terminal. / completes commands, @ completes files. */
 export function Reply(p: { agent: Agent; placeholder?: string; ref?: (el: HTMLTextAreaElement) => void; autofocus?: boolean; class?: string }) {
-  const [text, setText] = createSignal("");
+  const [text, setTextNow] = createSignal(loadDraft(p.agent.key));
+  const setText = (v: string) => {
+    setTextNow(v);
+    saveDraft(p.agent.key, v);
+  };
   let area!: HTMLTextAreaElement;
   let picker: HTMLDivElement | undefined;
   let fileInput!: HTMLInputElement;
@@ -98,6 +124,18 @@ export function Reply(p: { agent: Agent; placeholder?: string; ref?: (el: HTMLTe
     area.style.height = "auto";
     area.style.height = `${Math.min(area.scrollHeight, 160)}px`;
   };
+  createEffect(
+    on(
+      () => p.agent.key,
+      (k) => {
+        const v = loadDraft(k);
+        setTextNow(v);
+        area.value = v;
+        fit();
+      },
+      { defer: true },
+    ),
+  );
   createEffect(() => {
     const d = draft();
     if (!d || d.agent !== p.agent.key || !area) return;
@@ -287,6 +325,7 @@ export function Reply(p: { agent: Agent; placeholder?: string; ref?: (el: HTMLTe
         ref={(el) => {
           area = el;
           p.ref?.(el);
+          if (el.value) queueMicrotask(fit);
           if (p.autofocus) queueMicrotask(() => el.focus());
         }}
         rows={1}
