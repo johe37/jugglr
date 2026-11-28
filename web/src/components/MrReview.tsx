@@ -4,7 +4,7 @@ import { highlightLines, language } from "../highlight";
 import { createFindings, worst, type Finding, type Findings, type Severity } from "../findings";
 import { isReview } from "../gitlab";
 import { act, agentLabel, isBusy, setDraft, state } from "../store";
-import { alive, cls } from "../util";
+import { alive, chordMod, cls } from "../util";
 import { Conversation } from "./Conversation";
 import { parseHunks, type DiffLine } from "./Diff";
 import { Chat, Check, ChevronDown, Rename, Sparkles, Trash, X } from "./icons";
@@ -989,7 +989,7 @@ export function Changes(p: { mr: Mr; review: Review; thread: (t: Thread) => JSX.
 
   // Capture phase: with lines selected, these keys act on them before the GitLab view's own keys.
   const onKey = (e: KeyboardEvent) => {
-    if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.defaultPrevented || e.metaKey || chordMod(e)) return;
     if ((e.target as HTMLElement).closest("input,textarea,select,[contenteditable],.xterm")) return;
     const s = sel();
     const f = s && fileOf(s.file);

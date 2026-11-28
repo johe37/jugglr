@@ -5,6 +5,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { wsURL } from "../api";
 import { MODIFIERS, forward, isPrefixKey, pressPrefixed } from "./Overlays";
+import { layoutChar } from "../util";
 import { openPalette, prefix, setPrefix, theme } from "../store";
 import { termFontSize } from "../settings";
 import { Refresh } from "./icons";
@@ -103,7 +104,7 @@ export function Terminal(p: { window: string; focus?: boolean }) {
         return false;
       }
       // Window switching works from the terminal without the prefix.
-      if (e.type === "keydown" && e.altKey && !e.ctrlKey && !e.metaKey && (/^Digit[1-9]$/.test(e.code) || (e.shiftKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")))) {
+      if (e.type === "keydown" && e.altKey && !e.ctrlKey && !e.metaKey && !layoutChar(e) && (/^Digit[1-9]$/.test(e.code) || (e.shiftKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")))) {
         e.preventDefault();
         forward(e);
         return false;

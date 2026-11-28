@@ -3,7 +3,7 @@ import type { JSX } from "solid-js";
 import type { Issue, Mr, Thread, Todo } from "../api";
 import { allMrs, entries, goWorkspace, isMention, isReview, markDone, openMr, pipelineTone, startIssue, todos, type Entry, type Tab } from "../gitlab";
 import { act, agentLabel, go, isBusy, route, state } from "../store";
-import { cls, fuzzyWords } from "../util";
+import { chordMod, cls, fuzzyWords } from "../util";
 import { Bell, Branch, Chat, Check, Chevron, Code, Done, External, Git, Layers, PanelLeft, Pipeline, Refresh, Search, Sparkles } from "./icons";
 import { Markdown } from "./Markdown";
 import { JobMark, Pipeline as PipelineTab } from "./MrPipeline";
@@ -581,7 +581,7 @@ export function Gitlab() {
   });
 
   const onKey = (e: KeyboardEvent) => {
-    if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.defaultPrevented || e.metaKey || chordMod(e)) return;
     if ((e.target as HTMLElement).closest("input,textarea,[contenteditable],.xterm")) return;
     const l = visible();
     const i = l.findIndex((x) => x.key === selected());

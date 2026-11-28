@@ -2,7 +2,7 @@ import { For, Show, batch, createEffect, createMemo, createSignal, lazy, onClean
 import { type GitFile, type Win, type Workspace } from "../api";
 import { act, ask, backTo, closeWindow as closeWin, closeWorkspace as closeWs, draft, forgetLastWindow, go, hasAgent, isBusy, lastWindow, moveWindow, noAgent, openDiff, closeDiff, pinDiff, diffId, diffLabel, diffTabs, isDiff, modes, setModes, state, store, toast } from "../store";
 import { pipelineTone } from "../gitlab";
-import { cls, worst } from "../util";
+import { cls, layoutChar, worst } from "../util";
 import { DiffPane } from "./ChangesReview";
 import { Commits } from "./Commits";
 import { Conversation } from "./Conversation";
@@ -600,19 +600,22 @@ export function WorkspaceView(p: { name: string; window: string | null }) {
   };
 
   const onKey = (e: KeyboardEvent) => {
-    if (e.defaultPrevented || e.metaKey || e.ctrlKey) return;
+    if (e.defaultPrevented || e.metaKey) return;
+    const char = layoutChar(e);
+    if (e.ctrlKey && !char) return;
     const t = e.target as HTMLElement;
     if (t.closest("input,textarea,[contenteditable],.xterm")) return;
     const wins = ws()?.windows ?? [];
     const i = wins.findIndex((w) => w.id === p.window);
-    const k = e.altKey ? e.code.replace(/^Digit/, "") : e.key;
-    if (e.altKey && e.shiftKey && (k === "ArrowLeft" || k === "ArrowRight")) {
+    const alt = e.altKey && !char;
+    const k = alt ? e.code.replace(/^Digit/, "") : e.key;
+    if (alt && e.shiftKey && (k === "ArrowLeft" || k === "ArrowRight")) {
       const j = k === "ArrowLeft" ? i - 1 : i + 1;
       if (i >= 0 && j >= 0 && j < wins.length) moveWindow(p.name, wins[i].id, k === "ArrowLeft" ? wins[j].id : (wins[j + 1]?.id ?? null));
-    } else if (e.altKey && /^[1-9]$/.test(k)) {
+    } else if (alt && /^[1-9]$/.test(k)) {
       const w = wins[+k - 1];
       if (w) go({ view: "workspace", name: p.name, window: w.id });
-    } else if (e.altKey) return;
+    } else if (alt) return;
     else if (k === "]" && wins.length) go({ view: "workspace", name: p.name, window: wins[(i + 1) % wins.length].id });
     else if (k === "[" && wins.length) go({ view: "workspace", name: p.name, window: wins[((i < 0 ? wins.length : i) - 1 + wins.length) % wins.length].id });
     else if (k === "c" && hasAgent()) open("agent");

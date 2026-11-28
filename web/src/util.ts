@@ -102,3 +102,10 @@ export function toolLine(input: Record<string, unknown>): string | null {
   }
   return null;
 }
+
+/** Layouts such as Swedish type [ ] { } | \ @ $ with Option (Mac) or AltGr, which browsers report as Alt or Ctrl+Alt. Such keys are characters, not shortcuts. */
+export const layoutChar = (e: KeyboardEvent) =>
+  /^[!-/:-@[-`{-~]$/.test(e.key) && (e.getModifierState("AltGraph") || (e.altKey && !e.ctrlKey && !e.metaKey));
+
+/** Ctrl or Alt held for a shortcut, not to type a character. */
+export const chordMod = (e: KeyboardEvent) => (e.ctrlKey || e.altKey) && !layoutChar(e);

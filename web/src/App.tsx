@@ -34,7 +34,7 @@ import {
   theme,
 } from "./store";
 import { focus, navWidth, showNav, toggleFocus, toggleNav } from "./layout";
-import { cls } from "./util";
+import { chordMod, cls } from "./util";
 
 const Gitlab = lazy(() => import("./components/Gitlab").then((m) => ({ default: m.Gitlab })));
 
@@ -100,7 +100,7 @@ export function App() {
       openPalette();
       return;
     }
-    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.defaultPrevented || e.metaKey || chordMod(e)) return;
     if (paletteOpen() || composer() || confirmBox() || diffView() || helpOpen() || settingsOpen()) return;
     const t = e.target as HTMLElement;
     if (t.closest("input,textarea,select,[contenteditable],.xterm")) return;
