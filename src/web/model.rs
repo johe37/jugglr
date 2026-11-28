@@ -246,7 +246,11 @@ fn agent(a: &Agent) -> Value {
 }
 
 pub fn state(snap: &Snapshot, cfg: &Config) -> Value {
-    let usage = snap.usage.as_ref().map(|u| json!({"five_hour": u.five_hour, "seven_day": u.seven_day}));
+    // A window starts its length before it resets.
+    let window = |w: Option<crate::usage::Window>, len: u64| {
+        w.map(|w| json!({"used": w.used, "resets_at": w.resets_at, "tokens": crate::tokens::since(w.resets_at.saturating_sub(len))}))
+    };
+    let usage = snap.usage.as_ref().map(|u| json!({"five_hour": window(u.five_hour, 5 * 3600), "seven_day": window(u.seven_day, 7 * 24 * 3600)}));
     // Canonical, like base_dir, since a session's path can go through a symlink such as /home.
     let by_dir: HashMap<String, &str> = snap.workspaces.iter().map(|w| (crate::tmux::canonical(&w.path), w.name.as_str())).collect();
     json!({

@@ -242,9 +242,18 @@ export interface ClosedWorkspace {
   windows: { kind: "agent" | "editor" | "shell"; name: string; resume: boolean }[];
 }
 
+export interface Tokens {
+  input: number;
+  output: number;
+  cache_read: number;
+  cache_write: number;
+}
+
 export interface UsageWindow {
   used: number;
   resets_at: number;
+  /** Summed from the transcripts; null while the hub reads them the first time. */
+  tokens: Tokens | null;
 }
 
 export interface State {

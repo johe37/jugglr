@@ -44,6 +44,7 @@ export const [termFontSize, setTermFontSize] = setting<number>("term-font-size",
 
 export const [showFiveHour, setShowFiveHour] = setting<boolean>("show-five-hour", true);
 export const [showWeekly, setShowWeekly] = setting<boolean>("show-weekly", true);
+export const [showTokens, setShowTokens] = setting<boolean>("show-tokens", true);
 
 export function resetBrowserSettings() {
   try {

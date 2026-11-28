@@ -15,6 +15,7 @@ mod snapshot;
 mod state;
 mod theme;
 mod tmux;
+mod tokens;
 mod transcript;
 mod ui;
 mod usage;

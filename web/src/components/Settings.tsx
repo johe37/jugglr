@@ -30,10 +30,12 @@ import {
   setNotifySound,
   setNotifyWaiting,
   setShowFiveHour,
+  setShowTokens,
   setShowWeekly,
   setTabsMode,
   setTermFontSize,
   showFiveHour,
+  showTokens,
   showWeekly,
   tabsMode,
   termFontSize,
@@ -211,6 +213,9 @@ export function Settings() {
               </Row>
               <Row label="Weekly limit" hint="Meter in the sidebar">
                 <Switch label="Weekly limit" on={showWeekly()} onChange={setShowWeekly} />
+              </Row>
+              <Row label="Tokens spent" hint="Under each limit meter">
+                <Switch label="Tokens spent" on={showTokens()} onChange={setShowTokens} />
               </Row>
             </Section>
 

@@ -26,6 +26,9 @@ none. Claude Code passes your plan usage only to the status line. The hub then s
 a claude.ai subscription, and the numbers come after the first reply in any session. If you
 already have a status line, it stays; send its JSON input to `jugglr statusline` too.
 
+The web app also shows the tokens spent in each window. It sums them from the transcripts
+in `~/.claude/projects`, so they include sessions outside jugglr. Turn this off in Settings.
+
 ## tmux
 
 jugglr runs a private tmux server (`tmux -L jugglr`), so you never have to deal with

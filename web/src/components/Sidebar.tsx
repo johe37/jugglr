@@ -1,8 +1,8 @@
 import { type JSX, For, Show, createMemo, createSignal, onCleanup } from "solid-js";
 import type { Agent, UsageWindow, Workspace } from "../api";
 import { act, chatWorkspace, readStored, writeStored, closeChat, closeDiff, pinDiff, diffId, diffLabel, diffTabs, closeWindow, closeWorkspace, connection, creating, go, href, now, isBusy, newChat, openPalette, reopen, route, setPrefix, setSettingsOpen, state, store } from "../store";
-import { showFiveHour, showWeekly, tabsMode } from "../settings";
-import { MOD, alive, cls, until, worst } from "../util";
+import { showFiveHour, showTokens, showWeekly, tabsMode } from "../settings";
+import { MOD, alive, cls, tokens, until, worst } from "../util";
 import { Bot, Branch, Chat, ChevronDown, Cog, FileDiff, Folder, Git, Keyboard, PanelLeft, Plus, Search, X } from "./icons";
 import { stored, toggleNav } from "../layout";
 import { attention } from "../gitlab";
@@ -97,6 +97,16 @@ function Meter(p: { label: string; w: UsageWindow }) {
       <div class="h-1 overflow-hidden rounded-full bg-hover">
         <div class="h-full rounded-full transition-[width] duration-500" style={{ width: `${Math.min(100, p.w.used)}%`, background: tone() }} />
       </div>
+      <Show when={showTokens() && p.w.tokens}>
+        {(t) => (
+          <div
+            class="text-[11px] text-fg-3 tabular-nums"
+            title={`Input ${t().input.toLocaleString()}\nOutput ${t().output.toLocaleString()}\nCache write ${t().cache_write.toLocaleString()}\nCache read ${t().cache_read.toLocaleString()}`}
+          >
+            in {tokens(t().input + t().cache_write)} · out {tokens(t().output)} · cache {tokens(t().cache_read)}
+          </div>
+        )}
+      </Show>
     </div>
   );
 }
