@@ -41,7 +41,8 @@ Safari cut them to a rounded square.
   `~/.local/state/jugglr/history/`, so lanes start after you install this version. Logs that
   do not change for a week are removed.
 - **Workspaces.** One tab per window. An agent opens in its terminal; `v` switches to the
-  chat: its conversation, with the tool calls folded, and a box to reply. Shells are live terminals
+  chat: its conversation, with the tool calls folded, and a box to reply. When the agent asks for permission, a bar
+  above its terminal shows **Approve** and **Deny**. Shells are live terminals
   in the page; start your editor in one. The side panel lists the merge request and the
   changed files; click a file or a commit to see its diff in a diff tab after the windows.
   The commit list marks the commits that the default branch lacks and shows how far the

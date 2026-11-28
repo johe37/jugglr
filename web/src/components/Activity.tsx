@@ -198,8 +198,8 @@ export function Activity() {
         <Show
           when={view()?.lanes.length}
           fallback={
-            <div class="rounded-2xl border border-dashed border-line px-4 py-6 text-center text-sm text-fg-3">
-              {data() ? `No agent activity in the last ${hours()}h. Lanes show up here as agents work.` : "Loading activity…"}
+            <div class="px-1 text-sm text-fg-3">
+              {data() ? `No agent activity in the last ${hours()}h.` : "Loading activity…"}
             </div>
           }
         >

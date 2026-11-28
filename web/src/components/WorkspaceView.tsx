@@ -1,12 +1,12 @@
 import { For, Show, batch, createEffect, createMemo, createSignal, lazy, onCleanup, onMount, untrack } from "solid-js";
-import { type GitFile, type Win, type Workspace } from "../api";
+import { type Agent, type GitFile, type Win, type Workspace } from "../api";
 import { act, ask, backTo, closeWindow as closeWin, closeWorkspace as closeWs, draft, forgetLastWindow, go, hasAgent, isBusy, lastWindow, moveWindow, noAgent, openDiff, closeDiff, pinDiff, diffId, diffLabel, diffTabs, isDiff, modes, setModes, state, store, toast } from "../store";
 import { pipelineTone } from "../gitlab";
 import { cls, layoutChar, worst } from "../util";
 import { DiffPane } from "./ChangesReview";
 import { Commits } from "./Commits";
 import { Conversation } from "./Conversation";
-import { ArrowDown, ArrowUp, Bot, Check, Done, More, Branch, Chat, External, FileDiff, Layers, Maximize, Minimize, Minus, PanelRight, Pipeline, Plus, Refresh, Rename, Terminal as TermIcon, Trash, Undo, X } from "./icons";
+import { ArrowDown, ArrowUp, Bot, Check, Hand, Done, More, Branch, Chat, External, FileDiff, Layers, Maximize, Minimize, Minus, PanelRight, Pipeline, Plus, Refresh, Rename, Terminal as TermIcon, Trash, Undo, X } from "./icons";
 import { Badge, Button, Edge, Empty, IconButton, MenuButton, Spinner, StatusDot, StatusPill, kindIcon, SectionTitle, Resizer } from "./ui";
 import { focus, panelWidth, showNav, showPanel, toggleFocus, togglePanel } from "../layout";
 import { agentView, lastAgentView, setLastAgentView, tabsMode } from "../settings";
@@ -14,6 +14,32 @@ import { agentView, lastAgentView, setLastAgentView, tabsMode } from "../setting
 const Terminal = lazy(() => import("./Terminal").then((m) => ({ default: m.Terminal })));
 
 const FILE_TONE: Record<string, string> = { M: "text-waiting", A: "text-add", D: "text-del", R: "text-working", "?": "text-add", U: "text-danger" };
+
+// The terminal shows the dialog too, but answering there needs the keyboard in the right pane.
+function PermissionBar(p: { agent: Agent }) {
+  const a = () => p.agent;
+  return (
+    <div class="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-waiting/40 bg-waiting-soft/50 px-4 py-2 animate-fade-in">
+      <Hand size={14} class="shrink-0 text-waiting" />
+      <span class="min-w-0 flex-1 truncate text-sm font-medium text-waiting">{a().message ?? "Claude asks for permission"}</span>
+      <div class="flex gap-2">
+        <Button
+          variant="approve"
+          size="sm"
+          disabled={!a().reachable}
+          title={a().reachable ? undefined : "Answer it in its own terminal"}
+          loading={isBusy(`approve:${a().key}`)}
+          onClick={() => act({ type: "approve", agent: a().key }, { key: `approve:${a().key}` })}
+        >
+          <Check size={14} stroke-width={2.25} /> Approve
+        </Button>
+        <Button size="sm" disabled={!a().reachable} loading={isBusy(`deny:${a().key}`)} onClick={() => act({ type: "deny", agent: a().key }, { key: `deny:${a().key}` })}>
+          <X size={14} /> Deny
+        </Button>
+      </div>
+    </div>
+  );
+}
 
 /** The letter of one column of git's XY code: index for staged, worktree for unstaged. */
 function fileCode(code: string, side: "staged" | "unstaged") {
@@ -72,7 +98,7 @@ function ChangeGroup(p: { ws: Workspace; side: "staged" | "unstaged"; files: Git
     <div class="flex flex-col">
       <div class="group flex items-center gap-1 px-1 py-0.5">
         <SectionTitle class="flex-1" count={p.files.length} open={open()} onToggle={() => setOpen(!open())}>
-          {staged() ? "Staged changes" : "Changes"}
+          {staged() ? "Staged" : "Unstaged"}
         </SectionTitle>
         <div class={cls("flex items-center gap-0.5", onHover)}>{actions(p.files)}</div>
       </div>
@@ -218,8 +244,8 @@ function SidePanel(p: { ws: Workspace }) {
                 </Button>
               </Show>
             </Show>
-            <Button size="sm" variant="secondary" class="w-full" loading={isBusy(`start_branch:${p.ws.name}`)} onClick={newBranch} title="Makes a branch in a separate worktree and starts an agent there. This checkout stays as it is.">
-              <Plus size={13} /> New worktree branch from {g()!.branch}
+            <Button size="sm" variant="secondary" class="w-full" loading={isBusy(`start_branch:${p.ws.name}`)} onClick={newBranch} title={`Makes a branch from ${g()!.branch} in a separate worktree and starts an agent there. This checkout stays as it is.`}>
+              <Plus size={13} /> New worktree branch
             </Button>
           </section>
         </Show>
@@ -275,29 +301,21 @@ function SidePanel(p: { ws: Workspace }) {
               </button>
             </Show>
           </div>
-          <Show when={canPull() || canPush()}>
-            <div class="mb-2 flex gap-1.5">
-              <Show when={canPull()}>
-                <Button
-                  size="sm"
-                  class="flex-1"
-                  title={`Fast-forward to ${g()!.upstream}`}
-                  loading={isBusy(`pull:${p.ws.name}`)}
-                  onClick={() => void act({ type: "pull", workspace: p.ws.name }, { key: `pull:${p.ws.name}` })}
-                >
-                  <ArrowDown size={13} /> {g()!.behind ? `Pull ${g()!.behind} commit${plural(g()!.behind)}` : "Pull"}
-                </Button>
-              </Show>
-              <Show when={canPush()}>
-                <Button size="sm" class="flex-1" loading={isBusy(`push:${p.ws.name}`)} onClick={push}>
-                  <ArrowUp size={13} /> {pushed() ? `Push ${g()!.ahead} commit${plural(g()!.ahead)}` : "Push branch"}
-                </Button>
-              </Show>
-            </div>
+          <Show when={g()} fallback={<div class="px-1 text-sm text-fg-3">Not a git repository</div>}>
+            <Show when={g()!.files.length} fallback={<div class="px-1 text-sm text-fg-3">Working tree clean</div>}>
+              <div class="flex flex-col gap-1">
+                <Show when={stagedFiles().length}>
+                  <ChangeGroup ws={p.ws} side="staged" files={stagedFiles()} />
+                </Show>
+                <Show when={unstagedFiles().length}>
+                  <ChangeGroup ws={p.ws} side="unstaged" files={unstagedFiles()} />
+                </Show>
+              </div>
+            </Show>
           </Show>
           <Show when={g()?.files.length}>
             <form
-              class="mb-2 flex gap-1.5"
+              class="mt-2 flex gap-1.5"
               onSubmit={(e) => {
                 e.preventDefault();
                 if (!message().trim()) return;
@@ -316,17 +334,25 @@ function SidePanel(p: { ws: Workspace }) {
               </Button>
             </form>
           </Show>
-          <Show when={g()} fallback={<div class="px-1 text-sm text-fg-3">Not a git repository</div>}>
-            <Show when={g()!.files.length} fallback={<div class="px-1 text-sm text-fg-3">Working tree clean</div>}>
-              <div class="flex flex-col gap-1">
-                <Show when={stagedFiles().length}>
-                  <ChangeGroup ws={p.ws} side="staged" files={stagedFiles()} />
-                </Show>
-                <Show when={unstagedFiles().length}>
-                  <ChangeGroup ws={p.ws} side="unstaged" files={unstagedFiles()} />
-                </Show>
-              </div>
-            </Show>
+          <Show when={canPull() || canPush()}>
+            <div class="mt-2 flex gap-1.5">
+              <Show when={canPull()}>
+                <Button
+                  size="sm"
+                  class="flex-1"
+                  title={`Fast-forward to ${g()!.upstream}`}
+                  loading={isBusy(`pull:${p.ws.name}`)}
+                  onClick={() => void act({ type: "pull", workspace: p.ws.name }, { key: `pull:${p.ws.name}` })}
+                >
+                  <ArrowDown size={13} /> {g()!.behind ? `Pull ${g()!.behind} commit${plural(g()!.behind)}` : "Pull"}
+                </Button>
+              </Show>
+              <Show when={canPush()}>
+                <Button size="sm" class="flex-1" loading={isBusy(`push:${p.ws.name}`)} onClick={push}>
+                  <ArrowUp size={13} /> {pushed() ? `Push ${g()!.ahead} commit${plural(g()!.ahead)}` : "Push branch"}
+                </Button>
+              </Show>
+            </div>
           </Show>
         </section>
 
@@ -683,7 +709,7 @@ export function WorkspaceView(p: { name: string; window: string | null }) {
             </div>
             <Show when={w().git}>
               {(g) => (
-                <div class="flex items-center gap-1.5 text-sm text-fg-2">
+                <div class={cls("flex items-center gap-1.5 text-sm text-fg-2", showPanel() && "lg:hidden")}>
                   <Badge>
                     <Branch size={12} /> {g().branch ?? "detached"}
                     <Show when={g().base}>
@@ -887,6 +913,9 @@ export function WorkspaceView(p: { name: string; window: string | null }) {
               <Show when={shown()} fallback={<Show when={!onDiff()}><div class="grid flex-1 place-items-center"><Spinner size={18} /></div></Show>}>
                 {(win) => (
                   <div class={cls("flex min-h-0 flex-1 flex-col", onDiff() && "hidden")}>
+                    <Show when={mode() !== "chat" && agentOf(win())?.needs_permission && agentOf(win())}>
+                      {(a) => <PermissionBar agent={a()} />}
+                    </Show>
                     <div class="min-h-0 flex-1">
                       <Show when={mode() === "chat" && agentOf(win())} fallback={<Terminal window={win().id} focus={!onDiff()} />}>
                         {(a) => <Conversation agent={a()} />}

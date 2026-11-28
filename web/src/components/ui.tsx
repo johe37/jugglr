@@ -38,7 +38,7 @@ export function StatusPill(p: { status: Status; class?: string; title?: string }
   return (
     <span
       title={p.title || undefined}
-      class={cls("inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium", p.class)}
+      class={cls("inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium", p.class)}
       style={{ background: STATUS[p.status].soft, color: STATUS[p.status].color }}
     >
       <StatusDot status={p.status} size={6} />

@@ -85,7 +85,7 @@ export function Agents() {
   };
 
   return (
-    <div class="mx-auto w-full max-w-4xl px-4 pb-24 pt-6 sm:px-8">
+    <div class="mx-auto w-full max-w-5xl px-4 pb-24 pt-6 sm:px-8">
       <header class="mb-6 flex flex-wrap items-end gap-3">
         <div>
           <h1 class="text-xl font-semibold tracking-[-0.02em] text-fg">Agents</h1>
@@ -95,8 +95,8 @@ export function Agents() {
             </Show>
           </p>
         </div>
-        <div class="ml-auto flex w-full items-center gap-2 sm:w-auto">
-          <label class="flex h-9 min-w-0 flex-1 items-center gap-2 rounded-lg border border-line-strong bg-raised px-3 focus-within:border-accent/60 sm:w-64 sm:flex-none">
+        <div class="ml-auto flex w-full flex-wrap items-center gap-2 sm:w-auto sm:flex-nowrap">
+          <label class="flex h-9 min-w-0 basis-full items-center gap-2 rounded-lg border border-line-strong bg-raised px-3 focus-within:border-accent/60 sm:w-64 sm:basis-auto">
             <Search size={14} class="text-fg-3" />
             <input
               value={q()}
@@ -108,10 +108,10 @@ export function Agents() {
             />
           </label>
           <Show when={hasAgent()}>
-            <Button variant="secondary" onClick={newChat} kbd="⇧ c">
+            <Button variant="secondary" class="flex-1 sm:flex-none" onClick={newChat} kbd="⇧ c">
               <Chat size={15} /> New chat
             </Button>
-            <Button variant="primary" onClick={() => setComposer({ path: null })} kbd="n">
+            <Button variant="primary" class="flex-1 sm:flex-none" onClick={() => setComposer({ path: null })} kbd="n">
               <Sparkles size={15} /> New agent
             </Button>
           </Show>
@@ -135,7 +135,7 @@ export function Agents() {
                   {(a, i) => <AgentCard agent={a} focused={focus() === i()} onFocus={() => setFocus(i())} replyRef={(el) => replies.set(a.key, el)} />}
                 </For>
               </div>
-              <div class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 px-1 text-sm text-fg-3">
+              <div class="mt-3 hidden flex-wrap items-center gap-x-4 gap-y-1 px-1 text-sm text-fg-3 md:flex">
                 <span><Kbd>j</Kbd> <Kbd>k</Kbd> move</span>
                 <span><Kbd>a</Kbd> approve</span>
                 <span><Kbd>d</Kbd> deny</span>

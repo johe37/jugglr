@@ -677,7 +677,7 @@ export function Gitlab() {
                   aria-selected={tab() === t.id}
                   title={`${t.label} (${t.key})`}
                   onClick={() => setTab(t.id)}
-                  class={cls("flex flex-1 items-center justify-center gap-1.5 rounded-md px-2 py-1.5 font-medium transition-colors", tab() === t.id ? "bg-raised text-fg shadow-soft" : "text-fg-2 hover:text-fg")}
+                  class={cls("flex min-w-0 flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-md px-1.5 py-1.5 font-medium transition-colors", tab() === t.id ? "bg-raised text-fg shadow-soft" : "text-fg-2 hover:text-fg")}
                 >
                   {t.label}
                   <span class="tabular-nums text-fg-3">{count(t.id)}</span>
@@ -702,7 +702,7 @@ export function Gitlab() {
           <Show when={g().loading && !all().length}>
             <div class="flex flex-col gap-2 px-2">{[0, 1, 2, 3].map(() => <div class="skeleton h-14" />)}</div>
           </Show>
-          <Show when={!g().loading && !inTab().length}>
+          <Show when={!g().loading && !inTab().length && (q().trim() || !g().errors.length)}>
             <div class="px-3 py-8 text-center text-sm text-fg-3">
               {q().trim() ? "Nothing matches." : tab() === "todo" ? "Your To-Do list is empty." : tab() === "review" ? "No reviews wait for you." : tab() === "mine" ? "You have no open merge requests." : "No issues are assigned to you."}
             </div>
