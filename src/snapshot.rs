@@ -402,7 +402,7 @@ impl Collector {
                     let notices = Arc::clone(&self.notices);
                     std::thread::spawn(move || {
                         let (window, command) = (crate::app::window_name("agent"), crate::app::window_command("agent"));
-                        let r = crate::git::start_branch(&path, &branch).and_then(|(dir, base)| {
+                        let r = crate::git::start_branch(&path, &branch, &crate::config::worktree_dir()).and_then(|(dir, base)| {
                             tmux::open_checkout(&dir, &basename(&dir), &window, command.as_deref(), None).map(|_| format!("Started {branch} from {base} in {}", crate::config::shorten(&dir)))
                         });
                         notices.lock().unwrap().push(r.map_or_else(|e| (format!("Could not start {branch}: {e}"), true), |m| (m, false)));

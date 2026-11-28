@@ -89,6 +89,8 @@ pub struct Config {
     pub theme: String,
     pub web_theme: String,
     pub chat_dir: String,
+    /// Where new worktree branches go; `{repo}` is the main checkout's name and `{branch}` the branch.
+    pub worktree_dir: String,
     /// The sections to show, in this order.
     #[serde(skip)]
     pub sections: Vec<Section>,
@@ -132,11 +134,19 @@ impl Default for Config {
             theme: "dark-modern".into(),
             web_theme: "jugglr".into(),
             chat_dir: "~/chats".into(),
+            worktree_dir: "~/worktrees/{repo}/{branch}".into(),
             sections: SECTIONS.iter().map(|(_, s)| *s).collect(),
             warnings: vec![],
             passive: false,
         }
     }
+}
+
+static WORKTREE_DIR: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+/// The `worktree_dir` template of the config that was loaded first.
+pub fn worktree_dir() -> String {
+    WORKTREE_DIR.get().cloned().unwrap_or_else(|| Config::default().worktree_dir)
 }
 
 pub fn load() -> Config {
@@ -146,6 +156,7 @@ pub fn load() -> Config {
     };
     cfg.roots = cfg.roots.iter().map(|r| expand(r)).collect();
     cfg.chat_dir = expand(&cfg.chat_dir);
+    let _ = WORKTREE_DIR.set(cfg.worktree_dir.clone());
     cfg.refresh_seconds = cfg.refresh_seconds.max(0.2);
     if let Err(e) = crate::theme::select(&cfg.theme) {
         cfg.warnings.push(e);

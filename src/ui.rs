@@ -1741,7 +1741,7 @@ fn draw_modal(f: &mut Frame, app: &mut App, area: Rect) {
             f.render_widget(Paragraph::new(s(input.text.clone(), fg(colors().bright))).style(Style::new().bg(colors().input)), field);
             set_cursor(f, input, field.x, field.y);
             let name = input.text.trim();
-            let dir = crate::git::branch_dir(path, if name.is_empty() { "<name>" } else { name });
+            let dir = crate::git::branch_dir(&app.cfg.worktree_dir, path, if name.is_empty() { "<name>" } else { name });
             let hint = vec![
                 Line::from(s(format!("Worktree: {}", shorten(&dir.display().to_string())), fg(colors().muted))),
                 Line::from(s(format!("The agent starts there. B merges it back into {base}."), fg(colors().muted))),

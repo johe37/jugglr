@@ -15,6 +15,7 @@ theme = "dark-modern"        # dark-modern, light, catppuccin, gruvbox, tokyo-ni
 web_theme = "jugglr"         # the web app: jugglr (follows the system), jugglr-light, jugglr-dark,
                              # dark-modern, light-modern, catppuccin, gruvbox, tokyo-night, oxocarbon
 chat_dir = "~/chats"         # where C starts the agent for chats that belong to no repo
+worktree_dir = "~/worktrees/{repo}/{branch}"  # where b puts a new branch's worktree
 # The sections to show, in this order.
 sections = ["workspaces", "gitlab-reviews", "gitlab-merge-requests",
             "gitlab-assigned-merge-requests", "gitlab-issues", "other-sessions", "closed-sessions"]
@@ -24,6 +25,10 @@ All keys are optional. The default for `roots` is `~/repos`. A section's title i
 without `gitlab-`, in capitals: `gitlab-issues` is **ISSUES**. The hub fetches only the GitLab
 sections in the list; leave them all out and it does not call `glab` for them. An unknown name is
 skipped, and the hub shows a warning when it starts.
+
+In `worktree_dir`, `{repo}` is the name of the repo's main checkout, also when you start the
+branch from a worktree, and `{branch}` is the branch with `/` as `-`. Keep it outside `roots`, so
+worktrees do not show up as repos of their own. Worktrees made before a change stay where they are.
 
 The hub reads the file when it starts. Run `jugglr restart` after a change.
 

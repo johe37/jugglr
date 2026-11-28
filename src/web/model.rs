@@ -540,7 +540,7 @@ mod tests {
         assert!(d.contains("+hello") && d.starts_with("diff --git"), "{d}");
         assert_eq!(commits(p, &LogQuery { rev: Some("main"), ..q(0, 50) })["commits"].as_array().unwrap().len(), 2);
         assert_eq!(commits(p, &LogQuery { rev: Some("--all"), ..q(0, 50) })["error"], json!("Unknown branch"));
-        assert_eq!(branches(p), json!({"current": "refs/heads/feature", "branches": [["local", "feature", "refs/heads/feature"], ["local", "main", "refs/heads/main"]]}));
+        assert_eq!(branches(p), json!({"current": "refs/heads/feature", "branches": [["local", "feature", "refs/heads/feature", p], ["local", "main", "refs/heads/main", null]]}));
         sh(&["update-ref", "refs/remotes/upstream/master", "HEAD"]);
         assert_eq!(commits(p, &q(0, 50))["base"], json!("upstream/master"), "upstream wins over main");
         std::fs::remove_dir_all(dir).unwrap();

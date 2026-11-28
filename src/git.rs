@@ -312,16 +312,35 @@ pub fn base_of(cwd: &str, branch: &str) -> Option<String> {
     git(cwd, &["rev-parse", "--verify", "--quiet", &format!("refs/heads/{base}")]).map(|_| base)
 }
 
-/// Where the worktree for a new branch goes: next to the checkout at root, named after it and the branch.
-pub fn branch_dir(root: &str, branch: &str) -> std::path::PathBuf {
-    let root = Path::new(root);
-    let name = root.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-    root.with_file_name(format!("{name}-{}", branch.replace('/', "-")))
+/// The name of the main checkout of the repo at root, also when root is a worktree of it.
+fn repo_name(root: &Path) -> String {
+    let own = || root.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    // A worktree's .git is a file: "gitdir: <main>/.git/worktrees/<name>", or "<main>.git/worktrees/<name>" for a bare clone.
+    let Some(gitdir) = std::fs::read_to_string(root.join(".git")).ok().and_then(|t| t.trim().strip_prefix("gitdir: ").map(String::from)) else {
+        return own();
+    };
+    Path::new(&gitdir)
+        .ancestors()
+        .find_map(|a| {
+            let n = a.file_name()?.to_string_lossy();
+            match n.strip_suffix(".git") {
+                Some("") => a.parent()?.file_name().map(|p| p.to_string_lossy().to_string()),
+                Some(stem) => Some(stem.to_string()),
+                None => None,
+            }
+        })
+        .unwrap_or_else(own)
 }
 
-/// Make branch from the branch checked out at cwd, in a new worktree next to it, and remember that base.
+/// Where the worktree for a new branch of the checkout at root goes, from a `worktree_dir` template.
+pub fn branch_dir(template: &str, root: &str, branch: &str) -> std::path::PathBuf {
+    let dir = template.replace("{repo}", &repo_name(Path::new(root))).replace("{branch}", &branch.replace('/', "-"));
+    crate::config::expand(&dir).into()
+}
+
+/// Make branch from the branch checked out at cwd, in a new worktree at the template's place, and remember that base.
 /// Returns the worktree's directory and the base.
-pub fn start_branch(cwd: &str, branch: &str) -> Result<(String, String), String> {
+pub fn start_branch(cwd: &str, branch: &str, template: &str) -> Result<(String, String), String> {
     run(cwd, 5, "git", &["check-ref-format", "--branch", branch]).map_err(|_| format!("'{branch}' is not a valid branch name"))?;
     let base = run(cwd, 5, "git", &["branch", "--show-current"])?.trim().to_string();
     if base.is_empty() {
@@ -331,7 +350,7 @@ pub fn start_branch(cwd: &str, branch: &str) -> Result<(String, String), String>
         return Err(format!("Branch {branch} exists already"));
     }
     let root = run(cwd, 5, "git", &["rev-parse", "--show-toplevel"])?.trim().to_string();
-    let dir = branch_dir(&root, branch);
+    let dir = branch_dir(template, &root, branch);
     if dir.exists() {
         return Err(format!("{} is in the way", crate::config::shorten(&dir.display().to_string())));
     }
@@ -341,15 +360,15 @@ pub fn start_branch(cwd: &str, branch: &str) -> Result<(String, String), String>
     Ok((d, base))
 }
 
-/// The worktree that has branch checked out, made next to the checkout at cwd when there is none.
+/// The worktree that has branch checked out, made at the template's place when there is none.
 /// A branch only on a remote gets a local branch that tracks it. Unlike `start_branch`, no base is set.
-pub fn open_branch(cwd: &str, branch: &str) -> Result<String, String> {
+pub fn open_branch(cwd: &str, branch: &str, template: &str) -> Result<String, String> {
     run(cwd, 5, "git", &["check-ref-format", "--branch", branch]).map_err(|_| format!("'{branch}' is not a valid branch name"))?;
     if let Some(dir) = checked_out(cwd, branch) {
         return Ok(dir);
     }
     let root = run(cwd, 5, "git", &["rev-parse", "--show-toplevel"])?.trim().to_string();
-    let dir = branch_dir(&root, branch);
+    let dir = branch_dir(template, &root, branch);
     if dir.exists() {
         return Err(format!("{} is in the way", crate::config::shorten(&dir.display().to_string())));
     }
@@ -408,6 +427,10 @@ pub fn remove_branch(dir: &str) -> Result<String, String> {
     let merged = base.as_deref().is_some_and(|b| run(dir, 5, "git", &["merge-base", "--is-ancestor", "HEAD", b]).is_ok());
     let common = run(dir, 5, "git", &["rev-parse", "--path-format=absolute", "--git-common-dir"])?.trim().to_string();
     run(dir, 30, "git", &["worktree", "remove", dir])?;
+    // The repo's folder of worktrees goes with its last one; remove_dir refuses while others are in it.
+    if let Some(parent) = Path::new(dir).parent() {
+        let _ = std::fs::remove_dir(parent);
+    }
     if !merged {
         return Ok(format!("Removed the worktree. Branch {branch} stays: it is not merged."));
     }
@@ -525,12 +548,16 @@ mod tests {
         sh(&["init", "-q", "-b", "main"]);
         sh(&["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "first"]);
         sh(&["branch", "feature"]);
-        let wt = open_branch(m, "feature").unwrap();
-        assert_eq!(wt, branch_dir(m, "feature").display().to_string());
+        let template = format!("{}/wt/{{repo}}/{{branch}}", dir.display());
+        let wt = open_branch(m, "feature", &template).unwrap();
+        assert_eq!(wt, dir.join("wt/main/feature").display().to_string());
         assert_eq!(base_of(m, "feature"), None);
-        assert_eq!(open_branch(m, "feature").unwrap(), wt, "the worktree is found again");
-        assert_eq!(open_branch(&wt, "main").unwrap(), m, "a branch checked out elsewhere opens there");
-        assert!(open_branch(m, "missing").is_err());
+        assert_eq!(open_branch(m, "feature", &template).unwrap(), wt, "the worktree is found again");
+        assert_eq!(open_branch(&wt, "main", &template).unwrap(), m, "a branch checked out elsewhere opens there");
+        assert!(open_branch(m, "missing", &template).is_err());
+        sh(&["branch", "other"]);
+        let other = open_branch(&wt, "other", &template).unwrap();
+        assert_eq!(other, dir.join("wt/main/other").display().to_string(), "named after the main checkout, not the worktree");
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -611,10 +638,11 @@ mod tests {
         sh(m, &["config", "user.email", "t@t"]);
         sh(m, &["commit", "-q", "--allow-empty", "-m", "init"]);
 
-        let (wt, base) = start_branch(m, "fix/x").unwrap();
+        let template = format!("{}/wt/{{repo}}/{{branch}}", dir.display());
+        let (wt, base) = start_branch(m, "fix/x", &template).unwrap();
         assert_eq!(base, "master");
-        assert_eq!(std::path::PathBuf::from(&wt), dir.join("app-fix-x"));
-        std::fs::write(dir.join("app-fix-x/a"), "a").unwrap();
+        assert_eq!(std::path::PathBuf::from(&wt), dir.join("wt/app/fix-x"));
+        std::fs::write(dir.join("wt/app/fix-x/a"), "a").unwrap();
         sh(&wt, &["add", "a"]);
         sh(&wt, &["commit", "-q", "-m", "a"]);
         // master moves on, so merging needs a rebase.
@@ -624,7 +652,7 @@ mod tests {
 
         let st = Arc::new(GitCache::default()).status(&wt);
         assert_eq!((st.base.as_deref(), st.base_ahead, st.base_behind), (Some("master"), 1, 1));
-        assert!(start_branch(m, "fix/x").is_err(), "the branch exists");
+        assert!(start_branch(m, "fix/x", &template).is_err(), "the branch exists");
 
         merge_back(&wt).unwrap();
         assert!(main.join("a").exists(), "master's checkout has the branch's file");
@@ -632,7 +660,7 @@ mod tests {
         assert!(merge_back(&wt).is_err(), "nothing left to merge");
 
         assert!(remove_branch(&wt).unwrap().contains("branch fix/x"));
-        assert!(!dir.join("app-fix-x").exists());
+        assert!(!dir.join("wt/app").exists(), "the empty folder of the repo's worktrees goes too");
         assert!(run(m, 5, "git", &["rev-parse", "--verify", "--quiet", "refs/heads/fix/x"]).is_err());
         std::fs::remove_dir_all(dir).unwrap();
     }
@@ -672,7 +700,7 @@ mod tests {
         sh(m, &["config", "user.name", "t"]);
         sh(m, &["config", "user.email", "t@t"]);
         sh(m, &["commit", "-q", "--allow-empty", "-m", "init"]);
-        let (wt, _) = start_branch(m, "x").unwrap();
+        let (wt, _) = start_branch(m, "x", &format!("{}/{{repo}}-{{branch}}", dir.display())).unwrap();
         for (cwd, text) in [(wt.as_str(), "mine"), (m, "theirs")] {
             std::fs::write(std::path::Path::new(cwd).join("f"), text).unwrap();
             sh(cwd, &["add", "f"]);
