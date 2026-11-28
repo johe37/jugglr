@@ -114,6 +114,8 @@ function SidePanel(p: { ws: Workspace }) {
   // A new branch tracks the one it was made from, like origin/main, until its first push.
   const pushed = () => !!g()?.branch && !!g()!.upstream?.endsWith(`/${g()!.branch}`);
   const canPush = () => !!g()?.branch && g()!.remotes.length > 0 && (!pushed() || g()!.ahead > 0);
+  // The upstream is only fetched by the pull itself, so behind is often 0 here.
+  const canPull = () => !!g()?.branch && !!g()!.upstream;
   const canOpenMr = () => state.gitlab.enabled && !p.ws.mr && pushed() && !["main", "master"].includes(g()!.branch!);
   const push = () => {
     const { branch, push_remote: remote, remotes } = g()!;
@@ -273,10 +275,25 @@ function SidePanel(p: { ws: Workspace }) {
               </button>
             </Show>
           </div>
-          <Show when={canPush()}>
-            <Button size="sm" class="mb-2 w-full" loading={isBusy(`push:${p.ws.name}`)} onClick={push}>
-              <ArrowUp size={13} /> {pushed() ? `Push ${g()!.ahead} commit${g()!.ahead === 1 ? "" : "s"}` : "Push branch"}
-            </Button>
+          <Show when={canPull() || canPush()}>
+            <div class="mb-2 flex gap-1.5">
+              <Show when={canPull()}>
+                <Button
+                  size="sm"
+                  class="flex-1"
+                  title={`Fast-forward to ${g()!.upstream}`}
+                  loading={isBusy(`pull:${p.ws.name}`)}
+                  onClick={() => void act({ type: "pull", workspace: p.ws.name }, { key: `pull:${p.ws.name}` })}
+                >
+                  <ArrowDown size={13} /> {g()!.behind ? `Pull ${g()!.behind} commit${plural(g()!.behind)}` : "Pull"}
+                </Button>
+              </Show>
+              <Show when={canPush()}>
+                <Button size="sm" class="flex-1" loading={isBusy(`push:${p.ws.name}`)} onClick={push}>
+                  <ArrowUp size={13} /> {pushed() ? `Push ${g()!.ahead} commit${plural(g()!.ahead)}` : "Push branch"}
+                </Button>
+              </Show>
+            </div>
           </Show>
           <Show when={g()?.files.length}>
             <form

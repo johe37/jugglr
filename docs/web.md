@@ -81,8 +81,8 @@ Safari cut them to a rounded square.
   **Open** checks out the MR's code in a workspace and starts Claude (`c`) or a terminal (`t`)
   there. When the workspace is open, the button goes to it, and its arrow adds a window. While
   the hub clones the project and checks out the code, the button shows the step and how far it
-  has come. On an issue, `c` starts Claude in your clone with a prompt about the issue. A workspace on a branch shows its MR in the side panel, and a button to
-  push (and open a draft MR when it has none). Checkouts work as in the terminal hub; see
+  has come. On an issue, `c` starts Claude in your clone with a prompt about the issue. A workspace on a branch shows its MR in the side panel, and buttons to
+  pull (fast-forward only), push, and open a draft MR when it has none. Checkouts work as in the terminal hub; see
   [gitlab.md](gitlab.md).
 - **Command palette** (`Ctrl+K`). Go to any workspace or agent, open any repo, run any action.
 - **Notifications.** Click the bell. The browser then tells you when an agent needs you or

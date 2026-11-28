@@ -50,6 +50,8 @@ pub enum Action {
     ThreadReply { mr: String, thread: String, text: String, resolve: bool },
     /// Push the workspace's branch to a same-named branch. Without remote, to the upstream's remote or the only one.
     Push { workspace: String, remote: Option<String> },
+    /// Fast-forward the workspace's branch to its upstream.
+    Pull { workspace: String },
     /// Open a draft merge request for the workspace's branch.
     OpenMr { workspace: String },
     /// Commit the staged changes, or all of them when nothing is staged.
@@ -560,6 +562,12 @@ pub fn run(hub: &Hub, action: Action) -> Result<Done, String> {
             let r = crate::git::push(&ws.path, &remote);
             forget_git(hub, &ws.path);
             forget_gitlab(hub, Some(&ws.path));
+            Ok(said(r?))
+        }
+        Action::Pull { workspace } => {
+            let path = workspace_path(hub, &workspace)?;
+            let r = crate::git::pull(&path);
+            forget_git(hub, &path);
             Ok(said(r?))
         }
         Action::OpenMr { workspace } => {

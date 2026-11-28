@@ -306,6 +306,7 @@ export type Action =
   | { type: "issue_checkout"; issue: string }
   | { type: "thread_reply"; mr: string; thread: string; text: string; resolve: boolean }
   | { type: "push"; workspace: string; remote?: string }
+  | { type: "pull"; workspace: string }
   | { type: "open_mr"; workspace: string }
   | { type: "commit"; workspace: string; message: string }
   | { type: "refresh_git"; workspace: string }

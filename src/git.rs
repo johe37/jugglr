@@ -238,6 +238,18 @@ pub fn push(cwd: &str, remote: &str) -> Result<String, String> {
     Ok(format!("Pushed {branch} to {remote}"))
 }
 
+/// Fast-forward the branch checked out at cwd to its upstream. Never merges or rebases.
+pub fn pull(cwd: &str) -> Result<String, String> {
+    let before = run(cwd, 5, "git", &["rev-parse", "HEAD"])?.trim().to_string();
+    run(cwd, 120, "git", &["pull", "--ff-only", "--no-rebase", "--quiet"])?;
+    let n: u32 = run(cwd, 5, "git", &["rev-list", "--count", &format!("{before}..HEAD")])?.trim().parse().unwrap_or(0);
+    Ok(match n {
+        0 => "Already up to date".into(),
+        1 => "Pulled 1 commit".into(),
+        n => format!("Pulled {n} commits"),
+    })
+}
+
 /// Commit what is staged, or every change when nothing is.
 pub fn commit(cwd: &str, message: &str) -> Result<String, String> {
     // --quiet exits 1 when something is staged.
@@ -501,6 +513,29 @@ mod tests {
         assert!(remove_branch(&wt).unwrap().contains("branch fix/x"));
         assert!(!dir.join("app-fix-x").exists());
         assert!(run(m, 5, "git", &["rev-parse", "--verify", "--quiet", "refs/heads/fix/x"]).is_err());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn pull_fast_forwards_and_counts_the_commits() {
+        let dir = std::env::temp_dir().join(format!("jugglr-pull-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (origin, clone) = (dir.join("origin"), dir.join("clone"));
+        let (o, c) = (origin.to_str().unwrap(), clone.to_str().unwrap());
+        let sh = |cwd: &str, args: &[&str]| run(cwd, 30, "git", args).unwrap();
+        sh(dir.to_str().unwrap(), &["init", "-q", "-b", "master", o]);
+        sh(o, &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "init"]);
+        sh(dir.to_str().unwrap(), &["clone", "-q", o, c]);
+        assert_eq!(pull(c).unwrap(), "Already up to date");
+        for m in ["a", "b"] {
+            sh(o, &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", m]);
+        }
+        assert_eq!(pull(c).unwrap(), "Pulled 2 commits");
+        // A local commit makes the branches diverge, and --ff-only refuses.
+        sh(c, &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "mine"]);
+        sh(o, &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "theirs"]);
+        assert!(pull(c).is_err());
         std::fs::remove_dir_all(dir).unwrap();
     }
 
