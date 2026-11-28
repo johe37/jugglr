@@ -89,6 +89,14 @@ export function modelName(m: string | null): string | null {
   return `${r[1][0].toUpperCase()}${r[1].slice(1)} ${r[2]}${r[3] && r[3].length <= 2 ? "." + r[3] : ""}`;
 }
 
+/** What `/model` takes: a bare `/model` opens a menu in the terminal that the page cannot drive. */
+export const MODELS = [
+  { label: "Opus 5.5", arg: "opus" },
+  { label: "Sonnet 5.5", arg: "sonnet" },
+  { label: "Haiku 5.5", arg: "haiku" },
+  { label: "Fable 5.2", arg: "claude-fable-5-2" },
+];
+
 export function tokens(n: number): string {
   if (n < 1000) return String(n);
   if (n < 1_000_000) return `${Math.round(n / 1000)}k`;

@@ -1,7 +1,7 @@
 import { For, Show, createEffect, createMemo, createSignal } from "solid-js";
 import { getJSON, type Agent } from "../api";
 import { act, draft, forgetSent, isBusy, markSent, setDraft, toast } from "../store";
-import { basename, cls, fuzzy } from "../util";
+import { MODELS, basename, cls, fuzzy, modelName } from "../util";
 import { heard, listening, toggleVoice, voiceAgent, voiceSupported } from "../voice";
 import { ImagePlus, Mic, Send } from "./icons";
 import { Spinner } from "./ui";
@@ -9,7 +9,7 @@ import { Spinner } from "./ui";
 type Completions = { commands: { name: string; description: string }[]; files: string[] };
 type Token = { kind: "/" | "@"; start: number; query: string };
 /** A directory goes on completing into itself; a file ends the word. */
-type Item = { value: string; label: string; detail: string; dir?: boolean };
+type Item = { value: string; label: string; detail: string; dir?: boolean; send?: boolean };
 type Entries = { dir: string; entries: { name: string; dir: boolean }[] };
 
 const lists = new Map<string, { at: number; data: Promise<Completions> }>();
@@ -112,6 +112,13 @@ export function Reply(p: { agent: Agent; placeholder?: string; ref?: (el: HTMLTe
   const [data, setData] = createSignal<Completions | null>(null);
   const [listing, setListing] = createSignal<Entries | null>(null);
   const [sel, setSel] = createSignal(0);
+  const [picking, setPicking] = createSignal(false);
+  const pickModel = () => {
+    replace(0, area.value.length, "");
+    setTok(null);
+    setSel(0);
+    setPicking(true);
+  };
   // Escape closes the list until the caret leaves the word.
   let dismissed = -1;
   const check = () => {
@@ -124,7 +131,9 @@ export function Reply(p: { agent: Agent; placeholder?: string; ref?: (el: HTMLTe
     if (path) void entries(p.agent.key, path.dir).then((l) => pathParts(tok()?.query ?? "")?.dir === l.dir && setListing(l));
     else if (open) void completions(p.agent.key).then(setData);
   };
-  const items = createMemo(() => {
+  const items = createMemo((): Item[] => {
+    if (picking())
+      return MODELS.map((m) => ({ value: `/model ${m.arg}`, label: m.label, detail: modelName(p.agent.model) === m.label ? "current" : `/model ${m.arg}`, send: true }));
     const t = tok();
     if (!t) return [];
     const path = t.kind === "@" ? pathParts(t.query) : null;
@@ -147,6 +156,12 @@ export function Reply(p: { agent: Agent; placeholder?: string; ref?: (el: HTMLTe
     fit();
   };
   const accept = (it: Item) => {
+    if (it.send) {
+      setPicking(false);
+      void send(it.value);
+      return;
+    }
+    if (it.value === "/model") return pickModel();
     const t = tok();
     if (!t) return;
     replace(t.start, area.selectionStart, it.dir ? it.value : `${it.value} `);
@@ -177,9 +192,10 @@ export function Reply(p: { agent: Agent; placeholder?: string; ref?: (el: HTMLTe
     return true;
   };
 
-  const send = async () => {
-    const t = text().trim();
+  const send = async (command?: string) => {
+    const t = command ?? text().trim();
     if (!t || uploading()) return;
+    if (t === "/model") return pickModel();
     // Clear the box at once; the text comes back if the agent did not get it.
     const id = markSent(p.agent.key, t);
     setText("");
@@ -200,7 +216,7 @@ export function Reply(p: { agent: Agent; placeholder?: string; ref?: (el: HTMLTe
   const onKeyDown = (e: KeyboardEvent & { currentTarget: HTMLTextAreaElement }) => {
     e.stopPropagation();
     const list = items();
-    if (tok() && list.length) {
+    if ((tok() || picking()) && list.length) {
       if (e.key === "ArrowDown" || e.key === "ArrowUp") {
         e.preventDefault();
         setSel((i) => (i + (e.key === "ArrowDown" ? 1 : list.length - 1)) % list.length);
@@ -213,8 +229,9 @@ export function Reply(p: { agent: Agent; placeholder?: string; ref?: (el: HTMLTe
       }
       if (e.key === "Escape") {
         e.preventDefault();
-        dismissed = tok()!.start;
+        if (tok()) dismissed = tok()!.start;
         setTok(null);
+        setPicking(false);
         return;
       }
     }
@@ -241,7 +258,7 @@ export function Reply(p: { agent: Agent; placeholder?: string; ref?: (el: HTMLTe
         void attach(files);
       }}
     >
-      <Show when={tok() && items().length}>
+      <Show when={(tok() || picking()) && items().length}>
         <div
           ref={picker}
           class="absolute inset-x-0 bottom-full z-20 mb-2 max-h-72 overflow-y-auto rounded-xl border border-line-strong bg-raised p-1 shadow-float animate-pop-in"
@@ -278,13 +295,14 @@ export function Reply(p: { agent: Agent; placeholder?: string; ref?: (el: HTMLTe
         placeholder={!p.agent.reachable ? "This agent cannot get input from here" : voice() ? (listening() ? heard() || "Listening…" : "Voice on: waiting for Claude…") : (p.placeholder ?? `Reply to ${p.agent.name}…`)}
         class="max-h-40 min-h-[26px] flex-1 resize-none bg-transparent py-[3px] text-base text-fg outline-none placeholder:text-fg-3"
         onInput={(e) => {
+          setPicking(false);
           setText(e.currentTarget.value);
           fit();
           check();
         }}
         onClick={check}
         onKeyUp={(e) => (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "Home" || e.key === "End") && check()}
-        onBlur={() => setTok(null)}
+        onBlur={() => (setTok(null), setPicking(false))}
         onPaste={(e) => {
           const files = [...(e.clipboardData?.files ?? [])];
           if (files.some((f) => f.type.startsWith("image/"))) {
@@ -336,7 +354,7 @@ export function Reply(p: { agent: Agent; placeholder?: string; ref?: (el: HTMLTe
           text().trim() ? "bg-accent text-accent-fg hover:brightness-110" : "text-fg-3",
         )}
         disabled={!text().trim() || isBusy(key()) || uploading() > 0}
-        onClick={send}
+        onClick={() => send()}
         aria-label="Send"
         title="Send (Enter)"
       >

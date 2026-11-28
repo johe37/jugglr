@@ -1,7 +1,7 @@
 import { Index, Match, Show, Switch, createEffect, createMemo, createResource, createSignal, on, onCleanup, type JSX } from "solid-js";
 import { getJSON, type Agent, type ConversationItem } from "../api";
 import { act, ask, forgetSent, isBusy, oneLine, sent, tilde } from "../store";
-import { basename, cls, modelName, toolLine } from "../util";
+import { MODELS, basename, cls, modelName, toolLine } from "../util";
 import { EditView, TurnChanges, change, isEdit, keep, type Change, type Tool } from "./ChatEdits";
 import { Check, ChevronDown, Layers, Sparkles, Stop, Trash, Wrench, X } from "./icons";
 import { Markdown } from "./Markdown";
@@ -424,13 +424,6 @@ export function Composer(p: { agent: Agent; ref?: (el: HTMLTextAreaElement) => v
     </div>
   );
 }
-
-const MODELS = [
-  { label: "Opus 5.5", arg: "opus" },
-  { label: "Sonnet 5.5", arg: "sonnet" },
-  { label: "Haiku 5.5", arg: "haiku" },
-  { label: "Fable 5.2", arg: "claude-fable-5-2" },
-];
 
 /** The context window, the model, and the commands that change them, typed into the agent as slash commands. */
 function SessionBar(p: { agent: Agent }) {
