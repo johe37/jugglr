@@ -28,6 +28,8 @@ pub struct Transcript {
     pub model: Option<String>,
     pub turns: u32,
     pub cost_usd: Option<f64>,
+    /// Tokens in the context window at the last reply: everything the model read to write it.
+    pub context_tokens: Option<u64>,
     /// Set when the conversation moved to a new session (resume, continue); its transcript has the rest.
     continued_in: Option<String>,
     offset: u64,
@@ -42,6 +44,16 @@ pub fn tool_summary(name: Option<&str>, input: &Value) -> Option<String> {
         }
     }
     Some(name.to_string())
+}
+
+/// The context window of model. Every current model has 1M; Haiku 4.5 and older models have 200k.
+pub fn context_limit(model: Option<&str>, used: u64) -> u64 {
+    let small = model.is_some_and(|m| {
+        // Older ids end in a date: claude-sonnet-4-20250514.
+        let m = m.rsplit_once('-').filter(|(_, d)| d.len() == 8 && d.bytes().all(|b| b.is_ascii_digit())).map_or(m, |(m, _)| m);
+        m.starts_with("claude-3") || ["-4", "-4-0", "-4-1", "-4-5"].iter().any(|s| m.ends_with(s))
+    });
+    if small && used <= 200_000 { 200_000 } else { 1_000_000 }
 }
 
 /// The text of a prompt typed by the user, or None for tool results and injected context.
@@ -100,6 +112,14 @@ fn apply(t: &mut Transcript, r: &Value) {
             if let Some(model) = m["model"].as_str() {
                 t.model = Some(model.into());
             }
+            if r["isSidechain"] != true {
+                let u = &m["usage"];
+                let used: u64 = ["input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"].iter().filter_map(|k| u[*k].as_u64()).sum();
+                // Synthetic messages (errors, interrupts) carry zero usage.
+                if used > 0 {
+                    t.context_tokens = Some(used);
+                }
+            }
             for block in m["content"].as_array().into_iter().flatten() {
                 match block["type"].as_str() {
                     Some("text") => {
@@ -113,6 +133,7 @@ fn apply(t: &mut Transcript, r: &Value) {
                 }
             }
         }
+        Some("system") if r["subtype"] == "compact_boundary" => t.context_tokens = None,
         Some("cost-state") => t.cost_usd = r["totalCostUSD"].as_f64(),
         Some("continued-in") => t.continued_in = r["continuedInSessionId"].as_str().filter(|id| crate::hooks::valid_id(id)).map(String::from),
         _ => {}
@@ -203,6 +224,24 @@ mod tests {
         assert_eq!(t.earlier.len(), 1);
         assert_eq!(t.earlier[0].prompt, "fix the bug");
         assert_eq!(t.earlier[0].reply.as_deref(), Some("done"));
+    }
+
+    #[test]
+    fn reads_context_tokens() {
+        let mut t = Transcript::default();
+        let usage = |i: u64, r: u64, c: u64| json!({"type": "assistant", "message": {"usage": {"input_tokens": i, "cache_read_input_tokens": r, "cache_creation_input_tokens": c, "output_tokens": 50}}});
+        apply(&mut t, &usage(2, 70_000, 3_000));
+        assert_eq!(t.context_tokens, Some(73_002));
+        apply(&mut t, &json!({"type": "assistant", "isSidechain": true, "message": {"usage": {"input_tokens": 5}}}));
+        apply(&mut t, &usage(0, 0, 0));
+        assert_eq!(t.context_tokens, Some(73_002));
+        apply(&mut t, &json!({"type": "system", "subtype": "compact_boundary"}));
+        assert_eq!(t.context_tokens, None);
+        assert_eq!(context_limit(Some("claude-opus-5-5"), 10), 1_000_000);
+        assert_eq!(context_limit(Some("claude-haiku-4-5"), 10), 200_000);
+        assert_eq!(context_limit(Some("claude-haiku-4-5"), 300_000), 1_000_000);
+        assert_eq!(context_limit(Some("claude-sonnet-4-20250514"), 10), 200_000);
+        assert_eq!(context_limit(Some("claude-opus-4-6"), 10), 1_000_000);
     }
 
     #[test]

@@ -234,6 +234,8 @@ fn agent(a: &Agent) -> Value {
         "model": t.and_then(|t| t.model.clone()),
         "turns": t.map_or(0, |t| t.turns),
         "cost": t.and_then(|t| t.cost_usd),
+        "context": t.and_then(|t| t.context_tokens),
+        "context_limit": t.and_then(|t| t.context_tokens.map(|n| crate::transcript::context_limit(t.model.as_deref(), n))),
         "background": a.background,
         "reachable": a.target.is_some(),
         "adoptable": a.workspace.is_none() && a.status.alive() && a.pid.is_some() && !a.background,

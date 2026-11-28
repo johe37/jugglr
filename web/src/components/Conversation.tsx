@@ -1,13 +1,13 @@
 import { Index, Match, Show, Switch, createEffect, createMemo, createResource, createSignal, on, onCleanup, type JSX } from "solid-js";
 import { getJSON, type Agent, type ConversationItem } from "../api";
-import { act, forgetSent, isBusy, oneLine, sent, tilde } from "../store";
-import { basename, cls, toolLine } from "../util";
+import { act, ask, forgetSent, isBusy, oneLine, sent, tilde } from "../store";
+import { basename, cls, modelName, toolLine } from "../util";
 import { EditView, TurnChanges, change, isEdit, keep, type Change, type Tool } from "./ChatEdits";
-import { Check, ChevronDown, Stop, Wrench, X } from "./icons";
+import { Check, ChevronDown, Layers, Sparkles, Stop, Trash, Wrench, X } from "./icons";
 import { Markdown } from "./Markdown";
 import { Reply } from "./Reply";
 import { ToolDetail } from "./ToolCall";
-import { Button, Spinner } from "./ui";
+import { Button, ContextMeter, MenuButton, Spinner } from "./ui";
 
 type Conv = { items: ConversationItem[]; queued?: string[]; truncated?: boolean; missing?: boolean };
 
@@ -419,6 +419,53 @@ export function Composer(p: { agent: Agent; ref?: (el: HTMLTextAreaElement) => v
         <div class="flex items-end gap-2">
           <Reply agent={a()} ref={p.ref} class="flex-1" placeholder={a().status === "working" ? "Queue a message for Claude…" : undefined} />
         </div>
+        <SessionBar agent={a()} />
+      </div>
+    </div>
+  );
+}
+
+const MODELS = [
+  { label: "Opus 5.5", arg: "opus" },
+  { label: "Sonnet 5.5", arg: "sonnet" },
+  { label: "Haiku 5.5", arg: "haiku" },
+  { label: "Fable 5.2", arg: "claude-fable-5-2" },
+];
+
+/** The context window, the model, and the commands that change them, typed into the agent as slash commands. */
+function SessionBar(p: { agent: Agent }) {
+  const a = () => p.agent;
+  // A command typed while Claude works waits in its queue; a permission dialog would eat it.
+  const ready = () => a().reachable && a().status !== "working" && !a().needs_permission;
+  const why = () => (!a().reachable ? "This agent cannot get input from here" : ready() ? undefined : "Wait until Claude is done");
+  const run = (text: string) => act({ type: "reply", agent: a().key, text }, { key: `cmd:${a().key}:${text}` });
+  return (
+    <div class="mt-2 flex flex-wrap items-center gap-1 text-sm text-fg-3">
+      <Show when={a().context && a().context_limit}>
+        <ContextMeter used={a().context!} limit={a().context_limit!} class="px-1" />
+      </Show>
+      <div class="ml-auto flex items-center gap-0.5">
+        <MenuButton
+          size="sm"
+          label={why() ?? "Change the model"}
+          icon={<Sparkles size={13} />}
+          text={modelName(a().model) ?? "Model"}
+          align="right"
+          disabled={!ready()}
+          items={MODELS.map((m) => ({ label: m.label, hint: modelName(a().model) === m.label ? "current" : undefined, run: () => void run(`/model ${m.arg}`) }))}
+        />
+        <Button size="sm" variant="ghost" disabled={!ready()} loading={isBusy(`cmd:${a().key}:/compact`)} onClick={() => run("/compact")} title={why() ?? "Summarize the conversation to free context (/compact)"}>
+          <Layers size={13} /> Compact
+        </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          disabled={!ready()}
+          title={why() ?? "Start over with an empty context (/clear)"}
+          onClick={() => ask({ title: "Clear the conversation?", body: "Claude forgets everything in this session and starts over. Changed files stay as they are.", confirm: "Clear", danger: true, run: () => run("/clear") })}
+        >
+          <Trash size={13} /> Clear
+        </Button>
       </div>
     </div>
   );

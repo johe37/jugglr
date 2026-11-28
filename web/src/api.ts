@@ -220,6 +220,8 @@ export interface Agent {
   model: string | null;
   turns: number;
   cost: number | null;
+  context: number | null;
+  context_limit: number | null;
   background: boolean;
   reachable: boolean;
   adoptable: boolean;

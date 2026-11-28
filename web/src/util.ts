@@ -89,6 +89,12 @@ export function modelName(m: string | null): string | null {
   return `${r[1][0].toUpperCase()}${r[1].slice(1)} ${r[2]}${r[3] && r[3].length <= 2 ? "." + r[3] : ""}`;
 }
 
+export function tokens(n: number): string {
+  if (n < 1000) return String(n);
+  if (n < 1_000_000) return `${Math.round(n / 1000)}k`;
+  return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
+}
+
 export function money(n: number | null): string | null {
   if (n == null) return null;
   return n < 1 ? `$${n.toFixed(2)}` : `$${n.toFixed(n < 10 ? 2 : 0)}`;

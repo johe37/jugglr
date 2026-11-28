@@ -1,7 +1,7 @@
 import { For, Show, createSignal, onCleanup, splitProps, type JSX } from "solid-js";
 import { Dynamic, Portal } from "solid-js/web";
 import type { Status, Win } from "../api";
-import { STATUS, age, cls } from "../util";
+import { STATUS, age, cls, tokens } from "../util";
 import { now } from "../store";
 import type { Resizable } from "../layout";
 import { Bot, Chevron, ChevronDown, Code, Terminal } from "./icons";
@@ -143,6 +143,23 @@ export function SectionTitle(p: {
   );
 }
 
+/** How full an agent's context window is, in tokens. */
+export function ContextMeter(p: { used: number; limit: number; short?: boolean; class?: string }) {
+  const share = () => Math.min(1, p.used / p.limit);
+  const tone = () => (share() >= 0.9 ? "var(--danger)" : share() >= 0.7 ? "var(--waiting)" : "var(--fg-3)");
+  return (
+    <span class={cls("inline-flex items-center gap-1.5 tabular-nums", p.class)} title={`${p.used.toLocaleString()} of ${p.limit.toLocaleString()} tokens in the context window`}>
+      <span class="relative h-1.5 w-12 overflow-hidden rounded-full bg-hover">
+        <span class="absolute inset-y-0 left-0 rounded-full" style={{ width: `${Math.max(share() * 100, 3)}%`, background: tone() }} />
+      </span>
+      <span style={{ color: share() >= 0.7 ? tone() : undefined }}>
+        {tokens(p.used)}
+        <Show when={!p.short}> / {tokens(p.limit)}</Show>
+      </span>
+    </span>
+  );
+}
+
 /** Time since ts (Unix seconds), with the exact time as a tooltip. */
 export function Ago(p: { ts: number; suffix?: boolean; class?: string }) {
   const date = () => new Date(p.ts * 1000);
@@ -236,6 +253,9 @@ export function MenuButton(p: {
       // A left-aligned menu near the right edge would run off the screen.
       if (menu && p.align !== "right" && menu.getBoundingClientRect().right > window.innerWidth - 8)
         setPos({ top: r.bottom + 4, right: Math.max(8, window.innerWidth - r.right) });
+      // Near the bottom edge, as under a prompt box, the menu opens upwards.
+      const h = menu?.getBoundingClientRect().height ?? 0;
+      if (menu && r.bottom + 4 + h > window.innerHeight - 8 && r.top - 4 - h >= 8) setPos((at) => at && { ...at, top: r.top - 4 - h });
       menu?.querySelector<HTMLButtonElement>("button")?.focus({ focusVisible: false } as FocusOptions);
     });
   };

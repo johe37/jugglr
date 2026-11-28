@@ -6,7 +6,7 @@ import { Activity } from "./Activity";
 import { AgentCard } from "./AgentCard";
 import { Conversation } from "./Conversation";
 import { Bot, Branch, Chat, Check, Done, Play, Search, Sparkles, Trash } from "./icons";
-import { Badge, Button, Empty, Kbd, StatusDot, StatusPill, SectionTitle, Ago } from "./ui";
+import { Badge, Button, ContextMeter, Empty, Kbd, StatusDot, StatusPill, SectionTitle, Ago } from "./ui";
 
 const GROUPS: { title: string; test: (a: Agent) => boolean; collapsed?: boolean }[] = [
   { title: "Working", test: (a) => a.status === "working" || a.status === "polling" },
@@ -214,6 +214,9 @@ function AgentLine(p: { agent: Agent }) {
         </div>
       </button>
       <div class="hidden shrink-0 items-center gap-3 text-sm tabular-nums text-fg-3 md:flex">
+        <Show when={a().context && a().context_limit && alive(a().status)}>
+          <ContextMeter used={a().context!} limit={a().context_limit!} short />
+        </Show>
         <Show when={modelName(a().model)}>
           <span>{modelName(a().model)}</span>
         </Show>
