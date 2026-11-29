@@ -31,6 +31,9 @@ in `~/.claude/projects`, so they include sessions outside jugglr. Turn this off 
 Each change of the limits goes to `~/.local/state/jugglr/usage-history.log` for the Insights
 page.
 
+Each workspace header shows the output tokens spent in its checkout since the workspace
+opened. The count starts at the hour it opened, so it can include some tokens from before.
+
 ## Insights
 
 The hub reads the transcripts in a background thread: all of them the first time, then only

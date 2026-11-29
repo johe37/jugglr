@@ -77,6 +77,8 @@ pub struct Workspace {
     pub windows: Vec<Window>,
     pub git: Option<GitStatus>,
     pub mr: Option<crate::gitlab::Mr>,
+    /// Unix time the tmux session started.
+    pub created: u64,
 }
 
 /// One Claude session: in a hub workspace, outside the hub, or a claude window without hook data.
@@ -591,7 +593,7 @@ impl Collector {
                 Some(ws) => ws.windows.push(w),
                 None => {
                     let path = if active.workspace_path.is_empty() { &active.session_path } else { &active.workspace_path };
-                    result.push(Workspace { name: active.session.clone(), path: path.clone(), windows: vec![w], git: None, mr: None });
+                    result.push(Workspace { name: active.session.clone(), path: path.clone(), windows: vec![w], git: None, mr: None, created: active.created });
                 }
             }
         }

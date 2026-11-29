@@ -193,6 +193,8 @@ export interface Workspace {
   git: Git | null;
   mr: Mr | null;
   windows: Win[];
+  /** Spent in the workspace's checkout since the hour it opened; null while the hub reads the transcripts the first time. */
+  tokens: Tokens | null;
 }
 
 export interface PendingTool {

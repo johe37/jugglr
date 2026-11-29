@@ -20,7 +20,7 @@ pub fn request_file() -> PathBuf {
     state_dir().join("request")
 }
 
-const FIELDS: [&str; 18] = [
+const FIELDS: [&str; 19] = [
     "session_name",
     "@workspace_path",
     "session_path",
@@ -40,6 +40,7 @@ const FIELDS: [&str; 18] = [
     // tmux shows a newline or tab in it as \n or \t, so it keeps to one field.
     "pane_start_command",
     "@agent",
+    "session_created",
 ];
 
 #[derive(Clone, Debug)]
@@ -66,6 +67,8 @@ pub struct Pane {
     pub start: String,
     /// The hub marked the window as an agent, for the ◆ in the status bar.
     pub agent_mark: bool,
+    /// Unix time the session started.
+    pub created: u64,
 }
 
 impl Pane {
@@ -293,6 +296,7 @@ pub fn list_all_panes() -> Vec<Pane> {
                 activity: p[15].parse().unwrap_or(0),
                 start: p[16].into(),
                 agent_mark: p[17] == "1",
+                created: p[18].parse().unwrap_or(0),
             })
         })
         .collect()
@@ -881,6 +885,7 @@ mod tests {
             activity: 0,
             start: String::new(),
             agent_mark: false,
+            created: 0,
         };
         let pool = claude_pool(&[pane("claude:/r", "100 main abc"), pane("claude-next:/r", "200  abc"), pane("claude:/old", "")]);
         assert_eq!((pool[0].started, pool[0].checkout.clone(), pool[0].next), (Some(100), (Some("main".into()), Some("abc".into())), false));

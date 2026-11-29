@@ -2,7 +2,7 @@ import { For, Show, batch, createEffect, createMemo, createSignal, lazy, onClean
 import { getJSON, type Agent, type Branches, type GitFile, type Win, type Workspace } from "../api";
 import { act, ask, backTo, closeWindow as closeWin, closeWorkspace as closeWs, draft, forgetLastWindow, go, hasAgent, isBusy, lastWindow, moveWindow, noAgent, openDiff, closeDiff, pinDiff, diffId, diffLabel, diffTabs, isDiff, modes, setModes, startBranch, state, store, tilde, toast } from "../store";
 import { pipelineTone } from "../gitlab";
-import { cls, layoutChar, modelName, worst } from "../util";
+import { cls, layoutChar, modelName, tokens, worst } from "../util";
 import { DiffPane } from "./ChangesReview";
 import { Commits } from "./Commits";
 import { Conversation } from "./Conversation";
@@ -777,6 +777,15 @@ export function WorkspaceView(p: { name: string; window: string | null }) {
                     </Badge>
                   </Show>
                 </div>
+              )}
+            </Show>
+            <Show when={w().tokens?.output ? w().tokens : null}>
+              {(t) => (
+                <Badge
+                  title={`Tokens spent here since the workspace opened\nInput ${t().input.toLocaleString()}\nOutput ${t().output.toLocaleString()}\nCache write ${t().cache_write.toLocaleString()}\nCache read ${t().cache_read.toLocaleString()}`}
+                >
+                  {tokens(t().output)} out
+                </Badge>
               )}
             </Show>
             <div class="ml-auto flex items-center gap-1">

@@ -53,6 +53,8 @@ struct Saved {
     prompts: Vec<(u64, String, u64)>,
     tools: Vec<(u64, String, u64)>,
     sessions: Vec<(String, String, u64, u64)>,
+    #[serde(default)]
+    dirs: Vec<(u64, String, Tokens)>,
 }
 
 #[derive(Default)]
@@ -69,6 +71,8 @@ struct Sums {
     tools: HashMap<(u64, String), u64>,
     /// Session id to (repo, first, last).
     sessions: HashMap<String, (String, u64, u64)>,
+    /// By (hour, top directory of the checkout), so a worktree counts on its own.
+    dirs: HashMap<(u64, String), Tokens>,
     loaded: bool,
     scanned: bool,
 }
@@ -83,7 +87,7 @@ fn path() -> PathBuf {
 fn start() {
     START.call_once(|| {
         std::thread::spawn(|| {
-            let mut repos = HashMap::new();
+            let mut repos = Places::new();
             loop {
                 scan(&mut repos);
                 std::thread::sleep(RESCAN);
@@ -102,6 +106,23 @@ pub fn since(start_at: u64) -> Option<Tokens> {
     let mut sum = Tokens::default();
     for ((hour, ..), t) in &s.tokens {
         if hour * 3600 >= start_at {
+            sum.add(t);
+        }
+    }
+    Some(sum)
+}
+
+/// Tokens spent in the checkout at `dir` from the hour of `start_at` on, or None while the first scan runs.
+pub fn in_dir(dir: &str, start_at: u64) -> Option<Tokens> {
+    start();
+    let dir = top_of(dir);
+    let s = SUMS.lock().unwrap();
+    if !s.scanned {
+        return None;
+    }
+    let mut sum = Tokens::default();
+    for ((hour, d), t) in &s.dirs {
+        if *hour >= start_at / 3600 && *d == dir {
             sum.add(t);
         }
     }
@@ -132,6 +153,7 @@ fn load(s: &mut Sums) {
     s.prompts = saved.prompts.into_iter().map(|(h, r, n)| ((h, r), n)).collect();
     s.tools = saved.tools.into_iter().map(|(h, t, n)| ((h, t), n)).collect();
     s.sessions = saved.sessions.into_iter().map(|(id, r, a, b)| (id, (r, a, b))).collect();
+    s.dirs = saved.dirs.into_iter().map(|(h, d, t)| ((h, d), t)).collect();
 }
 
 fn save(s: &Sums) {
@@ -142,6 +164,7 @@ fn save(s: &Sums) {
         prompts: s.prompts.iter().map(|((h, r), n)| (*h, r.clone(), *n)).collect(),
         tools: s.tools.iter().map(|((h, t), n)| (*h, t.clone(), *n)).collect(),
         sessions: s.sessions.iter().map(|(id, (r, a, b))| (id.clone(), r.clone(), *a, *b)).collect(),
+        dirs: s.dirs.iter().map(|((h, d), t)| (*h, d.clone(), *t)).collect(),
     };
     let dir = state_dir();
     let _ = std::fs::create_dir_all(&dir);
@@ -151,7 +174,10 @@ fn save(s: &Sums) {
     }
 }
 
-fn scan(repos: &mut HashMap<String, String>) {
+/// Repository and top directory, by cwd.
+type Places = HashMap<String, (String, String)>;
+
+fn scan(repos: &mut Places) {
     let offsets = {
         let mut s = SUMS.lock().unwrap();
         if !s.loaded {
@@ -186,7 +212,7 @@ fn scan(repos: &mut HashMap<String, String>) {
     }
 }
 
-fn apply(s: &mut Sums, file: u64, r: Record, repos: &mut HashMap<String, String>) {
+fn apply(s: &mut Sums, file: u64, r: Record, repos: &mut Places) {
     let (id, session, ts, cwd) = match &r {
         Record::Reply { id, session, ts, cwd, .. } | Record::Prompt { id, session, ts, cwd } => (id.clone(), session.clone(), *ts, cwd.clone()),
     };
@@ -198,16 +224,18 @@ fn apply(s: &mut Sums, file: u64, r: Record, repos: &mut HashMap<String, String>
     if first {
         s.seen.insert(id, (ts, file));
     }
+    let (cwd_repo, dir) = repos.entry(cwd).or_insert_with_key(|c| (repo_of(c), top_of(c))).clone();
     // A session belongs to the repository it started in, also after a cd, or once its directory is gone.
     let repo = match s.sessions.get(&session) {
         Some((repo, ..)) => repo.clone(),
-        None => repos.entry(cwd).or_insert_with_key(|c| repo_of(c)).clone(),
+        None => cwd_repo,
     };
     let hour = ts / 3600;
     match r {
         Record::Reply { model, tokens, tools, .. } => {
             if first {
                 s.tokens.entry((hour, repo.clone(), model)).or_default().add(&tokens);
+                s.dirs.entry((hour, dir)).or_default().add(&tokens);
             }
             // Each line of a reply holds its own content blocks.
             for t in tools {
@@ -221,6 +249,13 @@ fn apply(s: &mut Sums, file: u64, r: Record, repos: &mut HashMap<String, String>
         e.1 = e.1.min(ts);
         e.2 = e.2.max(ts);
     }
+}
+
+/// The top directory of the checkout that holds `cwd`, a worktree's own; `cwd` itself outside one.
+fn top_of(cwd: &str) -> String {
+    let cwd = crate::tmux::canonical(cwd);
+    let found = Path::ancestors(Path::new(&cwd)).find(|d| d.join(".git").exists()).map(|d| d.to_string_lossy().into_owned());
+    found.unwrap_or(cwd)
 }
 
 /// The repository a directory belongs to; worktrees count as their main repository.
@@ -380,6 +415,7 @@ mod tests {
         assert_eq!(t, vec![&Tokens { input: 2, output: 50, cache_read: 70, cache_write: 3, replies: 1 }]);
         assert_eq!(s.tools.values().sum::<u64>(), 2);
         assert_eq!(s.sessions["s1"], ("/nowhere/repo".into(), 3600, 3600));
+        assert_eq!(s.dirs.values().map(|t| t.output).sum::<u64>(), 50);
     }
 
     #[test]
@@ -403,6 +439,7 @@ mod tests {
         std::fs::write(dir.join("wt/.git"), format!("gitdir: {}/main/.git/worktrees/wt\n", dir.display())).unwrap();
         assert_eq!(repo_of(&dir.join("wt/sub").to_string_lossy()), dir.join("main").to_string_lossy());
         assert_eq!(repo_of(&dir.join("main").to_string_lossy()), dir.join("main").to_string_lossy());
+        assert_eq!(top_of(&dir.join("wt/sub").to_string_lossy()), crate::tmux::canonical(&dir.join("wt").to_string_lossy()));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

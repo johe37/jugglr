@@ -196,6 +196,7 @@ fn workspace(ws: &Workspace, snap: &Snapshot, by_dir: &HashMap<String, &str>) ->
         "git": ws.git.as_ref().map(git),
         "mr": ws.mr.as_ref().map(|m| mr(m, Some(ws))),
         "windows": windows,
+        "tokens": crate::insights::in_dir(&ws.path, ws.created),
     })
 }
 
