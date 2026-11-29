@@ -12,6 +12,7 @@ mod insights;
 mod migrate;
 mod picker;
 mod screens;
+mod shell;
 mod snapshot;
 mod state;
 mod theme;

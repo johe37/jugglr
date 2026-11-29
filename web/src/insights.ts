@@ -9,6 +9,8 @@ export interface Report {
   prompts: [number, string, number][];
   /** [time, tool, calls] */
   tools: [number, string, number][];
+  /** [time, repo, "program" or "program subcommand", runs] */
+  commands?: [number, string, string, number][];
   /** [repo, first, last] */
   sessions: [string, number, number][];
   /** [time, 5-hour %, weekly %], one row per change. */
@@ -121,6 +123,14 @@ export interface Summary {
   /** Replies by weekday (Monday first) and hour. */
   heat: number[][];
   tools: { name: string; calls: number }[];
+  /** Programs the Bash tool ran, with their subcommands. */
+  commands: Command[];
+}
+
+export interface Command {
+  name: string;
+  runs: number;
+  subs: { name: string; runs: number }[];
 }
 
 /** Series slots; models past these share "Other". */
@@ -208,7 +218,17 @@ export function summarize(r: Report, span: number, until: number, f: Filter): Su
     }
   }
   const tools = new Map<string, number>();
-  if (!f.repo && !f.model) for (const [t, name, n] of r.tools) if (t >= from) tools.set(name, (tools.get(name) ?? 0) + n);
+  // Tool calls are kept without repo or model, and commands without model, so those filters pass them all.
+  for (const [t, name, n] of r.tools) if (t >= from) tools.set(name, (tools.get(name) ?? 0) + n);
+  const commands = new Map<string, { runs: number; subs: Map<string, number> }>();
+  for (const [t, path, cmd, n] of r.commands ?? []) {
+      if (t < from || !repoOk(path)) continue;
+      const [prog, sub] = cmd.split(" ");
+      let c = commands.get(prog);
+      if (!c) commands.set(prog, (c = { runs: 0, subs: new Map() }));
+      c.runs += n;
+      if (sub) c.subs.set(sub, (c.subs.get(sub) ?? 0) + n);
+    }
 
   return {
     from,
@@ -221,6 +241,9 @@ export function summarize(r: Report, span: number, until: number, f: Filter): Su
     repos: [...repos.values()].filter((e) => total(e.tokens) || e.prompts).sort((a, b) => total(b.tokens) - total(a.tokens) || b.prompts - a.prompts),
     heat,
     tools: [...tools.entries()].map(([name, calls]) => ({ name, calls })).sort((a, b) => b.calls - a.calls),
+    commands: [...commands.entries()]
+      .map(([name, c]) => ({ name, runs: c.runs, subs: [...c.subs.entries()].map(([name, runs]) => ({ name, runs })).sort((a, b) => b.runs - a.runs) }))
+      .sort((a, b) => b.runs - a.runs),
   };
 }
 

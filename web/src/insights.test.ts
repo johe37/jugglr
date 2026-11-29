@@ -33,6 +33,11 @@ test("splits the period from the one before and filters", () => {
     ],
     prompts: [[at("2026-11-27T10:00:00"), "/r/a", 3]],
     tools: [[at("2026-11-27T10:00:00"), "Bash", 4]],
+    commands: [
+      [at("2026-11-27T10:00:00"), "/r/a", "git status", 2],
+      [at("2026-11-27T11:00:00"), "/r/b", "git commit", 1],
+      [at("2026-11-27T11:00:00"), "/r/a", "rg", 5],
+    ],
     sessions: [["/r/a", at("2026-11-27T10:00:00"), at("2026-11-27T11:00:00")]],
     limits: [],
   };
@@ -47,4 +52,10 @@ test("splits the period from the one before and filters", () => {
   const a = summarize(r, 7, until, { repo: "a", model: null });
   assert.equal(a.cur.tokens.input, 10);
   assert.deepEqual(a.palette, s.palette);
+  assert.deepEqual(
+    s.commands.map((c) => [c.name, c.runs, c.subs.map((x) => x.name)]),
+    [["rg", 5, []], ["git", 3, ["status", "commit"]]],
+  );
+  assert.deepEqual(a.commands.map((c) => [c.name, c.runs]), [["rg", 5], ["git", 2]]);
+  assert.deepEqual(a.tools, s.tools);
 });

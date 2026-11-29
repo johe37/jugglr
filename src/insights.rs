@@ -18,6 +18,8 @@ use crate::state::now;
 const RESCAN: Duration = Duration::from_secs(10);
 /// Long enough to cover every transcript Claude Code keeps by default (30 days).
 const SEEN_DAYS: u64 = 40;
+/// 1: shell commands counted. An older file gets them from the transcripts still there.
+const VERSION: u32 = 1;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Tokens {
@@ -41,7 +43,7 @@ impl Tokens {
 
 #[derive(Debug, PartialEq)]
 enum Record {
-    Reply { id: String, session: String, ts: u64, cwd: String, model: String, tokens: Tokens, tools: Vec<String> },
+    Reply { id: String, session: String, ts: u64, cwd: String, model: String, tokens: Tokens, tools: Vec<String>, commands: Vec<String> },
     Prompt { id: String, session: String, ts: u64, cwd: String },
 }
 
@@ -55,6 +57,10 @@ struct Saved {
     sessions: Vec<(String, String, u64, u64)>,
     #[serde(default)]
     dirs: Vec<(u64, String, Tokens)>,
+    #[serde(default)]
+    commands: Vec<(u64, String, String, u64)>,
+    #[serde(default)]
+    version: u32,
 }
 
 #[derive(Default)]
@@ -73,6 +79,9 @@ struct Sums {
     sessions: HashMap<String, (String, u64, u64)>,
     /// By (hour, top directory of the checkout), so a worktree counts on its own.
     dirs: HashMap<(u64, String), Tokens>,
+    /// Programs run by the Bash tool, by (hour, repo, program).
+    commands: HashMap<(u64, String, String), u64>,
+    version: u32,
     loaded: bool,
     scanned: bool,
 }
@@ -141,6 +150,7 @@ pub fn report(from: u64) -> Value {
         "tokens": tokens.iter().map(|((hr, repo, model), t)| json!([hr * 3600, repo, model, t.input, t.output, t.cache_read, t.cache_write, t.replies])).collect::<Vec<_>>(),
         "prompts": s.prompts.iter().filter(|((hr, _), _)| *hr >= h).map(|((hr, repo), n)| json!([hr * 3600, repo, n])).collect::<Vec<_>>(),
         "tools": s.tools.iter().filter(|((hr, _), _)| *hr >= h).map(|((hr, tool), n)| json!([hr * 3600, tool, n])).collect::<Vec<_>>(),
+        "commands": s.commands.iter().filter(|((hr, ..), _)| *hr >= h).map(|((hr, repo, c), n)| json!([hr * 3600, repo, c, n])).collect::<Vec<_>>(),
         "sessions": s.sessions.values().filter(|(_, _, last)| *last >= from).map(|(repo, first, last)| json!([repo, first, last])).collect::<Vec<_>>(),
     })
 }
@@ -154,6 +164,8 @@ fn load(s: &mut Sums) {
     s.tools = saved.tools.into_iter().map(|(h, t, n)| ((h, t), n)).collect();
     s.sessions = saved.sessions.into_iter().map(|(id, r, a, b)| (id, (r, a, b))).collect();
     s.dirs = saved.dirs.into_iter().map(|(h, d, t)| ((h, d), t)).collect();
+    s.commands = saved.commands.into_iter().map(|(h, r, c, n)| ((h, r, c), n)).collect();
+    s.version = saved.version;
 }
 
 fn save(s: &Sums) {
@@ -165,6 +177,8 @@ fn save(s: &Sums) {
         tools: s.tools.iter().map(|((h, t), n)| (*h, t.clone(), *n)).collect(),
         sessions: s.sessions.iter().map(|(id, (r, a, b))| (id.clone(), r.clone(), *a, *b)).collect(),
         dirs: s.dirs.iter().map(|((h, d), t)| (*h, d.clone(), *t)).collect(),
+        commands: s.commands.iter().map(|((h, r, c), n)| (*h, r.clone(), c.clone(), *n)).collect(),
+        version: s.version,
     };
     let dir = state_dir();
     let _ = std::fs::create_dir_all(&dir);
@@ -178,14 +192,20 @@ fn save(s: &Sums) {
 type Places = HashMap<String, (String, String)>;
 
 fn scan(repos: &mut Places) {
-    let offsets = {
+    let (offsets, version) = {
         let mut s = SUMS.lock().unwrap();
         if !s.loaded {
             s.loaded = true;
             load(&mut s);
         }
-        s.offsets.clone()
+        (s.offsets.clone(), s.version)
     };
+    let mut old = vec![];
+    if version < VERSION {
+        for (key, &end) in &offsets {
+            read_from(Path::new(key), 0, end, &mut old);
+        }
+    }
     let mut files = vec![];
     walk(&home().join(".claude/projects"), &mut files);
     let mut found = vec![];
@@ -194,12 +214,16 @@ fn scan(repos: &mut Places) {
         let key = path.to_string_lossy().into_owned();
         // A file that shrank was rewritten: read it again; the ids keep replies from counting twice.
         let from = offsets.get(&key).copied().filter(|&o| o <= len).unwrap_or(0);
-        let read = if from < len { read_from(&path, from, &mut found) } else { 0 };
+        let read = if from < len { read_from(&path, from, u64::MAX, &mut found) } else { 0 };
         new_offsets.insert(key, from + read);
     }
 
     let mut s = SUMS.lock().unwrap();
-    let changed = !found.is_empty() || new_offsets.len() != s.offsets.len();
+    let changed = !found.is_empty() || new_offsets.len() != s.offsets.len() || version < VERSION;
+    if version < VERSION {
+        add_commands(&mut s, old, repos);
+        s.version = VERSION;
+    }
     s.offsets = new_offsets;
     for (file, r) in found {
         apply(&mut s, file, r, repos);
@@ -209,6 +233,25 @@ fn scan(repos: &mut Places) {
     s.scanned = true;
     if changed {
         save(&s);
+    }
+}
+
+/// Counts the commands in records read before the hub counted commands; the rest of them is in the sums already.
+fn add_commands(s: &mut Sums, records: Vec<(u64, Record)>, repos: &mut Places) {
+    s.commands.clear();
+    let mut seen: HashMap<String, u64> = HashMap::new();
+    for (file, r) in records {
+        let Record::Reply { id, session, ts, cwd, commands, .. } = r else { continue };
+        if commands.is_empty() || *seen.entry(id).or_insert(file) != file {
+            continue;
+        }
+        let repo = match s.sessions.get(&session) {
+            Some((repo, ..)) => repo.clone(),
+            None => repos.entry(cwd).or_insert_with_key(|c| (repo_of(c), top_of(c))).0.clone(),
+        };
+        for c in commands {
+            *s.commands.entry((ts / 3600, repo.clone(), c)).or_default() += 1;
+        }
     }
 }
 
@@ -232,7 +275,7 @@ fn apply(s: &mut Sums, file: u64, r: Record, repos: &mut Places) {
     };
     let hour = ts / 3600;
     match r {
-        Record::Reply { model, tokens, tools, .. } => {
+        Record::Reply { model, tokens, tools, commands, .. } => {
             if first {
                 s.tokens.entry((hour, repo.clone(), model)).or_default().add(&tokens);
                 s.dirs.entry((hour, dir)).or_default().add(&tokens);
@@ -240,6 +283,9 @@ fn apply(s: &mut Sums, file: u64, r: Record, repos: &mut Places) {
             // Each line of a reply holds its own content blocks.
             for t in tools {
                 *s.tools.entry((hour, t)).or_default() += 1;
+            }
+            for c in commands {
+                *s.commands.entry((hour, repo.clone(), c)).or_default() += 1;
             }
         }
         Record::Prompt { .. } => *s.prompts.entry((hour, repo.clone())).or_default() += 1,
@@ -307,11 +353,11 @@ fn hash(s: &str) -> u64 {
     s.bytes().fold(0xcbf29ce484222325, |h, b| (h ^ b as u64).wrapping_mul(0x100000001b3))
 }
 
-/// Reads whole lines from `from` on and returns the bytes read; a line still being written waits for the next scan.
-fn read_from(path: &Path, from: u64, out: &mut Vec<(u64, Record)>) -> u64 {
+/// Reads whole lines from `from` up to `until` and returns the bytes read; a line still being written waits for the next scan.
+fn read_from(path: &Path, from: u64, until: u64, out: &mut Vec<(u64, Record)>) -> u64 {
     let Ok(mut f) = std::fs::File::open(path) else { return 0 };
     let mut buf = vec![];
-    if f.seek(SeekFrom::Start(from)).is_err() || f.read_to_end(&mut buf).is_err() {
+    if f.seek(SeekFrom::Start(from)).is_err() || f.take(until.saturating_sub(from)).read_to_end(&mut buf).is_err() {
         return 0;
     }
     let Some(end) = buf.iter().rposition(|&b| b == b'\n') else { return 0 };
@@ -345,8 +391,10 @@ fn record(r: &Value) -> Option<Record> {
             let u = &m["usage"];
             let n = |k: &str| u[k].as_u64().unwrap_or(0);
             let tokens = Tokens { input: n("input_tokens"), output: n("output_tokens"), cache_read: n("cache_read_input_tokens"), cache_write: n("cache_creation_input_tokens"), replies: 1 };
-            let tools = m["content"].as_array().into_iter().flatten().filter(|b| b["type"] == "tool_use").filter_map(|b| b["name"].as_str().map(String::from)).collect();
-            Some(Record::Reply { id: m["id"].as_str()?.to_string(), session, ts, cwd, model: model.to_string(), tokens, tools })
+            let uses: Vec<&Value> = m["content"].as_array().into_iter().flatten().filter(|b| b["type"] == "tool_use").collect();
+            let tools = uses.iter().filter_map(|b| b["name"].as_str().map(String::from)).collect();
+            let commands = uses.iter().filter(|b| b["name"] == "Bash").filter_map(|b| b["input"]["command"].as_str()).flat_map(crate::shell::programs).collect();
+            Some(Record::Reply { id: m["id"].as_str()?.to_string(), session, ts, cwd, model: model.to_string(), tokens, tools, commands })
         }
         "user" => {
             crate::transcript::prompt_text(r)?;
@@ -376,7 +424,7 @@ mod tests {
     use super::*;
 
     fn reply(id: &str, ts: &str, tools: &[&str]) -> Value {
-        let content: Vec<Value> = tools.iter().map(|t| json!({"type": "tool_use", "name": t})).collect();
+        let content: Vec<Value> = tools.iter().map(|t| json!({"type": "tool_use", "name": t, "input": {"command": "cargo test && rg x"}})).collect();
         json!({"type": "assistant", "timestamp": ts, "sessionId": "s1", "cwd": "/nowhere/repo", "message": {"id": id, "model": "claude-opus-5-5", "content": content,
             "usage": {"input_tokens": 2, "output_tokens": 50, "cache_read_input_tokens": 70, "cache_creation_input_tokens": 3}}})
     }
@@ -391,8 +439,9 @@ mod tests {
 
     #[test]
     fn reads_records() {
-        let Some(Record::Reply { id, ts, tokens, tools, .. }) = record(&reply("m1", "1970-01-01T01:00:00Z", &["Bash"])) else { panic!() };
+        let Some(Record::Reply { id, ts, tokens, tools, commands, .. }) = record(&reply("m1", "1970-01-01T01:00:00Z", &["Bash"])) else { panic!() };
         assert_eq!((id.as_str(), ts, tools), ("m1", 3600, vec!["Bash".to_string()]));
+        assert_eq!(commands, ["cargo test", "rg"]);
         assert_eq!(tokens, Tokens { input: 2, output: 50, cache_read: 70, cache_write: 3, replies: 1 });
         let synthetic = json!({"type": "assistant", "timestamp": "1970-01-01T00:01:00Z", "message": {"id": "m2", "model": "<synthetic>", "usage": {}}});
         assert_eq!(record(&synthetic), None);
@@ -414,6 +463,7 @@ mod tests {
         let t: Vec<_> = s.tokens.values().collect();
         assert_eq!(t, vec![&Tokens { input: 2, output: 50, cache_read: 70, cache_write: 3, replies: 1 }]);
         assert_eq!(s.tools.values().sum::<u64>(), 2);
+        assert_eq!(s.commands.values().sum::<u64>(), 2);
         assert_eq!(s.sessions["s1"], ("/nowhere/repo".into(), 3600, 3600));
         assert_eq!(s.dirs.values().map(|t| t.output).sum::<u64>(), 50);
     }
@@ -426,7 +476,7 @@ mod tests {
         let line = r#"{"type":"assistant","timestamp":"1970-01-01T00:01:00Z","message":{"id":"m1","model":"claude","usage":{"output_tokens":5}}}"#;
         std::fs::write(&path, format!("{line}\n{{\"type\":\"assis")).unwrap();
         let mut out = vec![];
-        assert_eq!(read_from(&path, 0, &mut out), line.len() as u64 + 1);
+        assert_eq!(read_from(&path, 0, u64::MAX, &mut out), line.len() as u64 + 1);
         assert_eq!(out.len(), 1);
         std::fs::remove_dir_all(&dir).unwrap();
     }

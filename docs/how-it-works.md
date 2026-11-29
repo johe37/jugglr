@@ -43,6 +43,10 @@ new lines every 10 seconds. It keeps the sums per hour, repository and model in
 into a new transcript. A session counts for the repository it started in; a worktree counts
 for its main repository.
 
+For the Bash tool it counts the programs each command runs, such as `cargo test` or `rg` in
+`cargo test 2>&1 | rg FAIL`. The first scan after an update counts them in the transcripts
+that are still there.
+
 ## tmux
 
 jugglr runs a private tmux server (`tmux -L jugglr`), so you never have to deal with

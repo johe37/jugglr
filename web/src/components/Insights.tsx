@@ -334,6 +334,55 @@ function Tools(p: { sum: Summary; filtered: boolean }) {
   );
 }
 
+function Commands(p: { sum: Summary; byModel: boolean }) {
+  const [all, setAll] = createSignal(false);
+  const SHOWN = 10;
+  const max = () => p.sum.commands[0]?.runs ?? 1;
+  const runs = () => p.sum.commands.reduce((s, c) => s + c.runs, 0);
+  return (
+    <Card title="Commands" hint={p.byModel ? "For every model" : `${fmt(runs())} programs run by the Bash tool`}>
+      <Show when={p.sum.commands.length} fallback={<p class="text-sm text-fg-3">No shell commands in this period.</p>}>
+        <div class="flex flex-col gap-2.5">
+          <For each={all() ? p.sum.commands : p.sum.commands.slice(0, SHOWN)}>
+            {(c) => (
+              <div class="grid grid-cols-[minmax(0,10rem)_1fr_auto] items-center gap-x-3 text-sm">
+                <span class="truncate font-mono text-[13px] text-fg">{c.name}</span>
+                <ShareBar value={c.runs} max={max()} />
+                <span class="w-14 text-right tabular-nums text-fg-2">{fmt(c.runs)}</span>
+                <Show when={c.subs.length}>
+                  <span
+                    class="col-span-3 -mt-1 truncate text-xs text-fg-3"
+                    title={c.subs.map((s) => `${c.name} ${s.name}: ${s.runs}`).join("\n")}
+                  >
+                    <For each={c.subs.slice(0, 5)}>
+                      {(s, i) => (
+                        <>
+                          <Show when={i()}>
+                            <span class="mx-1.5 text-fg-3/60">·</span>
+                          </Show>
+                          <span class="font-mono text-fg-2">{s.name}</span> <span class="tabular-nums">{fmt(s.runs)}</span>
+                        </>
+                      )}
+                    </For>
+                    <Show when={c.subs.length > 5}>
+                      <span class="ml-1.5">+{c.subs.length - 5}</span>
+                    </Show>
+                  </span>
+                </Show>
+              </div>
+            )}
+          </For>
+        </div>
+        <Show when={p.sum.commands.length > SHOWN}>
+          <button class="mt-3 text-sm text-fg-3 hover:text-fg-2" onClick={() => setAll(!all())}>
+            {all() ? "Show fewer" : `Show all ${p.sum.commands.length}`}
+          </button>
+        </Show>
+      </Show>
+    </Card>
+  );
+}
+
 interface Timeline {
   from: number;
   until: number;
@@ -489,6 +538,7 @@ export function Insights() {
               <div class="flex min-w-0 flex-col gap-4">
                 <Models sum={s()} selected={model()} onSelect={setModel} />
                 <Tools sum={s()} filtered={filtered()} />
+                <Commands sum={s()} byModel={!!model()} />
               </div>
               <Repos sum={s()} selected={repo()} onSelect={setRepo} />
             </div>
