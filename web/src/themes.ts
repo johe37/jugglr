@@ -50,6 +50,12 @@ const SHADOW: Record<Mode, [string, string]> = {
   dark: ["0 1px 2px rgb(0 0 0 / 0.4), 0 4px 16px rgb(0 0 0 / 0.3)", "0 12px 32px rgb(0 0 0 / 0.5), 0 32px 80px rgb(0 0 0 / 0.5)"],
 };
 
+/** Chart series in a fixed order; neighbours stay apart for color-blind eyes. Dark mode has its own steps. */
+const SERIES: Record<Mode, string[]> = {
+  light: ["#2a78d6", "#eb6834", "#1baf7a", "#eda100"],
+  dark: ["#3987e5", "#d95926", "#199e70", "#c98500"],
+};
+
 /** a over b by t (0–1), as #rrggbb. */
 function mix(a: string, b: string, t: number): string {
   const n = (h: string, i: number) => parseInt(h.slice(1 + i * 2, 3 + i * 2), 16);
@@ -61,6 +67,8 @@ function build(id: string, s: Spec): Theme {
   for (const k of SOFT) vars[`${k}-soft`] = s.soft?.[k] ?? mix(s.ui[k], s.ui.bg, s.mode === "dark" ? 0.16 : 0.12);
   // Text on a solid waiting background: a near-black shade of the same hue.
   vars["waiting-fg"] = mix(s.ui.waiting, "#000000", 0.12);
+  SERIES[s.mode].forEach((c, i) => (vars[`series-${i + 1}`] = c));
+  vars["series-other"] = mix(s.ui["fg-3"], s.ui.panel, 0.55);
   HL.forEach((k, i) => (vars[`hl-${k}`] = s.hl[i]));
   [vars.shadow, vars["shadow-lg"]] = SHADOW[s.mode];
   const a = s.ansi;

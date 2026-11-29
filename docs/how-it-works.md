@@ -28,6 +28,17 @@ already have a status line, it stays; send its JSON input to `jugglr statusline`
 
 The web app also shows the tokens spent in each window. It sums them from the transcripts
 in `~/.claude/projects`, so they include sessions outside jugglr. Turn this off in Settings.
+Each change of the limits goes to `~/.local/state/jugglr/usage-history.log` for the Insights
+page.
+
+## Insights
+
+The hub reads the transcripts in a background thread: all of them the first time, then only
+new lines every 10 seconds. It keeps the sums per hour, repository and model in
+`~/.local/state/jugglr/insights.json`, so they stay after Claude Code removes old transcripts
+(after 30 days by default). A reply is counted once, also when a resumed session copies it
+into a new transcript. A session counts for the repository it started in; a worktree counts
+for its main repository.
 
 ## tmux
 

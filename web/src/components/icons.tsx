@@ -22,6 +22,7 @@ function icon(paths: () => JSX.Element) {
 }
 
 export const Inbox = icon(() => <><path d="M22 12h-6l-2 3h-4l-2-3H2" /><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z" /></>);
+export const Chart = icon(() => <><path d="M3 3v16a2 2 0 0 0 2 2h16" /><path d="M8 17v-4" /><path d="M13 17V9" /><path d="M18 17V5" /></>);
 export const Bot = icon(() => <><rect x="4" y="8" width="16" height="12" rx="3" /><path d="M12 8V4" /><circle cx="12" cy="3" r="1" /><path d="M9 13v1.5M15 13v1.5" /></>);
 export const Folder = icon(() => <path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2z" />);
 export const Terminal = icon(() => <><path d="m4 17 6-6-6-6" /><path d="M12 19h8" /></>);

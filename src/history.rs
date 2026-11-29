@@ -6,7 +6,8 @@ use std::path::PathBuf;
 use crate::config::state_dir;
 use crate::state::Status;
 
-const KEEP_SECS: u64 = 7 * 24 * 3600;
+/// Long enough for a month of agent time on the insights page.
+const KEEP_SECS: u64 = 31 * 24 * 3600;
 
 pub fn dir() -> PathBuf {
     state_dir().join("history")

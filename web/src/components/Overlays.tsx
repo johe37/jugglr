@@ -151,7 +151,7 @@ const KEYS: [string, [string, string][]][] = [
       ["n", "New agent with a task"],
       ["⇧ c", "New chat: Claude outside any repo"],
       ["o", "Open a workspace"],
-      ["g a / g l", "Go to agents / GitLab"],
+      ["g a / g i / g l", "Go to agents / insights / GitLab"],
       ["w", "Next agent that needs you"],
       ["|", "Hide or show the sidebar"],
       ["z", "Focus mode: only the content"],
@@ -248,6 +248,7 @@ const PREFIX_G: [string, PrefixItem[]][] = [
     "Go to",
     [
       { key: "a", label: "Agents" },
+      { key: "i", label: "Insights" },
       { key: "l", label: "GitLab" },
     ],
   ],

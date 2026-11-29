@@ -3,7 +3,7 @@ import type { Agent, UsageWindow, Workspace } from "../api";
 import { act, chatWorkspace, readStored, writeStored, closeChat, closeDiff, pinDiff, diffId, diffLabel, diffTabs, closeWindow, closeWorkspace, connection, creating, go, href, now, isBusy, newChat, openPalette, reopen, route, setPrefix, setSettingsOpen, state, store } from "../store";
 import { showFiveHour, showTokens, showWeekly, tabsMode } from "../settings";
 import { MOD, alive, cls, tokens, until, worst } from "../util";
-import { Bot, Branch, Chat, ChevronDown, Cog, FileDiff, Folder, Git, Keyboard, PanelLeft, Plus, Search, X } from "./icons";
+import { Bot, Branch, Chart, Chat, ChevronDown, Cog, FileDiff, Folder, Git, Keyboard, PanelLeft, Plus, Search, X } from "./icons";
 import { stored, toggleNav } from "../layout";
 import { attention } from "../gitlab";
 import { IconButton, Spinner, StatusDot, kindIcon, SectionTitle, Ago } from "./ui";
@@ -227,6 +227,7 @@ export function Sidebar(p: { onNavigate?: () => void }) {
           active={r().view === "agents" || r().view === "agent"}
           onNavigate={p.onNavigate}
         />
+        <NavItem to={{ view: "insights" }} icon={<Chart size={15} />} label="Insights" active={r().view === "insights"} onNavigate={p.onNavigate} />
         <Show when={state.gitlab.enabled}>
           <NavItem
             to={{ view: "gitlab", key: null }}
@@ -557,14 +558,14 @@ export function Sidebar(p: { onNavigate?: () => void }) {
       </div>
 
       <Show when={(showFiveHour() && state.usage?.five_hour) || (showWeekly() && state.usage?.seven_day)}>
-        <div class="flex flex-col gap-2 border-t border-line px-4 py-3">
+        <a href={href({ view: "insights" })} onClick={() => p.onNavigate?.()} class="flex flex-col gap-2 border-t border-line px-4 py-3 transition-colors hover:bg-hover/60" title="Open insights">
           <Show when={showFiveHour() && state.usage!.five_hour}>
             <Meter label="5-hour limit" w={state.usage!.five_hour!} />
           </Show>
           <Show when={showWeekly() && state.usage!.seven_day}>
             <Meter label="Weekly limit" w={state.usage!.seven_day!} />
           </Show>
-        </div>
+        </a>
       </Show>
     </div>
   );

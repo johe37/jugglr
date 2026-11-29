@@ -37,6 +37,7 @@ import { focus, navWidth, showNav, toggleFocus, toggleNav } from "./layout";
 import { chordMod, cls } from "./util";
 
 const Gitlab = lazy(() => import("./components/Gitlab").then((m) => ({ default: m.Gitlab })));
+const Insights = lazy(() => import("./components/Insights").then((m) => ({ default: m.Insights })));
 
 const logo = new Image();
 logo.src = "/favicon.svg";
@@ -109,6 +110,7 @@ export function App() {
       pendingG = 0;
       if (k === "a") go({ view: "agents" });
       else if (k === "l") go({ view: "gitlab", key: null });
+      else if (k === "i") go({ view: "insights" });
       else return;
       e.preventDefault();
       return;
@@ -127,7 +129,7 @@ export function App() {
         newChat();
         break;
       case "o":
-        if (route().view === "agents" || route().view === "gitlab") return;
+        if (route().view === "agents" || route().view === "gitlab" || route().view === "insights") return;
         openPalette("open");
         break;
       case "O":
@@ -224,6 +226,9 @@ export function App() {
             </Match>
             <Match when={route().view === "gitlab"}>
               <Gitlab />
+            </Match>
+            <Match when={route().view === "insights"}>
+              <Insights />
             </Match>
             <Match when={(() => { const r = route(); return r.view === "open" ? r : null; })()}>
               {(r) => <OpenWorkspace path={r().path} />}

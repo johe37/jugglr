@@ -57,7 +57,7 @@ pub fn context_limit(model: Option<&str>, used: u64) -> u64 {
 }
 
 /// The text of a prompt typed by the user, or None for tool results and injected context.
-fn prompt_text(record: &Value) -> Option<String> {
+pub fn prompt_text(record: &Value) -> Option<String> {
     if record["isMeta"] == true || record["isSidechain"] == true {
         return None;
     }

@@ -166,6 +166,7 @@ pub fn run(mut cfg: Config, port: u16, open: bool) -> ExitCode {
             .route("/api/commits/files", get(commit_files))
             .route("/api/branches", get(branches))
             .route("/api/timeline", get(timeline))
+            .route("/api/insights", get(insights))
             .route("/api/mr/changes", get(review::mr_changes))
             .route("/api/mr/drafts", get(review::mr_drafts))
             .route("/api/mr/job", get(review::mr_job))
@@ -462,7 +463,7 @@ async fn branches(State(hub): State<Arc<Hub>>, Query(q): Query<HashMap<String, S
 }
 
 async fn timeline(State(hub): State<Arc<Hub>>, Query(q): Query<HashMap<String, String>>) -> Json<Value> {
-    let hours = q.get("hours").and_then(|h| h.parse::<u64>().ok()).unwrap_or(8).clamp(1, 168);
+    let hours = q.get("hours").and_then(|h| h.parse::<u64>().ok()).unwrap_or(8).clamp(1, 31 * 24);
     let until = crate::state::now();
     let from = until - hours * 3600;
     let logs = tokio::task::spawn_blocking(move || crate::history::load(from)).await.unwrap_or_default();
@@ -487,6 +488,20 @@ async fn timeline(State(hub): State<Arc<Hub>>, Query(q): Query<HashMap<String, S
         .collect();
     lanes.sort_by_key(|l| l["first"].as_u64());
     Json(json!({"from": from, "until": until, "lanes": lanes}))
+}
+
+async fn insights(Query(q): Query<HashMap<String, String>>) -> Json<Value> {
+    let days = q.get("days").and_then(|d| d.parse::<u64>().ok()).unwrap_or(30).clamp(1, 3660);
+    let from = crate::state::now().saturating_sub(days * 86400);
+    Json(
+        tokio::task::spawn_blocking(move || {
+            let mut r = crate::insights::report(from);
+            r["limits"] = json!(crate::usage::history(from));
+            r
+        })
+        .await
+        .unwrap_or_default(),
+    )
 }
 
 #[cfg(test)]

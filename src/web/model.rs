@@ -248,7 +248,7 @@ fn agent(a: &Agent) -> Value {
 pub fn state(snap: &Snapshot, cfg: &Config) -> Value {
     // A window starts its length before it resets.
     let window = |w: Option<crate::usage::Window>, len: u64| {
-        w.map(|w| json!({"used": w.used, "resets_at": w.resets_at, "tokens": crate::tokens::since(w.resets_at.saturating_sub(len))}))
+        w.map(|w| json!({"used": w.used, "resets_at": w.resets_at, "tokens": crate::insights::since(w.resets_at.saturating_sub(len))}))
     };
     let usage = snap.usage.as_ref().map(|u| json!({"five_hour": window(u.five_hour, 5 * 3600), "seven_day": window(u.seven_day, 7 * 24 * 3600)}));
     // Canonical, like base_dir, since a session's path can go through a symlink such as /home.

@@ -68,7 +68,7 @@ function Row(p: { label: string; hint?: JSX.Element; children: JSX.Element }) {
   );
 }
 
-function Segmented<T extends string | number>(p: { value: T; options: [T, string][]; onChange: (v: T) => void; label: string }) {
+export function Segmented<T extends string | number>(p: { value: T; options: [T, string][]; onChange: (v: T) => void; label: string }) {
   return (
     <div class="flex rounded-lg bg-hover p-0.5 text-sm" role="radiogroup" aria-label={p.label}>
       <For each={p.options}>
