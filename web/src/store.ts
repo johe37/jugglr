@@ -285,9 +285,12 @@ export async function moveWindow(workspace: string, window: string, before: stri
 
 let socket: WebSocket | null = null;
 let retry = 0;
+let retryTimer: number | undefined;
 const seen = new Map<string, string>();
 
 function connect() {
+  clearTimeout(retryTimer);
+  retryTimer = undefined;
   setConnection(retry === 0 ? "connecting" : "offline");
   const ws = new WebSocket(wsURL("/api/events"));
   socket = ws;
@@ -318,14 +321,22 @@ function connect() {
     if (socket !== ws) return;
     setConnection("offline");
     retry++;
-    setTimeout(connect, Math.min(5000, 300 * 2 ** Math.min(retry, 4)));
+    // A hidden tab waits until it is shown again, so a stopped server does not get a connection attempt forever.
+    if (!document.hidden) retryTimer = window.setTimeout(connect, Math.min(30_000, 300 * 2 ** Math.min(retry, 7)));
   };
 }
 connect();
 
+function reconnectNow() {
+  if (!document.hidden && socket?.readyState === WebSocket.CLOSED) connect();
+}
+
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible" && socket?.readyState === WebSocket.OPEN) socket.send("refresh");
+  reconnectNow();
 });
+window.addEventListener("focus", reconnectNow);
+window.addEventListener("online", reconnectNow);
 
 // ---- Browser notifications for agents that start waiting for you
 
