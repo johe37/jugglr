@@ -1,10 +1,10 @@
 import { For, Show, batch, createEffect, createMemo, createSignal, lazy, onCleanup, onMount, untrack } from "solid-js";
-import { getJSON, type Agent, type Branches, type GitFile, type Win, type Workspace } from "../api";
+import { getJSON, type Agent, type Branches, type Commit, type GitFile, type Win, type Workspace } from "../api";
 import { act, ask, backTo, closeWindow as closeWin, closeWorkspace as closeWs, draft, forgetLastWindow, go, hasAgent, isBusy, lastWindow, moveWindow, noAgent, openDiff, closeDiff, pinDiff, diffId, diffLabel, diffTabs, isDiff, modes, setModes, startBranch, state, store, tilde, toast } from "../store";
 import { pipelineTone } from "../gitlab";
 import { cls, layoutChar, modelName, tokens, worst } from "../util";
 import { DiffPane } from "./ChangesReview";
-import { Commits } from "./Commits";
+import { Commits, amendFor, setAmendFor } from "./Commits";
 import { Conversation } from "./Conversation";
 import { ArrowDown, ArrowUp, Bot, Check, Hand, Done, More, Branch, Chat, External, FileDiff, Layers, Maximize, Minimize, Minus, PanelRight, Pipeline, Plus, Refresh, Rename, Terminal as TermIcon, Trash, Undo, X } from "./icons";
 import { Badge, Button, Edge, Empty, IconButton, MenuButton, Spinner, StatusDot, StatusPill, kindIcon, SectionTitle, Resizer } from "./ui";
@@ -226,9 +226,66 @@ function SidePanel(p: { ws: Workspace }) {
     });
   };
   const [message, setMessage] = createSignal("");
+  const [amend, setAmend] = createSignal(false);
+  const [last, setLast] = createSignal<Commit | null>(null);
+  const fullMessage = (c: Commit) => (c.message ? `${c.title}\n\n${c.message}` : c.title);
+  let messageBox: HTMLTextAreaElement | undefined;
+  const fit = () => messageBox && ((messageBox.style.height = "auto"), (messageBox.style.height = `${messageBox.scrollHeight + 2}px`));
+  createEffect(() => (message(), queueMicrotask(fit)));
+  const toggleAmend = async (on: boolean) => {
+    setAmend(on);
+    if (!on) {
+      if (last() && message() === fullMessage(last()!)) setMessage("");
+      return;
+    }
+    const r = await getJSON<{ commits: Commit[] }>(`/api/commits?${new URLSearchParams({ path: p.ws.path, limit: "1" })}`).catch(() => null);
+    const c = r?.commits[0] ?? null;
+    setLast(c);
+    if (c && amend() && !message().trim()) setMessage(fullMessage(c));
+  };
+  createEffect(() => {
+    if (amendFor() !== p.ws.name) return;
+    setAmendFor(null);
+    void toggleAmend(true).then(() => messageBox?.focus());
+  });
+  createEffect(() => (p.ws.name, untrack(() => (setAmend(false), setMessage("")))));
+  const commit = () => {
+    const amending = amend();
+    const run = () =>
+      void act({ type: "commit", workspace: p.ws.name, message: message(), amend: amending }, { key: `commit:${p.ws.name}` }).then((r) => {
+        if (!r.ok) return;
+        setMessage("");
+        setAmend(false);
+      });
+    if (!amending || last()?.unpushed !== false || !g()?.upstream) return run();
+    ask({
+      title: `Amend ${last()!.short}?`,
+      body: `It is already on ${g()!.upstream}. Amending rewrites it, so the next push must force.`,
+      confirm: "Amend",
+      danger: true,
+      run,
+    });
+  };
+  // Without a fetch, ahead and behind compare with what the remote had at the last one.
+  const fetchable = createMemo(() => (g()?.remotes.length ? p.ws.name : null));
+  createEffect(() => {
+    const name = fetchable();
+    if (name) void act({ type: "fetch", workspace: name, auto: true }, { key: `fetch:${name}`, quiet: true });
+  });
   const stagedFiles = () => g()?.files.filter((f) => isStaged(f.code)) ?? [];
   const unstagedFiles = () => g()?.files.filter((f) => isUnstaged(f.code)) ?? [];
   const staged = () => stagedFiles().length > 0;
+  const commitLabel = () => (amend() ? "Amend" : staged() ? "Commit staged" : "Commit all");
+  const commitTitle = () =>
+    amend()
+      ? staged()
+        ? "Put the staged changes in the last commit"
+        : g()?.files.length
+          ? "Put all changes in the last commit"
+          : "Change the last commit's message"
+      : staged()
+        ? "Commit the staged changes"
+        : "Commit all changes";
   return (
     <aside class="relative flex h-full shrink-0 flex-col border-l border-line bg-panel" style={{ width: `${panelWidth.width()}px` }}>
       <Resizer size={panelWidth} side="left" label="Side panel width" />
@@ -356,28 +413,37 @@ function SidePanel(p: { ws: Workspace }) {
               </div>
             </Show>
           </Show>
-          <Show when={g()?.files.length}>
+          <Show when={g()?.files.length || amend()}>
             <form
-              class="mt-2 flex gap-1.5"
+              class="mt-2 flex items-start gap-1.5"
               onSubmit={(e) => {
                 e.preventDefault();
-                if (!message().trim()) return;
-                void act({ type: "commit", workspace: p.ws.name, message: message() }, { key: `commit:${p.ws.name}` }).then((r) => r.ok && setMessage(""));
+                if (message().trim() || amend()) commit();
               }}
             >
-              <input
+              <textarea
+                ref={messageBox}
+                rows={1}
                 value={message()}
                 onInput={(e) => setMessage(e.currentTarget.value)}
-                placeholder="Commit message"
+                // Enter commits; Shift+Enter starts a new line for the body.
+                onKeyDown={(e) => e.key === "Enter" && !e.shiftKey && !e.isComposing && (e.preventDefault(), e.currentTarget.form?.requestSubmit())}
+                placeholder={amend() ? "Commit message (empty keeps it)" : "Commit message"}
                 aria-label="Commit message"
-                class="h-7 min-w-0 flex-1 rounded-md border border-line-strong bg-raised px-2 text-sm outline-none placeholder:text-fg-3 focus:border-accent/60"
+                class="max-h-40 min-h-7 min-w-0 flex-1 resize-none rounded-md border border-line-strong bg-raised px-2 py-1 text-sm leading-[1.35] outline-none placeholder:text-fg-3 focus:border-accent/60"
               />
-              <Button size="sm" type="submit" disabled={!message().trim()} loading={isBusy(`commit:${p.ws.name}`)} title={staged() ? "Commit the staged changes" : "Commit all changes"}>
-                <Check size={13} /> {staged() ? "Commit staged" : "Commit all"}
+              <Button size="sm" type="submit" disabled={!message().trim() && !amend()} loading={isBusy(`commit:${p.ws.name}`)} title={commitTitle()}>
+                <Check size={13} /> {commitLabel()}
               </Button>
             </form>
           </Show>
-          <Show when={canPull() || canPush()}>
+          <Show when={g()?.commit && (g()!.files.length || amend())}>
+            <label class="mt-1.5 flex w-fit cursor-pointer items-center gap-1.5 px-1 text-xs text-fg-2 hover:text-fg">
+              <input type="checkbox" class="accent-accent" checked={amend()} onChange={(e) => void toggleAmend(e.currentTarget.checked)} />
+              Amend last commit
+            </label>
+          </Show>
+          <Show when={canPull() || canPush() || g()?.remotes.length}>
             <div class="mt-2 flex gap-1.5">
               <Show when={canPull()}>
                 <Button
@@ -393,6 +459,18 @@ function SidePanel(p: { ws: Workspace }) {
               <Show when={canPush()}>
                 <Button size="sm" class="flex-1" loading={isBusy(`push:${p.ws.name}`)} onClick={push}>
                   <ArrowUp size={13} /> {pushed() ? `Push ${g()!.ahead} commit${plural(g()!.ahead)}` : "Push branch"}
+                </Button>
+              </Show>
+              <Show when={g()?.remotes.length}>
+                <Button
+                  size="sm"
+                  class={canPull() || canPush() ? "" : "flex-1"}
+                  title="Fetch from the remote, so ahead and behind are up to date"
+                  aria-label="Fetch"
+                  loading={isBusy(`fetch:${p.ws.name}`)}
+                  onClick={() => void act({ type: "fetch", workspace: p.ws.name }, { key: `fetch:${p.ws.name}` })}
+                >
+                  <Refresh size={13} /> <span class={canPull() || canPush() ? "sr-only" : ""}>Fetch</span>
                 </Button>
               </Show>
             </div>

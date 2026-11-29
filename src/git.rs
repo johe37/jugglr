@@ -254,14 +254,37 @@ pub fn pull(cwd: &str) -> Result<String, String> {
 }
 
 /// Commit what is staged, or every change when nothing is.
-pub fn commit(cwd: &str, message: &str) -> Result<String, String> {
+/// Amend puts it in the last commit instead; an empty message then keeps that commit's message.
+pub fn commit(cwd: &str, message: &str, amend: bool) -> Result<String, String> {
     // --quiet exits 1 when something is staged.
     if run(cwd, 5, "git", &["diff", "--cached", "--quiet"]).is_ok() {
         run(cwd, 30, "git", &["add", "-A"])?;
     }
+    let mut args = vec!["commit", "-q"];
+    if amend {
+        args.push("--amend");
+    }
+    if amend && message.is_empty() {
+        args.push("--no-edit");
+    } else {
+        args.extend(["-m", message]);
+    }
     // Long: a pre-commit hook may lint or test.
-    run(cwd, 300, "git", &["commit", "-q", "-m", message])?;
-    Ok(format!("Committed {}", head(cwd).unwrap_or_default()))
+    run(cwd, 300, "git", &args)?;
+    Ok(format!("{} {}", if amend { "Amended" } else { "Committed" }, head(cwd).unwrap_or_default()))
+}
+
+/// Fetch the branch's remote, or origin, and say what the upstream has that the branch lacks.
+pub fn fetch(cwd: &str) -> Result<String, String> {
+    run(cwd, 120, "git", &["fetch", "--quiet"])?;
+    let Ok(n) = run(cwd, 5, "git", &["rev-list", "--count", "HEAD..@{upstream}"]) else {
+        return Ok("Fetched".into());
+    };
+    Ok(match n.trim().parse::<u32>().unwrap_or(0) {
+        0 => "Fetched: up to date".into(),
+        1 => "Fetched: 1 new commit to pull".into(),
+        n => format!("Fetched: {n} new commits to pull"),
+    })
 }
 
 /// Take commit sha off the checked-out branch.
@@ -460,6 +483,117 @@ fn git_change(root: &str, args: &[&str]) -> Result<(), String> {
     }
     let err = String::from_utf8_lossy(&out.stderr);
     Err(err.lines().find(|l| !l.trim().is_empty()).unwrap_or("git failed").trim().to_string())
+}
+
+/// Apply a patch to the index or the working tree, as args say.
+pub fn apply(root: &str, patch: &str, args: &[&str]) -> Result<(), String> {
+    use std::io::Write;
+    let mut child = Command::new("timeout")
+        .args(["30", "git", "-C", root, "apply", "--whitespace=nowarn"])
+        .args(args)
+        .arg("-")
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("git: {e}"))?;
+    child.stdin.take().unwrap().write_all(patch.as_bytes()).map_err(|e| format!("git apply: {e}"))?;
+    let out = child.wait_with_output().map_err(|e| format!("git: {e}"))?;
+    if out.status.success() {
+        return Ok(());
+    }
+    Err(failure(&String::from_utf8_lossy(&out.stderr)).unwrap_or("git apply failed".into()))
+}
+
+/// A patch of only the picked changes of a one-file diff: removed lines by their old number,
+/// added lines by their new number. Forward, it applies to the diff's old side;
+/// reverse, for `git apply -R`, to its new side.
+pub fn partial_patch(diff: &str, old: &[u32], new: &[u32], reverse: bool) -> Result<String, String> {
+    let lines: Vec<&str> = diff.lines().collect();
+    let first = lines.iter().position(|l| l.starts_with("@@")).ok_or("The diff has no changes")?;
+    let header = &lines[..first];
+    let (mut picked, mut total) = (0, 0);
+    let (mut out, mut body) = (Vec::<String>::new(), Vec::<String>::new());
+    // How far the other side's line numbers have moved from the original diff, by the hunks so far.
+    let mut delta: i64 = 0;
+    let mut hunk: Option<(u32, u32, String)> = None;
+    let flush = |hunk: &Option<(u32, u32, String)>, body: &mut Vec<String>, out: &mut Vec<String>, delta: &mut i64| {
+        let Some((o, n, rest)) = hunk else { return };
+        let count = |c: char| body.iter().filter(|l| l.starts_with(c)).count() as i64;
+        let (ctx, del, add) = (count(' '), count('-'), count('+'));
+        if del + add > 0 {
+            let (olds, news) = (ctx + del, ctx + add);
+            let (anchor, anchor_n, other_n) = if reverse { (*n as i64, news, olds) } else { (*o as i64, olds, news) };
+            // An empty side names the line before the hunk, not its first line.
+            let other = anchor + *delta + if anchor_n == 0 && other_n > 0 { 1 } else if anchor_n > 0 && other_n == 0 { -1 } else { 0 };
+            let (os, ns) = if reverse { (other, anchor) } else { (anchor, other) };
+            out.push(format!("@@ -{os},{olds} +{ns},{news} @@{rest}"));
+            out.append(body);
+            *delta += other_n - anchor_n;
+        }
+        body.clear();
+    };
+    let (mut o, mut n) = (0u32, 0u32);
+    let mut kept = true;
+    for l in &lines[first..] {
+        if l.starts_with("@@") {
+            flush(&hunk, &mut body, &mut out, &mut delta);
+            let nums = |s: &str| s.split(',').next().and_then(|x| x.parse::<u32>().ok());
+            let mut parts = l.splitn(4, ' ');
+            let (_, a, b) = (parts.next(), parts.next().unwrap_or(""), parts.next().unwrap_or(""));
+            let rest = l.splitn(2, " @@").nth(1).unwrap_or("").to_string();
+            o = nums(a.trim_start_matches('-')).ok_or("Bad hunk header")?;
+            n = nums(b.trim_start_matches('+')).ok_or("Bad hunk header")?;
+            hunk = Some((o, n, rest));
+            continue;
+        }
+        let text = l.get(1..).unwrap_or("");
+        match l.chars().next() {
+            Some('-') => {
+                total += 1;
+                let pick = old.contains(&o);
+                picked += pick as usize;
+                o += 1;
+                kept = pick || !reverse;
+                if kept {
+                    body.push(format!("{}{text}", if pick { '-' } else { ' ' }));
+                }
+            }
+            Some('+') => {
+                total += 1;
+                let pick = new.contains(&n);
+                picked += pick as usize;
+                n += 1;
+                kept = pick || reverse;
+                if kept {
+                    body.push(format!("{}{text}", if pick { '+' } else { ' ' }));
+                }
+            }
+            Some(' ') => {
+                (o, n, kept) = (o + 1, n + 1, true);
+                body.push(l.to_string());
+            }
+            // "\ No newline at end of file" belongs to the line before it.
+            Some('\\') if kept => body.push(l.to_string()),
+            _ => {}
+        }
+    }
+    flush(&hunk, &mut body, &mut out, &mut delta);
+    if picked == 0 {
+        return Err("No changed lines are picked".into());
+    }
+    if picked == total {
+        return Ok(format!("{}\n", lines.join("\n")));
+    }
+    // A file made or deleted whole would keep some lines while git takes it as gone.
+    let whole = if reverse { "new file mode" } else { "deleted file mode" };
+    if header.iter().any(|l| l.starts_with(whole)) {
+        return Err("The file is added or deleted as a whole: pick all of it".into());
+    }
+    let mut patch: Vec<String> = header.iter().map(|l| l.to_string()).collect();
+    patch.extend(out);
+    Ok(format!("{}\n", patch.join("\n")))
 }
 
 /// Status entries of the files as (XY code, path, path before a rename).
@@ -774,4 +908,56 @@ mod tests {
         assert_eq!(entries(p, &name)[0].0, "A.");
         std::fs::remove_dir_all(dir).unwrap();
     }
+
+    #[test]
+    fn stages_unstages_and_discards_some_lines() {
+        let dir = std::env::temp_dir().join(format!("jugglr-lines-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let d = dir.to_str().unwrap();
+        let sh = |args: &[&str]| run(d, 30, "git", args).unwrap();
+        sh(&["init", "-q", "-b", "main"]);
+        sh(&["config", "user.name", "t"]);
+        sh(&["config", "user.email", "t@t"]);
+        let before: Vec<String> = (1..=20).map(|i| format!("l{i}")).collect();
+        std::fs::write(dir.join("f"), before.join("\n") + "\n").unwrap();
+        sh(&["add", "-A"]);
+        sh(&["commit", "-q", "-m", "i"]);
+        // Two hunks: l2 becomes x2 and y2 is added, l18 is removed.
+        let mut after = before.clone();
+        after[1] = "x2".into();
+        after.insert(2, "y2".into());
+        after.retain(|l| l != "l18");
+        std::fs::write(dir.join("f"), after.join("\n") + "\n").unwrap();
+        let index = || sh(&["show", ":f"]);
+        let diff = |args: &[&str]| sh(&[&["diff", "--no-color"][..], args, &["--", "f"]].concat());
+
+        // Only the removal of l18, the second hunk: the first hunk's +1 line must not shift it.
+        apply(d, &partial_patch(&diff(&[]), &[18], &[], false).unwrap(), &["--cached"]).unwrap();
+        assert!(!index().contains("l18") && index().contains("l2\n"));
+        // Only the added y2: l2 stays, as unpicked removed lines turn into context.
+        apply(d, &partial_patch(&diff(&[]), &[], &[3], false).unwrap(), &["--cached"]).unwrap();
+        assert!(index().starts_with("l1\nl2\ny2\nl3\n"), "{}", index());
+
+        // Unstage the removal of l18 again; y2 stays staged.
+        apply(d, &partial_patch(&diff(&["--cached"]), &[18], &[], true).unwrap(), &["--cached", "-R"]).unwrap();
+        assert!(index().contains("l18") && index().contains("y2"));
+
+        // Discard x2 from the working tree: the removed l2 comes back, the rest stays.
+        apply(d, &partial_patch(&diff(&[]), &[2], &[2], true).unwrap(), &["-R"]).unwrap();
+        let file = std::fs::read_to_string(dir.join("f")).unwrap();
+        assert!(file.starts_with("l1\nl2\ny2\nl3\n") && !file.contains("l18"), "{file}");
+
+        assert!(partial_patch(&diff(&[]), &[99], &[], false).is_err(), "nothing picked");
+
+        // Part of a new file is staged as a smaller new file.
+        std::fs::write(dir.join("n"), "a\nb\nc").unwrap();
+        // --no-index exits 1 when the files differ, so run() would take it as a failure.
+        let new = Command::new("git").args(["-C", d, "diff", "--no-color", "--no-index", "--", "/dev/null", "n"]).output().unwrap();
+        let new = String::from_utf8(new.stdout).unwrap();
+        apply(d, &partial_patch(&new, &[], &[1, 3], false).unwrap(), &["--cached"]).unwrap();
+        assert_eq!(sh(&["show", ":n"]), "a\nc");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
 }

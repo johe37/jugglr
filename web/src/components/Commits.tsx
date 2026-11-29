@@ -4,7 +4,7 @@ import { getJSON, type Branches, type Commit, type Workspace } from "../api";
 import { act, agentLabel, ask, copy, go, hasAgent, openDiff, toast } from "../store";
 import { COLORS, emptyGraph, graph, type GraphRow, type GraphState } from "../graph";
 import { cls } from "../util";
-import { ArrowDown, ArrowUp, Branch, Check, Chevron, ChevronDown, Copy, FileDiff, Menu, Refresh, Search, Sparkles, Trash, Undo, X } from "./icons";
+import { ArrowDown, ArrowUp, Branch, Check, Chevron, ChevronDown, Copy, FileDiff, Menu, Refresh, Rename, Search, Sparkles, Trash, Undo, X } from "./icons";
 import { Ago, SectionTitle, Spinner } from "./ui";
 
 const PAGE = 50;
@@ -184,6 +184,9 @@ function BranchPicker(p: { path: string; at: { x: number; y: number; width: numb
     </Popup>
   );
 }
+
+/** The workspace whose side panel should start amending its last commit. */
+export const [amendFor, setAmendFor] = createSignal<string | null>(null);
 
 export function Commits(p: { ws: Workspace }) {
   const [rev, setRev] = createSignal<string | null>(null);
@@ -586,6 +589,9 @@ export function Commits(p: { ws: Workspace }) {
                 <MenuItem label="Copy message" run={() => copy(m.c.message ? `${m.c.title}\n\n${m.c.message}` : m.c.title, "message")} close={close} />
                 <Show when={!rev() && onLine(m.c)}>
                   <div class="my-1 h-px bg-line" />
+                  <Show when={m.c.sha === head()}>
+                    <MenuItem icon={<Rename size={14} />} label="Amend commit…" run={() => setAmendFor(p.ws.name)} close={close} />
+                  </Show>
                   <MenuItem icon={<Undo size={14} />} label="Uncommit, keep changes" run={() => drop(m.c, true)} close={close} />
                   <MenuItem icon={<Trash size={14} />} label="Drop commit" run={() => drop(m.c, false)} close={close} />
                 </Show>

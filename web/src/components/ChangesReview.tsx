@@ -1,10 +1,10 @@
 import { For, Show, createEffect, createMemo, createResource, createSignal } from "solid-js";
-import { getJSON, type Agent, type Commit, type Win } from "../api";
+import { getJSON, type Agent, type Commit, type LineOp, type Win } from "../api";
 import { language } from "../highlight";
-import { act, agentRoute, diffId, diffView, editorsOf, go, pinDiff, returnTo, setDiffView, setModes, state, type DiffTarget } from "../store";
+import { act, agentRoute, ask as confirm, diffId, diffView, editorsOf, go, isBusy, pinDiff, returnTo, setDiffView, setModes, state, toast, type DiffTarget } from "../store";
 import { alive, cls } from "../util";
 import { parseUnified, type DiffFile } from "./Diff";
-import { Code, FileDiff, Plus, Refresh, Sparkles, X } from "./icons";
+import { Code, FileDiff, Minus, Plus, Refresh, Sparkles, Undo, X } from "./icons";
 import { highlightFile, linesLabel, split, toggleSplit, workspaceAgent } from "./MrReview";
 import { ReviewDiff } from "./ReviewDiff";
 import { Ago, Button, IconButton, MenuButton, Spinner } from "./ui";
@@ -118,6 +118,11 @@ function FileSection(p: {
   /** The Claude that Ask Claude types to, if any runs. */
   agent: Agent | undefined;
   canStart: boolean;
+  /** Which side of the index the diff shows, when its lines can be staged or unstaged. */
+  side: "staged" | "unstaged" | null;
+  /** Stage, unstage or discard the changed lines from a to b. */
+  change: (op: LineOp, a: number, b: number) => void;
+  busy: boolean;
 }) {
   const lang = language(p.f.name);
   // shortcut: highlights every file up front, unlike MrReview's lazy FileBox; fine for a branch's worth of changes.
@@ -127,6 +132,13 @@ function FileSection(p: {
     const s = p.sel;
     return s ? linesLabel(p.f.lines.slice(s.a, s.b + 1).filter((l) => l.type !== "hunk")) : "";
   };
+  /** The last line of the hunk whose header is at i. */
+  const hunkEnd = (i: number) => {
+    let b = i;
+    while (p.f.lines[b + 1] && p.f.lines[b + 1].type !== "hunk") b++;
+    return b;
+  };
+  const hunkButton = "flex items-center gap-1 rounded px-1.5 py-px font-sans text-xs text-fg-2 hover:bg-hover hover:text-fg disabled:opacity-40";
   return (
     <section class="overflow-hidden rounded-xl border border-line bg-panel">
       <header class="sticky top-0 z-[1] flex items-center gap-2 border-b border-line bg-raised/95 px-3 py-2 backdrop-blur">
@@ -174,18 +186,48 @@ function FileSection(p: {
           }}
           onSelect={(a, b) => p.select(a, b)}
           has={(i) => sel()?.[1] === i}
+          hunk={(i) => (
+            <Show when={p.side}>
+              {(side) => (
+                <div class="flex shrink-0 items-center gap-0.5">
+                  <Show when={side() === "unstaged"}>
+                    <button class={hunkButton} disabled={p.busy} onClick={() => p.change("discard", i, hunkEnd(i))} title="Throw away the changes in this hunk">
+                      <Undo size={11} /> Discard
+                    </button>
+                  </Show>
+                  <button class={hunkButton} disabled={p.busy} onClick={() => p.change(side() === "staged" ? "unstage" : "stage", i, hunkEnd(i))}>
+                    {side() === "staged" ? <Minus size={11} /> : <Plus size={11} />} {side() === "staged" ? "Unstage hunk" : "Stage hunk"}
+                  </button>
+                </div>
+              )}
+            </Show>
+          )}
           after={() => (
             <div class="flex flex-wrap items-center gap-2 font-sans animate-pop-in">
               <span class="text-sm text-fg-3">{label()}</span>
+              <Show when={p.side}>
+                {(side) => (
+                  <>
+                    <Button size="sm" variant="primary" disabled={p.busy} onClick={() => p.sel && p.change(side() === "staged" ? "unstage" : "stage", p.sel.a, p.sel.b)} kbd="s">
+                      {side() === "staged" ? <Minus size={13} /> : <Plus size={13} />} {side() === "staged" ? "Unstage lines" : "Stage lines"}
+                    </Button>
+                    <Show when={side() === "unstaged"}>
+                      <Button size="sm" variant="secondary" disabled={p.busy} onClick={() => p.sel && p.change("discard", p.sel.a, p.sel.b)} title="Throw away the changes in these lines">
+                        <Undo size={13} /> Discard
+                      </Button>
+                    </Show>
+                  </>
+                )}
+              </Show>
               <Show when={p.agent}>
                 {(a) => (
-                  <Button size="sm" variant="primary" onClick={() => p.ask(false, false)} kbd="a" title={`Type these lines in ${a().title}'s input, unsent`}>
+                  <Button size="sm" variant={p.side ? "secondary" : "primary"} onClick={() => p.ask(false, false)} kbd="a" title={`Type these lines in ${a().title}'s input, unsent`}>
                     <Sparkles size={13} /> Ask Claude
                   </Button>
                 )}
               </Show>
               <Show when={p.canStart}>
-                <Button size="sm" variant={p.agent ? "secondary" : "primary"} onClick={() => p.ask(false, true)} kbd="n" title="Start a new Claude here and type these lines in its input, unsent">
+                <Button size="sm" variant={p.agent || p.side ? "secondary" : "primary"} onClick={() => p.ask(false, true)} kbd="n" title="Start a new Claude here and type these lines in its input, unsent">
                   <Plus size={13} /> New Claude
                 </Button>
                 <Button size="sm" variant="secondary" onClick={() => p.edit(false)} kbd="e" title="Open the file in $EDITOR at these lines">
@@ -242,11 +284,31 @@ export function DiffPane(p: { target: DiffTarget; onClose: () => void }) {
     setSel(null);
     edit(p.target, f.name, lineIn(f, !whole && s?.file === f.name ? s : null));
   };
+  const side = () => (p.target.commit ? null : (p.target.stage ?? null));
+  const changeLines = (f: DiffFile, op: LineOp, a: number, b: number) => {
+    const lines = f.lines.slice(a, b + 1);
+    const old = lines.flatMap((l) => (l.type === "del" && l.old != null ? [l.old] : []));
+    const added = lines.flatMap((l) => (l.type === "add" && l.new != null ? [l.new] : []));
+    const n = old.length + added.length;
+    if (!n) return toast("No changed lines are selected", true);
+    const ws = p.target.workspace;
+    const run = () =>
+      void act({ type: "change_lines", workspace: ws, file: f.name, op, old, new: added }, { key: `git:${ws}` }).then((r) => {
+        if (!r.ok) return;
+        setSel(null);
+        refresh();
+      });
+    if (op !== "discard") return run();
+    confirm({ title: `Discard ${n} changed line${n === 1 ? "" : "s"}?`, body: `In ${f.name}. Staged changes stay. This can not be undone.`, confirm: "Discard", danger: true, run });
+  };
   const onKey = (e: KeyboardEvent) => {
     const s = sel();
     if (!s || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === "Escape") setSel(null);
-    else if ((e.key === "a" && askable(p.target)) || (e.key === "n" && canStart(p.target))) {
+    else if (e.key === "s" && side()) {
+      const f = files().find((x) => x.name === s.file);
+      if (f) changeLines(f, side() === "staged" ? "unstage" : "stage", s.a, s.b);
+    } else if ((e.key === "a" && askable(p.target)) || (e.key === "n" && canStart(p.target))) {
       const f = files().find((x) => x.name === s.file);
       if (f) askAbout(f, false, e.key === "n");
     } else if (e.key === "e" && canStart(p.target)) {
@@ -292,7 +354,10 @@ export function DiffPane(p: { target: DiffTarget; onClose: () => void }) {
         <Show when={refreshing() || !diff.loading} fallback={<div class="flex flex-col gap-2">{[0, 1, 2, 3].map(() => <div class="skeleton h-6" />)}</div>}>
           <Show when={!diff.error} fallback={<div class="text-danger">{String(diff.error)}</div>}>
             <Show when={files().length} fallback={<div class="px-4 py-10 text-center text-fg-3">{commit() ? "This commit changes no files" : p.target.stage === "staged" ? "Nothing is staged" : p.target.stage ? "No unstaged changes" : "No changes against HEAD"}</div>}>
-              <p class="mb-3 text-sm text-fg-3">Select lines, or use ✦ on a file, to ask Claude about them: the one already here, or a new one. The question is typed in Claude's input; you finish and send it.</p>
+              <p class="mb-3 text-sm text-fg-3">
+                {side() === "staged" ? "Select lines to unstage them, or " : side() ? "Select lines to stage them, or " : "Select lines, or use ✦ on a file, "}
+                to ask Claude about them: the one already here, or a new one. The question is typed in Claude's input; you finish and send it.
+              </p>
               <div class="flex flex-col gap-4">
                 <For each={files()}>
                   {(f) => (
@@ -307,6 +372,9 @@ export function DiffPane(p: { target: DiffTarget; onClose: () => void }) {
                       goTo={(window) => go({ view: "workspace", name: p.target.workspace, window })}
                       agent={askable(p.target)}
                       canStart={canStart(p.target)}
+                      side={side()}
+                      change={(op, a, b) => changeLines(f, op, a, b)}
+                      busy={isBusy(`git:${p.target.workspace}`)}
                     />
                   )}
                 </For>

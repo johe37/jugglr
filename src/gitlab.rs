@@ -1241,11 +1241,11 @@ mod tests {
         std::fs::write(dir.join("a"), "a").unwrap();
         std::fs::write(dir.join("b"), "b").unwrap();
         git(&["add", "a"]);
-        crate::git::commit(p, "staged").unwrap();
+        crate::git::commit(p, "staged", false).unwrap();
         assert_eq!(git(&["show", "--name-only", "--format="]).trim(), "a");
-        crate::git::commit(p, "rest").unwrap();
+        crate::git::commit(p, "rest", false).unwrap();
         assert_eq!(git(&["show", "--name-only", "--format="]).trim(), "b");
-        assert!(crate::git::commit(p, "nothing").is_err());
+        assert!(crate::git::commit(p, "nothing", false).is_err());
         std::fs::remove_dir_all(dir).unwrap();
     }
 

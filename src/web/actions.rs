@@ -57,7 +57,19 @@ pub enum Action {
     /// Open a draft merge request for the workspace's branch.
     OpenMr { workspace: String },
     /// Commit the staged changes, or all of them when nothing is staged.
-    Commit { workspace: String, message: String },
+    /// Amend folds them into the last commit; an empty message then keeps its message.
+    Commit {
+        workspace: String,
+        message: String,
+        #[serde(default)]
+        amend: bool,
+    },
+    /// Update the remote-tracking branches. Auto skips a repo fetched in the last few minutes.
+    Fetch {
+        workspace: String,
+        #[serde(default)]
+        auto: bool,
+    },
     /// Take a commit off the checked-out branch; keep leaves its changes staged.
     DropCommit { workspace: String, sha: String, keep: bool },
     /// Run git status again now, instead of when the cached one is old.
@@ -66,6 +78,9 @@ pub enum Action {
     Unstage { workspace: String, files: Vec<String> },
     /// Throw away the unstaged changes of the files; untracked files are deleted.
     Discard { workspace: String, files: Vec<String> },
+    /// Stage, unstage or discard some changed lines of one file, by the numbers its diff shows:
+    /// old for removed lines, new for added lines.
+    ChangeLines { workspace: String, file: String, op: LineOp, old: Vec<u32>, new: Vec<u32> },
     GitlabRefresh,
     /// Mark one To-Do done, or all of them without an id.
     TodoDone { id: Option<u64> },
@@ -84,6 +99,18 @@ pub enum Action {
     ReopenWorkspace { id: String },
     ForgetClosed { id: String },
 }
+
+#[derive(Deserialize, Clone, Copy, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum LineOp {
+    Stage,
+    Unstage,
+    Discard,
+}
+
+/// When each repo was last fetched, so an automatic fetch runs at most every few minutes.
+static FETCHED: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, std::time::Instant>>> = std::sync::LazyLock::new(Default::default);
+const AUTO_FETCH_EVERY: std::time::Duration = std::time::Duration::from_secs(300);
 
 #[derive(Default)]
 pub struct Done {
@@ -585,13 +612,31 @@ pub fn run(hub: &Hub, action: Action) -> Result<Done, String> {
             forget_gitlab(hub, Some(&path));
             Ok(said(r?))
         }
-        Action::Commit { workspace, message } => {
-            let ws = hub.snapshot().workspaces.iter().find(|w| w.name == workspace).cloned().ok_or("This workspace is gone")?;
-            if message.trim().is_empty() {
+        Action::Commit { workspace, message, amend } => {
+            let path = workspace_path(hub, &workspace)?;
+            if message.trim().is_empty() && !amend {
                 return Err("Write a commit message".into());
             }
-            let r = crate::git::commit(&ws.path, message.trim());
-            forget_git(hub, &ws.path);
+            let r = crate::git::commit(&path, message.trim(), amend);
+            forget_git(hub, &path);
+            Ok(said(r?))
+        }
+        Action::Fetch { workspace, auto } => {
+            let path = workspace_path(hub, &workspace)?;
+            let root = super::model::toplevel(&path).ok_or("Not a git repository")?;
+            {
+                let mut fetched = FETCHED.lock().unwrap();
+                if auto && fetched.get(&root).is_some_and(|t| t.elapsed() < AUTO_FETCH_EVERY) {
+                    return Ok(Done::default());
+                }
+                fetched.insert(root.clone(), std::time::Instant::now());
+            }
+            let r = crate::git::fetch(&root);
+            forget_git(hub, &path);
+            // Offline or no access: a fetch nobody asked for stays quiet.
+            if auto {
+                return Ok(Done::default());
+            }
             Ok(said(r?))
         }
         Action::DropCommit { workspace, sha, keep } => {
@@ -610,6 +655,28 @@ pub fn run(hub: &Hub, action: Action) -> Result<Done, String> {
         Action::Stage { workspace, files } => change_files(hub, &workspace, &files, crate::git::stage),
         Action::Unstage { workspace, files } => change_files(hub, &workspace, &files, crate::git::unstage),
         Action::Discard { workspace, files } => change_files(hub, &workspace, &files, crate::git::discard),
+        Action::ChangeLines { workspace, file, op, old, new } => {
+            let path = workspace_path(hub, &workspace)?;
+            if file.is_empty() || file.starts_with('/') || file.split('/').any(|s| s == "..") {
+                return Err("Bad file path".into());
+            }
+            let root = super::model::toplevel(&path).ok_or("Not a git repository")?;
+            let side = if op == LineOp::Unstage { super::model::Side::Staged } else { super::model::Side::Unstaged };
+            let diff = super::model::diff(&root, Some(&file), None, side);
+            if diff.trim().is_empty() {
+                return Err("The change is gone. Refresh the diff".into());
+            }
+            let r = crate::git::partial_patch(&diff, &old, &new, op != LineOp::Stage).and_then(|patch| {
+                let args: &[&str] = match op {
+                    LineOp::Stage => &["--cached"],
+                    LineOp::Unstage => &["--cached", "-R"],
+                    LineOp::Discard => &["-R"],
+                };
+                crate::git::apply(&root, &patch, args)
+            });
+            forget_git(hub, &path);
+            r.map(|()| Done::default())
+        }
         Action::ReopenWorkspace { id } => {
             let c = crate::closed::get(&id).ok_or("It is no longer in the list")?;
             let dir = if std::path::Path::new(&c.path).is_dir() {

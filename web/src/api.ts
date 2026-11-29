@@ -297,6 +297,8 @@ export type ConversationItem =
       ts: string;
     };
 
+export type LineOp = "stage" | "unstage" | "discard";
+
 export type Action =
   | { type: "approve"; agent: string }
   | { type: "deny"; agent: string }
@@ -326,12 +328,14 @@ export type Action =
   | { type: "push"; workspace: string; remote?: string }
   | { type: "pull"; workspace: string }
   | { type: "open_mr"; workspace: string }
-  | { type: "commit"; workspace: string; message: string }
+  | { type: "commit"; workspace: string; message: string; amend?: boolean }
+  | { type: "fetch"; workspace: string; auto?: boolean }
   | { type: "drop_commit"; workspace: string; sha: string; keep: boolean }
   | { type: "refresh_git"; workspace: string }
   | { type: "stage"; workspace: string; files: string[] }
   | { type: "unstage"; workspace: string; files: string[] }
   | { type: "discard"; workspace: string; files: string[] }
+  | { type: "change_lines"; workspace: string; file: string; op: LineOp; old: number[]; new: number[] }
   | { type: "gitlab_refresh" }
   | { type: "todo_done"; id?: number }
   | { type: "mr_note"; mr: string; body: string; position?: Record<string, unknown>; draft: boolean }

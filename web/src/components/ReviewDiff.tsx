@@ -49,6 +49,8 @@ export interface ReviewDiffProps {
   has: (i: number) => boolean;
   /** What goes under line i: threads, drafts, the comment form. Built once while has(i) holds. */
   after: (i: number) => JSX.Element;
+  /** Buttons on the header row of the hunk at line i. */
+  hunk?: (i: number) => JSX.Element;
 }
 
 export function ReviewDiff(p: ReviewDiffProps) {
@@ -177,7 +179,10 @@ export function ReviewDiff(p: ReviewDiffProps) {
   const Hunk = (q: { i: number }) => (
     <tr class="bg-working-soft/60 text-fg-3">
       <td colSpan={4} class="px-3 py-0.5 text-xs">
-        ⋯ {p.lines[q.i].text}
+        <div class="flex items-center gap-2">
+          <span class="min-w-0 flex-1 truncate">⋯ {p.lines[q.i].text}</span>
+          {p.hunk?.(q.i)}
+        </div>
       </td>
     </tr>
   );
