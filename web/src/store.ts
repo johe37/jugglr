@@ -1,8 +1,8 @@
 import { batch, createEffect, createMemo, createRoot, createSignal, untrack } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import { post, wsURL, type Action, type ActionResult, type Agent, type Commit, type State, type Win, type Workspace } from "./api";
-import { apply, choiceLabel, isChoice, resolve } from "./themes";
-import { notifyFinished, notifyInFocus, notifySound, notifyWaiting } from "./settings";
+import { apply, choiceLabel, isChoice, resolve, withAccent } from "./themes";
+import { accentColor, notifyFinished, notifyInFocus, notifySound, notifyWaiting } from "./settings";
 import { STATUS, alive } from "./util";
 import { voiceTurn } from "./voice";
 
@@ -426,7 +426,7 @@ export const [themeChoice, setThemeChoice] = createSignal<string | null>(readCho
 export const [themePreview, setThemePreview] = createSignal<string | null>(null);
 export const configTheme = () => (isChoice(state.web_theme) ? state.web_theme : "jugglr");
 export const theme = createRoot(() => {
-  const t = createMemo(() => resolve(themePreview() ?? themeChoice() ?? configTheme(), systemDark()));
+  const t = createMemo(() => withAccent(resolve(themePreview() ?? themeChoice() ?? configTheme(), systemDark()), accentColor()));
   createEffect(() => apply(t()));
   createEffect(() => writeStored("config-theme", state.web_theme));
   return t;

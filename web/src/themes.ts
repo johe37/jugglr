@@ -229,6 +229,31 @@ export function resolve(choice: string, systemDark: boolean): Theme {
   return THEMES.find((t) => t.id === id) ?? THEMES[0];
 }
 
+/** Relative luminance (0–1) of a #rrggbb color. */
+function luminance(hex: string): number {
+  const c = [1, 3, 5].map((i) => {
+    const v = parseInt(hex.slice(i, i + 2), 16) / 255;
+    return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+}
+
+export const isHex = (v: unknown): v is string => typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v);
+
+/** t with its accent replaced by color; the soft tint and text on the accent follow. */
+export function withAccent(t: Theme, color: string): Theme {
+  if (!isHex(color)) return t;
+  // Pick the text color with the better contrast against the accent.
+  const dark = mix(color, "#000000", 0.12);
+  const l = luminance(color);
+  const fg = (l + 0.05) / (luminance(dark) + 0.05) > 1.05 / (l + 0.05) ? dark : "#ffffff";
+  return {
+    ...t,
+    vars: { ...t.vars, accent: color, "accent-fg": fg, "accent-soft": mix(color, t.vars.bg, t.mode === "dark" ? 0.16 : 0.12) },
+    term: { ...t.term, cursor: color, selectionBackground: color + (t.mode === "dark" ? "40" : "30") },
+  };
+}
+
 export function apply(t: Theme) {
   const root = document.documentElement;
   for (const [k, v] of Object.entries(t.vars)) root.style.setProperty(`--${k}`, v);

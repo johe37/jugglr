@@ -46,6 +46,9 @@ export const [showFiveHour, setShowFiveHour] = setting<boolean>("show-five-hour"
 export const [showWeekly, setShowWeekly] = setting<boolean>("show-weekly", true);
 export const [showTokens, setShowTokens] = setting<boolean>("show-tokens", true);
 
+/** Empty uses the theme's own accent. */
+export const [accentColor, setAccentColor] = setting<string>("accent-color", "", (v) => v === "" || /^#[0-9a-f]{6}$/i.test(v as string));
+
 export function resetBrowserSettings() {
   try {
     localStorage.clear();

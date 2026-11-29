@@ -18,12 +18,14 @@ import {
 } from "../store";
 import {
   TERM_SIZES,
+  accentColor,
   agentView,
   notifyFinished,
   notifyInFocus,
   notifySound,
   notifyWaiting,
   resetBrowserSettings,
+  setAccentColor,
   setAgentView,
   setNotifyFinished,
   setNotifyInFocus,
@@ -64,6 +66,42 @@ function Row(p: { label: string; hint?: JSX.Element; children: JSX.Element }) {
         </Show>
       </div>
       <div class="flex shrink-0 items-center gap-2">{p.children}</div>
+    </div>
+  );
+}
+
+const ACCENTS = ["#e07b53", "#e5484d", "#d6409f", "#8e4ec6", "#3e63dd", "#0090ff", "#12a594", "#30a46c", "#f5a524"];
+
+function AccentPicker() {
+  const swatch = (c: string, label: string, selected: boolean, onClick: () => void) => (
+    <button
+      type="button"
+      title={label}
+      aria-label={label}
+      aria-pressed={selected}
+      class={cls("size-5 rounded-full border border-line-strong transition-transform hover:scale-110", selected && "ring-2 ring-fg ring-offset-2 ring-offset-raised")}
+      style={{ background: c }}
+      onClick={onClick}
+    />
+  );
+  return (
+    <div class="flex flex-wrap items-center gap-1.5">
+      <For each={ACCENTS}>{(c) => swatch(c, c, accentColor().toLowerCase() === c, () => setAccentColor(c))}</For>
+      <label
+        title="Pick any color"
+        class={cls(
+          "relative grid size-5 cursor-pointer place-items-center overflow-hidden rounded-full border border-line-strong text-xs text-fg-2 hover:scale-110",
+          accentColor() && !ACCENTS.includes(accentColor().toLowerCase()) && "ring-2 ring-fg ring-offset-2 ring-offset-raised",
+        )}
+        style={{ background: accentColor() && !ACCENTS.includes(accentColor().toLowerCase()) ? accentColor() : "conic-gradient(red, yellow, lime, cyan, blue, magenta, red)" }}
+      >
+        <input type="color" class="absolute inset-0 opacity-0" value={accentColor() || "#e07b53"} onInput={(e) => setAccentColor(e.currentTarget.value)} />
+      </label>
+      <Show when={accentColor()}>
+        <Button size="sm" variant="ghost" onClick={() => setAccentColor("")}>
+          Theme default
+        </Button>
+      </Show>
     </div>
   );
 }
@@ -192,6 +230,9 @@ export function Settings() {
                 <Button size="sm" onClick={() => (close(), openPalette("theme"))}>
                   Change…
                 </Button>
+              </Row>
+              <Row label="Accent color" hint="Overrides the theme's accent">
+                <AccentPicker />
               </Row>
             </Section>
 
