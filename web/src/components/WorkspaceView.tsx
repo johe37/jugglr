@@ -1,14 +1,16 @@
 import { For, Show, batch, createEffect, createMemo, createSignal, lazy, onCleanup, onMount, untrack } from "solid-js";
+import { Dynamic } from "solid-js/web";
 import { getJSON, type Agent, type Branches, type Commit, type GitFile, type Win, type Workspace } from "../api";
 import { act, ask, backTo, closeWindow as closeWin, closeWorkspace as closeWs, draft, forgetLastWindow, go, hasAgent, isBusy, lastWindow, moveWindow, noAgent, openDiff, closeDiff, pinDiff, diffId, diffLabel, diffTabs, isDiff, modes, setModes, startBranch, state, store, tilde, toast } from "../store";
 import { pipelineTone } from "../gitlab";
 import { cls, layoutChar, modelName, tokens, worst } from "../util";
 import { DiffPane } from "./ChangesReview";
+import { FilePane, FileTree, setFindFile, type Mark } from "./FileView";
 import { Commits, amendFor, setAmendFor } from "./Commits";
 import { Conversation } from "./Conversation";
-import { ArrowDown, ArrowUp, Bot, Check, Hand, Done, More, Branch, Chat, External, FileDiff, Layers, Maximize, Minimize, Minus, PanelRight, Pipeline, Plus, Refresh, Rename, Terminal as TermIcon, Trash, Undo, X } from "./icons";
+import { ArrowDown, ArrowUp, Bot, Check, Hand, Done, More, Branch, Chat, External, File, FileDiff, Layers, Maximize, Minimize, Minus, PanelRight, Pipeline, Plus, Refresh, Rename, Terminal as TermIcon, Trash, Undo, X } from "./icons";
 import { Badge, Button, Edge, Empty, IconButton, MenuButton, Spinner, StatusDot, StatusPill, kindIcon, SectionTitle, Resizer } from "./ui";
-import { focus, panelWidth, showNav, showPanel, toggleFocus, togglePanel } from "../layout";
+import { focus, panelFiles, panelWidth, setPanelFiles, showNav, showPanel, toggleFocus, togglePanel } from "../layout";
 import { agentView, lastAgentView, setLastAgentView, tabsMode } from "../settings";
 
 const Terminal = lazy(() => import("./Terminal").then((m) => ({ default: m.Terminal })));
@@ -272,6 +274,7 @@ function SidePanel(p: { ws: Workspace }) {
     const name = fetchable();
     if (name) void act({ type: "fetch", workspace: name, auto: true }, { key: `fetch:${name}`, quiet: true });
   });
+  const marks = createMemo(() => new Map<string, Mark>(g()?.files.map((f) => [f.path, fileCode(f.code, isUnstaged(f.code) ? "unstaged" : "staged")]) ?? []));
   const stagedFiles = () => g()?.files.filter((f) => isStaged(f.code)) ?? [];
   const unstagedFiles = () => g()?.files.filter((f) => isUnstaged(f.code)) ?? [];
   const staged = () => stagedFiles().length > 0;
@@ -289,196 +292,215 @@ function SidePanel(p: { ws: Workspace }) {
   return (
     <aside class="relative flex h-full shrink-0 flex-col border-l border-line bg-panel" style={{ width: `${panelWidth.width()}px` }}>
       <Resizer size={panelWidth} side="left" label="Side panel width" />
-      <div class="flex min-h-0 flex-1 flex-col overflow-y-auto">
-        <Show when={p.ws.mr}>
-          {(mr) => (
-            <section class="border-b border-line p-3">
-              <div class="mb-2 flex items-center px-1">
-                <SectionTitle>Merge request</SectionTitle>
-                <a href={mr().url} target="_blank" rel="noopener" class="ml-auto text-fg-3 hover:text-fg" title="Open in GitLab">
-                  <External size={12} />
-                </a>
-              </div>
-              <button class="block w-full rounded-lg px-2 py-1.5 text-left hover:bg-hover" onClick={() => go({ view: "gitlab", key: mr().key })} title="Threads, pipeline and description">
-                <div class="flex items-center gap-1.5 text-base font-medium text-fg">
-                  <span class="text-fg-3">!{mr().iid}</span>
-                  <span class="truncate">{mr().title}</span>
-                </div>
-                <div class="mt-1 flex flex-wrap items-center gap-1.5">
-                  <Show when={mr().draft}>
-                    <Badge>Draft</Badge>
-                  </Show>
-                  <Show when={mr().pipeline}>
-                    <Badge tone={pipelineTone(mr().pipeline)}>
-                      <Pipeline size={11} /> {mr().pipeline}
-                    </Badge>
-                  </Show>
-                  <Show when={mr().threads.length}>
-                    <Badge tone="waiting">{mr().threads.length} open threads</Badge>
-                  </Show>
-                </div>
-              </button>
-            </section>
+      <div class="flex shrink-0 gap-1 border-b border-line px-3 py-1.5" role="tablist">
+        <For each={[["Git", false], ["Files", true]] as const}>
+          {([name, files]) => (
+            <button
+              role="tab"
+              aria-selected={panelFiles() === files}
+              class={cls("flex items-center gap-1.5 rounded-md px-2 py-1 text-sm", panelFiles() === files ? "bg-hover text-fg" : "text-fg-3 hover:text-fg")}
+              onClick={() => setPanelFiles(files)}
+            >
+              {files ? <File size={13} /> : <Branch size={13} />} {name}
+            </button>
           )}
+        </For>
+      </div>
+      <div class="flex min-h-0 flex-1 flex-col overflow-y-auto">
+        <Show when={panelFiles()}>
+          <FileTree ws={p.ws} marks={marks()} />
         </Show>
-
-        <Show when={g()?.branch}>
-          <section class="border-b border-line p-3">
-            <div class="mb-2 px-1">
-              <SectionTitle>Branch</SectionTitle>
-            </div>
-            <Show when={g()!.base}>
-              <div class="mb-2 px-1 text-sm">
-                <div class="flex items-center gap-1.5 font-mono text-fg">
-                  <Branch size={12} /> {g()!.branch} <span class="text-fg-3">← {g()!.base}</span>
+        <Show when={!panelFiles()}>
+          <Show when={p.ws.mr}>
+            {(mr) => (
+              <section class="border-b border-line p-3">
+                <div class="mb-2 flex items-center px-1">
+                  <SectionTitle>Merge request</SectionTitle>
+                  <a href={mr().url} target="_blank" rel="noopener" class="ml-auto text-fg-3 hover:text-fg" title="Open in GitLab">
+                    <External size={12} />
+                  </a>
                 </div>
-                <div class="mt-0.5 text-fg-2">
-                  {g()!.base_ahead
-                    ? `${g()!.base_ahead} commit${plural(g()!.base_ahead)} to merge into ${g()!.base}` + (g()!.base_behind ? `, which has ${g()!.base_behind} new` : "")
-                    : `Started from ${g()!.base}. Nothing to merge yet.`}
-                </div>
-              </div>
-              <Show when={g()!.base_ahead}>
-                <Button size="sm" class="mb-2 w-full" loading={isBusy(`merge_back:${p.ws.name}`)} onClick={mergeBack}>
-                  <Check size={13} /> Merge back into {g()!.base}
-                </Button>
-              </Show>
-            </Show>
-            <Button size="sm" variant="secondary" class="w-full" loading={isBusy(`start_branch:${p.ws.name}`)} onClick={newBranch} title={`Opens a branch in its own worktree, or makes a new one from ${g()!.branch} and starts an agent there. This checkout stays as it is.`}>
-              <Plus size={13} /> Worktree branch…
-            </Button>
-          </section>
-        </Show>
-
-        <Show when={canOpenMr()}>
-          <section class="border-b border-line p-3">
-            <div class="mb-2 px-1">
-              <SectionTitle>Merge request</SectionTitle>
-            </div>
-            <Button
-              size="sm"
-              variant="secondary"
-              class="w-full"
-              loading={isBusy(`open_mr:${p.ws.name}`)}
-              onClick={() =>
-                ask({
-                  title: `Open a draft merge request for ${g()!.branch}?`,
-                  body: "The title and description come from the commits.",
-                  confirm: "Open",
-                  run: () => act({ type: "open_mr", workspace: p.ws.name }, { key: `open_mr:${p.ws.name}` }),
-                })
-              }
-            >
-              <Plus size={13} /> Open draft MR
-            </Button>
-          </section>
-        </Show>
-
-        <section class="flex shrink-0 flex-col p-3">
-          <div class="mb-2 flex items-center gap-2 px-1">
-            <SectionTitle>Changes</SectionTitle>
-            <Show when={g()}>
-              <span class="font-mono text-xs tabular-nums">
-                <span class="text-add">+{g()!.added}</span> <span class="text-del">−{g()!.removed}</span>
-              </span>
-            </Show>
-            <Show when={g()?.files.length}>
-              <button class="ml-auto text-sm text-fg-2 hover:text-fg" onClick={() => openDiff({ workspace: p.ws.name, path: p.ws.path, file: null, title: `All changes in ${p.ws.name}` })}>
-                View diff
-              </button>
-            </Show>
-            <Show when={g()}>
-              <button
-                class={cls("grid size-6 place-items-center rounded-md text-fg-3 hover:bg-hover hover:text-fg", !g()!.files.length && "ml-auto")}
-                aria-label="Refresh changes"
-                title="Refresh changes"
-                disabled={isBusy(`refresh_git:${p.ws.name}`)}
-                onClick={() => void act({ type: "refresh_git", workspace: p.ws.name }, { key: `refresh_git:${p.ws.name}`, quiet: true })}
-              >
-                <Show when={isBusy(`refresh_git:${p.ws.name}`)} fallback={<Refresh size={13} />}>
-                  <Spinner size={12} />
-                </Show>
-              </button>
-            </Show>
-          </div>
-          <Show when={g()} fallback={<div class="px-1 text-sm text-fg-3">Not a git repository</div>}>
-            <Show when={g()!.files.length} fallback={<div class="px-1 text-sm text-fg-3">Working tree clean</div>}>
-              <div class="flex flex-col gap-1">
-                <Show when={stagedFiles().length}>
-                  <ChangeGroup ws={p.ws} side="staged" files={stagedFiles()} />
-                </Show>
-                <Show when={unstagedFiles().length}>
-                  <ChangeGroup ws={p.ws} side="unstaged" files={unstagedFiles()} />
-                </Show>
-              </div>
-            </Show>
+                <button class="block w-full rounded-lg px-2 py-1.5 text-left hover:bg-hover" onClick={() => go({ view: "gitlab", key: mr().key })} title="Threads, pipeline and description">
+                  <div class="flex items-center gap-1.5 text-base font-medium text-fg">
+                    <span class="text-fg-3">!{mr().iid}</span>
+                    <span class="truncate">{mr().title}</span>
+                  </div>
+                  <div class="mt-1 flex flex-wrap items-center gap-1.5">
+                    <Show when={mr().draft}>
+                      <Badge>Draft</Badge>
+                    </Show>
+                    <Show when={mr().pipeline}>
+                      <Badge tone={pipelineTone(mr().pipeline)}>
+                        <Pipeline size={11} /> {mr().pipeline}
+                      </Badge>
+                    </Show>
+                    <Show when={mr().threads.length}>
+                      <Badge tone="waiting">{mr().threads.length} open threads</Badge>
+                    </Show>
+                  </div>
+                </button>
+              </section>
+            )}
           </Show>
-          <Show when={g()?.files.length || amend()}>
-            <form
-              class="mt-2 flex items-start gap-1.5"
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (message().trim() || amend()) commit();
-              }}
-            >
-              <textarea
-                ref={messageBox}
-                rows={1}
-                value={message()}
-                onInput={(e) => setMessage(e.currentTarget.value)}
-                // Enter commits; Shift+Enter starts a new line for the body.
-                onKeyDown={(e) => e.key === "Enter" && !e.shiftKey && !e.isComposing && (e.preventDefault(), e.currentTarget.form?.requestSubmit())}
-                placeholder={amend() ? "Commit message (empty keeps it)" : "Commit message"}
-                aria-label="Commit message"
-                class="max-h-40 min-h-7 min-w-0 flex-1 resize-none rounded-md border border-line-strong bg-raised px-2 py-1 text-sm leading-[1.35] outline-none placeholder:text-fg-3 focus:border-accent/60"
-              />
-              <Button size="sm" type="submit" disabled={!message().trim() && !amend()} loading={isBusy(`commit:${p.ws.name}`)} title={commitTitle()}>
-                <Check size={13} /> {commitLabel()}
+
+          <Show when={g()?.branch}>
+            <section class="border-b border-line p-3">
+              <div class="mb-2 px-1">
+                <SectionTitle>Branch</SectionTitle>
+              </div>
+              <Show when={g()!.base}>
+                <div class="mb-2 px-1 text-sm">
+                  <div class="flex items-center gap-1.5 font-mono text-fg">
+                    <Branch size={12} /> {g()!.branch} <span class="text-fg-3">← {g()!.base}</span>
+                  </div>
+                  <div class="mt-0.5 text-fg-2">
+                    {g()!.base_ahead
+                      ? `${g()!.base_ahead} commit${plural(g()!.base_ahead)} to merge into ${g()!.base}` + (g()!.base_behind ? `, which has ${g()!.base_behind} new` : "")
+                      : `Started from ${g()!.base}. Nothing to merge yet.`}
+                  </div>
+                </div>
+                <Show when={g()!.base_ahead}>
+                  <Button size="sm" class="mb-2 w-full" loading={isBusy(`merge_back:${p.ws.name}`)} onClick={mergeBack}>
+                    <Check size={13} /> Merge back into {g()!.base}
+                  </Button>
+                </Show>
+              </Show>
+              <Button size="sm" variant="secondary" class="w-full" loading={isBusy(`start_branch:${p.ws.name}`)} onClick={newBranch} title={`Opens a branch in its own worktree, or makes a new one from ${g()!.branch} and starts an agent there. This checkout stays as it is.`}>
+                <Plus size={13} /> Worktree branch…
               </Button>
-            </form>
+            </section>
           </Show>
-          <Show when={g()?.commit && (g()!.files.length || amend())}>
-            <label class="mt-1.5 flex w-fit cursor-pointer items-center gap-1.5 px-1 text-xs text-fg-2 hover:text-fg">
-              <input type="checkbox" class="accent-accent" checked={amend()} onChange={(e) => void toggleAmend(e.currentTarget.checked)} />
-              Amend last commit
-            </label>
+
+          <Show when={canOpenMr()}>
+            <section class="border-b border-line p-3">
+              <div class="mb-2 px-1">
+                <SectionTitle>Merge request</SectionTitle>
+              </div>
+              <Button
+                size="sm"
+                variant="secondary"
+                class="w-full"
+                loading={isBusy(`open_mr:${p.ws.name}`)}
+                onClick={() =>
+                  ask({
+                    title: `Open a draft merge request for ${g()!.branch}?`,
+                    body: "The title and description come from the commits.",
+                    confirm: "Open",
+                    run: () => act({ type: "open_mr", workspace: p.ws.name }, { key: `open_mr:${p.ws.name}` }),
+                  })
+                }
+              >
+                <Plus size={13} /> Open draft MR
+              </Button>
+            </section>
           </Show>
-          <Show when={canPull() || canPush() || g()?.remotes.length}>
-            <div class="mt-2 flex gap-1.5">
-              <Show when={canPull()}>
-                <Button
-                  size="sm"
-                  class="flex-1"
-                  title={`Fast-forward to ${g()!.upstream}`}
-                  loading={isBusy(`pull:${p.ws.name}`)}
-                  onClick={() => void act({ type: "pull", workspace: p.ws.name }, { key: `pull:${p.ws.name}` })}
-                >
-                  <ArrowDown size={13} /> {g()!.behind ? `Pull ${g()!.behind} commit${plural(g()!.behind)}` : "Pull"}
-                </Button>
+
+          <section class="flex shrink-0 flex-col p-3">
+            <div class="mb-2 flex items-center gap-2 px-1">
+              <SectionTitle>Changes</SectionTitle>
+              <Show when={g()}>
+                <span class="font-mono text-xs tabular-nums">
+                  <span class="text-add">+{g()!.added}</span> <span class="text-del">−{g()!.removed}</span>
+                </span>
               </Show>
-              <Show when={canPush()}>
-                <Button size="sm" class="flex-1" loading={isBusy(`push:${p.ws.name}`)} onClick={push}>
-                  <ArrowUp size={13} /> {pushed() ? `Push ${g()!.ahead} commit${plural(g()!.ahead)}` : "Push branch"}
-                </Button>
+              <Show when={g()?.files.length}>
+                <button class="ml-auto text-sm text-fg-2 hover:text-fg" onClick={() => openDiff({ workspace: p.ws.name, path: p.ws.path, file: null, title: `All changes in ${p.ws.name}` })}>
+                  View diff
+                </button>
               </Show>
-              <Show when={g()?.remotes.length}>
-                <Button
-                  size="sm"
-                  class={canPull() || canPush() ? "" : "flex-1"}
-                  title="Fetch from the remote, so ahead and behind are up to date"
-                  aria-label="Fetch"
-                  loading={isBusy(`fetch:${p.ws.name}`)}
-                  onClick={() => void act({ type: "fetch", workspace: p.ws.name }, { key: `fetch:${p.ws.name}` })}
+              <Show when={g()}>
+                <button
+                  class={cls("grid size-6 place-items-center rounded-md text-fg-3 hover:bg-hover hover:text-fg", !g()!.files.length && "ml-auto")}
+                  aria-label="Refresh changes"
+                  title="Refresh changes"
+                  disabled={isBusy(`refresh_git:${p.ws.name}`)}
+                  onClick={() => void act({ type: "refresh_git", workspace: p.ws.name }, { key: `refresh_git:${p.ws.name}`, quiet: true })}
                 >
-                  <Refresh size={13} /> <span class={canPull() || canPush() ? "sr-only" : ""}>Fetch</span>
-                </Button>
+                  <Show when={isBusy(`refresh_git:${p.ws.name}`)} fallback={<Refresh size={13} />}>
+                    <Spinner size={12} />
+                  </Show>
+                </button>
               </Show>
             </div>
-          </Show>
-        </section>
+            <Show when={g()} fallback={<div class="px-1 text-sm text-fg-3">Not a git repository</div>}>
+              <Show when={g()!.files.length} fallback={<div class="px-1 text-sm text-fg-3">Working tree clean</div>}>
+                <div class="flex flex-col gap-1">
+                  <Show when={stagedFiles().length}>
+                    <ChangeGroup ws={p.ws} side="staged" files={stagedFiles()} />
+                  </Show>
+                  <Show when={unstagedFiles().length}>
+                    <ChangeGroup ws={p.ws} side="unstaged" files={unstagedFiles()} />
+                  </Show>
+                </div>
+              </Show>
+            </Show>
+            <Show when={g()?.files.length || amend()}>
+              <form
+                class="mt-2 flex items-start gap-1.5"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (message().trim() || amend()) commit();
+                }}
+              >
+                <textarea
+                  ref={messageBox}
+                  rows={1}
+                  value={message()}
+                  onInput={(e) => setMessage(e.currentTarget.value)}
+                  // Enter commits; Shift+Enter starts a new line for the body.
+                  onKeyDown={(e) => e.key === "Enter" && !e.shiftKey && !e.isComposing && (e.preventDefault(), e.currentTarget.form?.requestSubmit())}
+                  placeholder={amend() ? "Commit message (empty keeps it)" : "Commit message"}
+                  aria-label="Commit message"
+                  class="max-h-40 min-h-7 min-w-0 flex-1 resize-none rounded-md border border-line-strong bg-raised px-2 py-1 text-sm leading-[1.35] outline-none placeholder:text-fg-3 focus:border-accent/60"
+                />
+                <Button size="sm" type="submit" disabled={!message().trim() && !amend()} loading={isBusy(`commit:${p.ws.name}`)} title={commitTitle()}>
+                  <Check size={13} /> {commitLabel()}
+                </Button>
+              </form>
+            </Show>
+            <Show when={g()?.commit && (g()!.files.length || amend())}>
+              <label class="mt-1.5 flex w-fit cursor-pointer items-center gap-1.5 px-1 text-xs text-fg-2 hover:text-fg">
+                <input type="checkbox" class="accent-accent" checked={amend()} onChange={(e) => void toggleAmend(e.currentTarget.checked)} />
+                Amend last commit
+              </label>
+            </Show>
+            <Show when={canPull() || canPush() || g()?.remotes.length}>
+              <div class="mt-2 flex gap-1.5">
+                <Show when={canPull()}>
+                  <Button
+                    size="sm"
+                    class="flex-1"
+                    title={`Fast-forward to ${g()!.upstream}`}
+                    loading={isBusy(`pull:${p.ws.name}`)}
+                    onClick={() => void act({ type: "pull", workspace: p.ws.name }, { key: `pull:${p.ws.name}` })}
+                  >
+                    <ArrowDown size={13} /> {g()!.behind ? `Pull ${g()!.behind} commit${plural(g()!.behind)}` : "Pull"}
+                  </Button>
+                </Show>
+                <Show when={canPush()}>
+                  <Button size="sm" class="flex-1" loading={isBusy(`push:${p.ws.name}`)} onClick={push}>
+                    <ArrowUp size={13} /> {pushed() ? `Push ${g()!.ahead} commit${plural(g()!.ahead)}` : "Push branch"}
+                  </Button>
+                </Show>
+                <Show when={g()?.remotes.length}>
+                  <Button
+                    size="sm"
+                    class={canPull() || canPush() ? "" : "flex-1"}
+                    title="Fetch from the remote, so ahead and behind are up to date"
+                    aria-label="Fetch"
+                    loading={isBusy(`fetch:${p.ws.name}`)}
+                    onClick={() => void act({ type: "fetch", workspace: p.ws.name }, { key: `fetch:${p.ws.name}` })}
+                  >
+                    <Refresh size={13} /> <span class={canPull() || canPush() ? "sr-only" : ""}>Fetch</span>
+                  </Button>
+                </Show>
+              </div>
+            </Show>
+          </section>
 
-        <Show when={g()}>
-          <Commits ws={p.ws} />
+          <Show when={g()}>
+            <Commits ws={p.ws} />
+          </Show>
         </Show>
       </div>
     </aside>
@@ -776,6 +798,11 @@ export function WorkspaceView(p: { name: string; window: string | null }) {
       box.setSelectionRange(box.value.length, box.value.length);
     }
     else if (k === "\\") togglePanel();
+    else if (k === "f") {
+      if (!showPanel()) togglePanel();
+      setPanelFiles(true);
+      setFindFile((n) => n + 1);
+    }
     else if (k === "m") {
       const a = agentOf(current());
       if (!a || a.status !== "waiting" || a.needs_permission) return;
@@ -1001,7 +1028,7 @@ export function WorkspaceView(p: { name: string; window: string | null }) {
                       onAuxClick={(e) => e.button === 1 && closeDiff(p.name, id)}
                       title={d.commit ? `${d.commit.short} ${d.commit.title}` : d.title}
                     >
-                      <FileDiff size={14} class={active() ? "text-accent" : "text-fg-3"} />
+                      <Dynamic component={d.kind === "file" ? File : FileDiff} size={14} class={active() ? "text-accent" : "text-fg-3"} />
                       <span class={cls("max-w-[16rem] truncate", d.preview && "italic")}>{diffLabel(d)}</span>
                       <button
                         class={cls(
@@ -1039,7 +1066,9 @@ export function WorkspaceView(p: { name: string; window: string | null }) {
                       go({ view: "workspace", name: p.name, window: lastWindow(p.name) ?? null });
                     }}
                   >
-                    <DiffPane target={d} onClose={() => closeDiff(p.name, diffId(d))} />
+                    <Show when={d.kind === "file"} fallback={<DiffPane target={d} onClose={() => closeDiff(p.name, diffId(d))} />}>
+                      <FilePane target={d} changed={!!ws()?.git?.files.some((f) => f.path === d.file)} onClose={() => closeDiff(p.name, diffId(d))} />
+                    </Show>
                   </div>
                 )}
               </Show>

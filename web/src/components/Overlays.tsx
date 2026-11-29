@@ -226,6 +226,7 @@ const PREFIX_ROOT: [string, PrefixItem[]][] = [
       { key: "v", label: "Chat or terminal" },
       { key: "m", label: "Mark the agent done" },
       { key: "\\", label: "Side panel" },
+      { key: "f", label: "Find a file" },
     ],
   ],
   [

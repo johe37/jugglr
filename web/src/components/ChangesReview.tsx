@@ -13,7 +13,7 @@ import { Ago, Button, IconButton, MenuButton, Spinner } from "./ui";
 const [pending, setPending] = createSignal<{ window: string; text: string } | null>(null);
 
 /** Type text in the agent's input, unsent, and show its terminal so you can go on writing. */
-function typeTo(a: Agent, text: string) {
+export function typeTo(a: Agent, text: string) {
   void act({ type: "type", agent: a.key, text }, { quiet: true });
   if (a.window) setModes((m) => ({ ...m, [a.window!]: "terminal" }));
   setDiffView(null);
@@ -21,14 +21,14 @@ function typeTo(a: Agent, text: string) {
 }
 
 /** The Claude to ask about the diff: the one it came from, else one in the workspace. */
-function askable(d: DiffTarget): Agent | undefined {
+export function askable(d: DiffTarget): Agent | undefined {
   const own = d.agent ? state.agents.find((a) => a.key === d.agent && a.reachable && alive(a.status)) : undefined;
   return own ?? workspaceAgent(d.workspace);
 }
 
-const canStart = (d: DiffTarget) => state.workspaces.some((w) => w.name === d.workspace);
+export const canStart = (d: DiffTarget) => state.workspaces.some((w) => w.name === d.workspace);
 
-function ask(d: DiffTarget, text: string, fresh: boolean) {
+export function ask(d: DiffTarget, text: string, fresh: boolean) {
   const a = fresh ? undefined : askable(d);
   if (a) return typeTo(a, text);
   if (!canStart(d)) return;
@@ -41,7 +41,7 @@ function ask(d: DiffTarget, text: string, fresh: boolean) {
 }
 
 /** Open the file in $EDITOR in the workspace, at line, and show that window. Closing it comes back to this diff. */
-function edit(d: DiffTarget, file: string, line: number | undefined) {
+export function edit(d: DiffTarget, file: string, line: number | undefined) {
   void act({ type: "open_file", workspace: d.workspace, file, line }, { key: `edit:${file}` }).then((r) => {
     if (!r.ok || !r.window) return;
     pinDiff(d.workspace, diffId(d));

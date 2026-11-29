@@ -503,6 +503,76 @@ pub fn diff(path: &str, file: Option<&str>, commit: Option<&str>, side: Side) ->
     text
 }
 
+const MAX_FILES: usize = 20_000;
+const MAX_FILE: u64 = 1024 * 1024;
+
+/// The files in the checkout, relative to its root, as git sees them: ignored files are left out.
+/// Outside git, the directory is walked, without hidden entries.
+pub fn files(path: &str) -> Value {
+    let Some(root) = toplevel(path) else {
+        let mut out = Vec::new();
+        walk(std::path::Path::new(path), "", 0, &mut out);
+        let more = out.len() > MAX_FILES;
+        out.truncate(MAX_FILES);
+        out.sort();
+        return json!({"files": out, "more": more, "git": false});
+    };
+    let deleted = git_out(&root, &["ls-files", "-z", "--deleted"]).unwrap_or_default();
+    let deleted: HashSet<&str> = deleted.split('\0').collect();
+    let all = git_out(&root, &["ls-files", "-z", "--cached", "--others", "--exclude-standard"]).unwrap_or_default();
+    let mut seen = HashSet::new();
+    let mut list: Vec<&str> = all.split('\0').filter(|f| !f.is_empty() && !deleted.contains(f) && seen.insert(*f)).collect();
+    let more = list.len() > MAX_FILES;
+    list.truncate(MAX_FILES);
+    list.sort_unstable();
+    json!({"files": list, "more": more, "git": true})
+}
+
+fn walk(dir: &std::path::Path, prefix: &str, depth: usize, out: &mut Vec<String>) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    for e in entries.flatten() {
+        if out.len() > MAX_FILES {
+            return;
+        }
+        let name = e.file_name().to_string_lossy().into_owned();
+        if name.starts_with('.') || name == "node_modules" || name == "target" {
+            continue;
+        }
+        let Ok(t) = e.file_type() else { continue };
+        let rel = format!("{prefix}{name}");
+        if t.is_dir() && depth < 8 {
+            walk(&e.path(), &format!("{rel}/"), depth + 1, out);
+        } else if t.is_file() {
+            out.push(rel);
+        }
+    }
+}
+
+/// One file of the checkout as text. A path out of the checkout, also through a symlink, is refused.
+pub fn file(path: &str, file: &str) -> Result<Value, String> {
+    let root = toplevel(path).unwrap_or_else(|| path.to_string());
+    if file.is_empty() || file.starts_with('/') || file.split('/').any(|p| p == "..") {
+        return Err("Not a file in the checkout".into());
+    }
+    let full = std::path::Path::new(&root).join(file);
+    let inside = match (std::fs::canonicalize(&root), std::fs::canonicalize(&full)) {
+        (Ok(r), Ok(f)) => f.starts_with(r) && f.is_file(),
+        _ => false,
+    };
+    if !inside {
+        return Err(format!("{file} is not in the checkout"));
+    }
+    let size = std::fs::metadata(&full).map_err(|e| e.to_string())?.len();
+    if size > MAX_FILE {
+        return Ok(json!({"size": size, "too_large": true}));
+    }
+    let bytes = std::fs::read(&full).map_err(|e| e.to_string())?;
+    if bytes[..bytes.len().min(8000)].contains(&0) {
+        return Ok(json!({"size": size, "binary": true}));
+    }
+    Ok(json!({"size": size, "text": String::from_utf8_lossy(&bytes)}))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -562,6 +632,33 @@ mod tests {
         assert_eq!(v["commits"][0]["parents"][1], v["commits"][1]["sha"]);
         assert_eq!((&v["commits"][1]["own"], &v["ahead"], &v["behind"]), (&json!(false), &json!(1), &json!(0)), "upstream/master is base now");
         assert_eq!(titles(&commits(p, &LogQuery { search: Some("m"), ..q(0, 50) })), ["merge main"], "a search stays on the first-parent line");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn files_and_reading_them() {
+        let dir = std::env::temp_dir().join(format!("jugglr-files-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("src")).unwrap();
+        let p = dir.to_str().unwrap();
+        let sh = |args: &[&str]| assert!(Command::new("git").current_dir(&dir).args(["-c", "user.name=t", "-c", "user.email=t@t"]).args(args).output().unwrap().status.success());
+        std::fs::write(dir.join("src/a.rs"), "fn main() {}\n").unwrap();
+        std::fs::write(dir.join("gone.txt"), "x").unwrap();
+        std::fs::write(dir.join(".gitignore"), "out/\n").unwrap();
+        std::fs::create_dir_all(dir.join("out")).unwrap();
+        std::fs::write(dir.join("out/big"), "x").unwrap();
+        assert_eq!(files(p)["git"], json!(false));
+        sh(&["init", "-q"]);
+        sh(&["add", "."]);
+        sh(&["commit", "-q", "-m", "init"]);
+        std::fs::remove_file(dir.join("gone.txt")).unwrap();
+        std::fs::write(dir.join("new.bin"), [0u8, 1, 2]).unwrap();
+        assert_eq!(files(p)["files"], json!([".gitignore", "new.bin", "src/a.rs"]));
+        assert_eq!(file(p, "src/a.rs").unwrap()["text"], json!("fn main() {}\n"));
+        assert_eq!(file(p, "new.bin").unwrap()["binary"], json!(true));
+        assert!(file(p, "../etc/passwd").is_err());
+        std::os::unix::fs::symlink("/etc", dir.join("link")).unwrap();
+        assert!(file(p, "link/hostname").is_err(), "a symlink out of the checkout");
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

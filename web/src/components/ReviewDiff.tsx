@@ -51,6 +51,8 @@ export interface ReviewDiffProps {
   after: (i: number) => JSX.Element;
   /** Buttons on the header row of the hunk at line i. */
   hunk?: (i: number) => JSX.Element;
+  /** A file, not a diff: one line number and no +/− column. */
+  plain?: boolean;
 }
 
 export function ReviewDiff(p: ReviewDiffProps) {
@@ -199,8 +201,10 @@ export function ReviewDiff(p: ReviewDiffProps) {
                 {(l, i) => (
                   <Show when={l.type !== "hunk"} fallback={<Hunk i={i()} />}>
                     <tr class={cls(tint(l), picked(i()) && "outline outline-1 -outline-offset-1 outline-accent/50 !bg-accent-soft")}>
-                      <Num i={i()} n={l.old} button />
-                      <Num i={i()} n={l.new} />
+                      <Show when={!p.plain}>
+                        <Num i={i()} n={l.old} button />
+                      </Show>
+                      <Num i={i()} n={l.new} button={p.plain} />
                       <td class={cls("w-5 select-none text-center align-top", l.type === "add" ? "text-add" : l.type === "del" ? "text-del" : "text-fg-3/50")}>
                         {l.type === "add" ? "+" : l.type === "del" ? "−" : ""}
                       </td>

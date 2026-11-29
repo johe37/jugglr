@@ -165,6 +165,8 @@ pub fn run(mut cfg: Config, port: u16, open: bool) -> ExitCode {
             .route("/api/commits", get(commits))
             .route("/api/commits/files", get(commit_files))
             .route("/api/branches", get(branches))
+            .route("/api/files", get(files))
+            .route("/api/file", get(file))
             .route("/api/timeline", get(timeline))
             .route("/api/insights", get(insights))
             .route("/api/mr/changes", get(review::mr_changes))
@@ -460,6 +462,27 @@ async fn branches(State(hub): State<Arc<Hub>>, Query(q): Query<HashMap<String, S
         Err(r) => return r,
     };
     Json(tokio::task::spawn_blocking(move || model::branches(&path)).await.unwrap_or_default()).into_response()
+}
+
+async fn files(State(hub): State<Arc<Hub>>, Query(q): Query<HashMap<String, String>>) -> Response {
+    let path = match known_path(&hub, &q) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    Json(tokio::task::spawn_blocking(move || model::files(&path)).await.unwrap_or_default()).into_response()
+}
+
+async fn file(State(hub): State<Arc<Hub>>, Query(q): Query<HashMap<String, String>>) -> Response {
+    let path = match known_path(&hub, &q) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let Some(name) = q.get("file").cloned() else { return (StatusCode::BAD_REQUEST, "file missing").into_response() };
+    match tokio::task::spawn_blocking(move || model::file(&path, &name)).await {
+        Ok(Ok(v)) => Json(v).into_response(),
+        Ok(Err(e)) => (StatusCode::NOT_FOUND, e).into_response(),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
 }
 
 async fn timeline(State(hub): State<Arc<Hub>>, Query(q): Query<HashMap<String, String>>) -> Json<Value> {
