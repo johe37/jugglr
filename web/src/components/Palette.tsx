@@ -26,7 +26,7 @@ import {
 } from "../store";
 import { CHOICES, choiceLabel } from "../themes";
 import { allMrs } from "../gitlab";
-import { CTRL, MOD, STATUS, alive, basename, cls, fuzzyWords } from "../util";
+import { CTRL, MOD, STATUS, alive, basename, cls, fuzzy, fuzzyWords } from "../util";
 import { Bell, Bot, Chart, Cog, Chat, Undo, Folder, Git, History, Keyboard, Layers, Maximize, PanelLeft, PanelRight, Refresh, Search, Juggle, Sun, Terminal } from "./icons";
 import { showAgentHistory } from "./AgentHistory";
 import { Kbd, StatusDot, SectionTitle } from "./ui";
@@ -50,6 +50,23 @@ export const [dirsVersion, setDirsVersion] = createSignal(0);
 
 function short(p: string, home: string) {
   return p.startsWith(home) ? "~" + p.slice(home.length) : p;
+}
+
+/** The text with the characters the query matched in bold. */
+function Marked(p: { text: string; query: string }) {
+  const runs = createMemo(() => {
+    const hits = new Set<number>();
+    for (const w of p.query.trim().split(/\s+/).filter(Boolean)) fuzzy(w, p.text)?.hits.forEach((i) => hits.add(i));
+    const out: { text: string; hit: boolean }[] = [];
+    for (let i = 0; i < p.text.length; i++) {
+      const hit = hits.has(i);
+      const last = out[out.length - 1];
+      if (last && last.hit === hit) last.text += p.text[i];
+      else out.push({ text: p.text[i], hit });
+    }
+    return out;
+  });
+  return <For each={runs()}>{(r) => (r.hit ? <span class="font-semibold text-accent">{r.text}</span> : r.text)}</For>;
 }
 
 export function Palette() {
@@ -298,7 +315,7 @@ export function Palette() {
                       onClick={(e) => it.run(e.ctrlKey || e.metaKey)}
                     >
                       <span class="grid w-4 shrink-0 place-items-center text-fg-3">{it.icon}</span>
-                      <span class="truncate text-base text-fg">{it.title}</span>
+                      <span class="truncate text-base text-fg"><Marked text={it.title} query={query()} /></span>
                       <Show when={it.hint}>
                         <span class="ml-auto shrink-0 truncate pl-3 text-sm text-fg-3">{it.hint}</span>
                       </Show>
