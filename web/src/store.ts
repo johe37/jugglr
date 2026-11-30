@@ -590,6 +590,27 @@ export function closeWindow(ws: Workspace, w: Win) {
     run,
   });
 }
+/** Close every window and diff tab of the workspace, but keep the workspace. Always ask first. */
+export function closeAllWindows(ws: Workspace) {
+  const wins = ws.windows;
+  const diffs = diffTabs()[ws.name] ?? [];
+  const n = wins.length + diffs.length;
+  if (!n) return void toast(`${ws.name} has no tabs`);
+  const running = wins.map(stops).filter((x): x is string => x !== null);
+  ask({
+    title: `Close all ${n} tab${n === 1 ? "" : "s"} in “${ws.name}”?`,
+    body: running.length ? `${running.join(". ")}. That stops.` : "The workspace stays open.",
+    confirm: "Close all",
+    danger: running.length > 0,
+    run: () => {
+      setDiffTabs(({ [ws.name]: _, ...others }) => others);
+      const here = route();
+      if (here.view === "workspace" && here.name === ws.name) go({ view: "workspace", name: ws.name, window: null }, true);
+      forgetLastWindow(ws.name);
+      for (const w of wins) void actHiding({ type: "close_window", window: w.id }, { window: w.id }, { quiet: true });
+    },
+  });
+}
 /** Prompts sent from the page that the transcript does not show yet, per agent. */
 export type Sent = { id: number; text: string; at: number };
 export const [sent, setSent] = createSignal<Record<string, Sent[]>>({});

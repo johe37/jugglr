@@ -1,7 +1,7 @@
 import { For, Show, batch, createEffect, createMemo, createSignal, lazy, onCleanup, onMount, untrack } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { getJSON, type Agent, type Branches, type Commit, type GitFile, type Win, type Workspace } from "../api";
-import { act, ask, backTo, closeWindow as closeWin, closeWorkspace as closeWs, draft, forgetLastWindow, go, hasAgent, isBusy, lastWindow, moveWindow, noAgent, openDiff, closeDiff, pinDiff, diffId, diffLabel, diffTabs, isDiff, modes, setModes, startBranch, state, store, tilde, toast } from "../store";
+import { act, ask, backTo, closeAllWindows, closeWindow as closeWin, closeWorkspace as closeWs, draft, forgetLastWindow, go, hasAgent, isBusy, lastWindow, moveWindow, noAgent, openDiff, closeDiff, pinDiff, diffId, diffLabel, diffTabs, isDiff, modes, setModes, startBranch, state, store, tilde, toast } from "../store";
 import { pipelineTone } from "../gitlab";
 import { cls, layoutChar, modelName, tokens, worst } from "../util";
 import { DiffPane } from "./ChangesReview";
@@ -925,6 +925,7 @@ export function WorkspaceView(p: { name: string; window: string | null }) {
                 align="right"
                 items={[
                   { label: "Rename", icon: <Rename size={14} />, run: () => setRenaming(true) },
+                  { label: "Close all tabs", icon: <X size={14} />, run: () => { const w = ws(); if (w) closeAllWindows(w); } },
                   { label: "Close workspace", icon: <Trash size={14} />, danger: true, run: closeWorkspace },
                 ]}
               />
