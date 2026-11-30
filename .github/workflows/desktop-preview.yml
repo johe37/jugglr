@@ -1,0 +1,35 @@
+name: Desktop preview
+
+# Run by hand, from any branch, to put its build in the pre-release "desktop-preview":
+#   curl -fsSL https://raw.githubusercontent.com/johe37/jugglr/master/scripts/install-macos.sh | sh -s desktop-preview
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: desktop-preview
+  cancel-in-progress: true
+
+jobs:
+  build:
+    uses: ./.github/workflows/build.yml
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Replace the pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release delete desktop-preview --yes --cleanup-tag || true
+          gh release create desktop-preview dist/* --prerelease --latest=false \
+            --target "$GITHUB_SHA" --title "Desktop preview" \
+            --notes "The macOS app, built from $GITHUB_REF_NAME at $GITHUB_SHA. Not a release."

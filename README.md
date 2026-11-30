@@ -29,6 +29,8 @@ for every repo and every agent you run.
   live terminals, diffs and notifications.
 - **Keeps running.** Close the terminal, run `jugglr` again, and everything is where you
   left it.
+- **macOS app.** The web app in a window of its own, for a hub on another machine. It connects
+  over ssh, like Remote-SSH in VS Code; the host needs nothing but ssh.
 
 ## Install
 
@@ -49,6 +51,16 @@ sessions started after it report status.
 
 To update, pull and run `cargo install --path .` again; the next `jugglr` restarts the hub
 UI on the new binary.
+
+### The macOS app
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/johe37/jugglr/master/scripts/install-macos.sh | sh
+```
+
+This installs `jugglr.app` from the [latest release](https://github.com/johe37/jugglr/releases/latest)
+in `/Applications` and starts it; run it again to update. Pick a host from `~/.ssh/config` and
+click **Connect**. The app copies jugglr to the host. See [the desktop app](docs/desktop.md).
 
 ## Get started
 

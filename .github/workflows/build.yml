@@ -1,0 +1,59 @@
+name: Build
+
+# The Linux binaries and the macOS app, as artifacts "linux" and "macos". Release and Desktop
+# preview call this and publish what it builds.
+on:
+  workflow_call:
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      # setup-zig still runs on Node 20, which GitHub retires.
+      - name: Install zig
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -sSfL -o zig.tar.xz https://ziglang.org/download/0.13.0/zig-linux-x86_64-0.13.0.tar.xz
+          echo "d45312e61ebcc48032b77bc4cf7fd6915c11fa16e4aad116b66c9468211230ea  zig.tar.xz" | sha256sum -c
+          tar -xJf zig.tar.xz
+          echo "$RUNNER_TEMP/zig-linux-x86_64-0.13.0" >> "$GITHUB_PATH"
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-zigbuild
+      - uses: Swatinem/rust-cache@v2
+      - run: scripts/build-linux.sh dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux
+          path: dist/
+
+  macos:
+    needs: linux
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: linux
+          path: target/dist
+      - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop
+      - run: cargo install tauri-cli --version '^2' --locked
+      - name: Build jugglr.app for Apple silicon and Intel
+        working-directory: desktop/app
+        run: |
+          version=$(cat ../../target/dist/VERSION)
+          cargo tauri build --target universal-apple-darwin --bundles app --config "{\"version\":\"$version\"}"
+      - run: ditto -c -k --keepParent desktop/target/universal-apple-darwin/release/bundle/macos/jugglr.app jugglr-macos.zip
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos
+          path: jugglr-macos.zip

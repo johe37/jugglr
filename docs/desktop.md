@@ -7,6 +7,26 @@ work with there: tmux, Claude Code, git. You install nothing on it by hand.
 
 The app runs on macOS. It also builds on Linux.
 
+## Install
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/johe37/jugglr/master/scripts/install-macos.sh | sh
+```
+
+This puts `jugglr.app` from the [latest release](https://github.com/johe37/jugglr/releases/latest)
+in `/Applications` and starts it. Run it again to update. For another version, name it at the
+end: `sh -s 0.18.0`.
+
+The releases have the app from 0.18.0 on. Until then, or for the newest test build, install
+the pre-release `desktop-preview`:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/johe37/jugglr/master/scripts/install-macos.sh | sh -s desktop-preview
+```
+
+The app is not notarized. If you download the zip with a browser, macOS refuses to open it;
+then run `xattr -dr com.apple.quarantine /Applications/jugglr.app` once.
+
 ## Connect
 
 The window lists the hosts in `~/.ssh/config`, and the ones you connected to before. Click

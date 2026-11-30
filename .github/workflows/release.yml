@@ -13,7 +13,7 @@ jobs:
   release:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # checkout fetches tags without their annotation, which holds the release notes.
       - run: git fetch --force --tags origin
       - name: Create the GitHub releases
@@ -39,25 +39,23 @@ jobs:
             gh release create "$tag" --verify-tag --title "$tag" --latest="$latest" "${notes[@]}"
           done
 
-  # The macOS app copies these to remote hosts, which then need nothing but ssh.
-  linux-binaries:
+  build:
     if: github.event_name == 'push'
-    needs: release
+    uses: ./.github/workflows/build.yml
+
+  # The Linux binaries, which the macOS app copies to hosts, and the macOS app. When the macOS
+  # build fails, the Linux binaries still go up; the run still shows as failed.
+  upload:
+    needs: [release, build]
+    if: always() && needs.release.result == 'success' && github.event_name == 'push'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/download-artifact@v8
         with:
-          node-version: 22
-      - uses: mlugg/setup-zig@v2
-        with:
-          version: 0.13.0
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: cargo-zigbuild
-      - uses: Swatinem/rust-cache@v2
-      - run: scripts/build-linux.sh dist
-      - name: Attach the binaries to the release
+          path: dist
+          merge-multiple: true
+      - name: Attach the builds to the release
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: gh release upload "$GITHUB_REF_NAME" dist/* --clobber

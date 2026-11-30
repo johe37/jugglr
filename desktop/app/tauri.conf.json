@@ -33,7 +33,8 @@
       "../../target/dist/jugglr-aarch64-linux.tar.gz": "linux/jugglr-aarch64-linux.tar.gz"
     },
     "macOS": {
-      "minimumSystemVersion": "12.0"
+      "minimumSystemVersion": "12.0",
+      "signingIdentity": "-"
     }
   }
 }
