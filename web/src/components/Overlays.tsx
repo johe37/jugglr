@@ -1,6 +1,6 @@
 import { For, Show, createEffect, createSignal, on } from "solid-js";
 import { confirmBox, dismiss, helpOpen, prefix, setConfirmBox, setHelpOpen, setPrefix, toasts } from "../store";
-import { CTRL, MOD, cls } from "../util";
+import { cls } from "../util";
 import { Check, X } from "./icons";
 import { Button, IconButton, Kbd, SectionTitle } from "./ui";
 
@@ -145,11 +145,11 @@ const KEYS: [string, [string, string][]][] = [
   [
     "Everywhere",
     [
-      [`${MOD} k`, "Search and run anything"],
-      [`${CTRL} ⇧ k`, "Palette, from inside a terminal"],
-      [`${CTRL} .`, "Shortcut menu, also from inside a terminal"],
+      ["Mod k", "Search and run anything"],
+      ["Ctrl Shift k", "Palette, from inside a terminal"],
+      ["Ctrl .", "Shortcut menu, also from inside a terminal"],
       ["n", "New agent with a task"],
-      ["⇧ c", "New chat: Claude outside any repo"],
+      ["Shift c", "New chat: Claude outside any repo"],
       ["o", "Open a workspace"],
       ["g a / g i / g l", "Go to agents / insights / GitLab"],
       ["w", "Next agent that needs you"],
@@ -166,7 +166,7 @@ const KEYS: [string, [string, string][]][] = [
       ["a / d", "Approve / deny"],
       ["r", "Reply"],
       ["m", "Mark done"],
-      ["↵", "Open the agent"],
+      ["Enter", "Open the agent"],
     ],
   ],
   [
@@ -192,12 +192,12 @@ const KEYS: [string, [string, string][]][] = [
       ["c / t", "Open the MR in a workspace with Claude / a terminal"],
       ["d / l / p", "Changes / commits / pipeline"],
       ["[ / ]", "Previous / next file"],
-      ["Click, ⇧ click", "Select lines in a diff"],
+      ["Click , Shift Click", "Select lines in a diff"],
       ["a / c", "Ask Claude / comment on them"],
       ["s", "Unified or side by side"],
       ["Esc", "Clear the selection, then back"],
       ["o", "Open in GitLab"],
-      ["⇧ r", "Fetch again"],
+      ["Shift r", "Fetch again"],
       ["b", "Hide or show the list"],
       ["\\", "Pair review: Claude next to the MR"],
     ],
@@ -267,7 +267,7 @@ export function pressPrefixed(key: string, shiftKey = false) {
 }
 
 export function PrefixMenu() {
-  const label = (it: PrefixItem) => (it.shift ? `⇧ ${it.key.toLowerCase()}` : it.key);
+  const label = (it: PrefixItem) => (it.shift ? `Shift ${it.key.toLowerCase()}` : it.key);
   return (
     <Show when={prefix() !== null}>
       <div class="fixed inset-0 z-50 grid place-items-center bg-black/20 px-4 animate-fade-in" onMouseDown={(e) => e.target === e.currentTarget && setPrefix(null)} data-prefix-menu>
@@ -286,7 +286,7 @@ export function PrefixMenu() {
                     <For each={items}>
                       {(it) => (
                         <button class="flex items-center gap-3 rounded-lg px-2 py-1.5 text-left text-sm text-fg-2 hover:bg-hover hover:text-fg" onMouseDown={(e) => e.preventDefault()} onClick={() => pressPrefixed(it.key, it.shift)}>
-                          <span class="w-7 shrink-0"><Kbd>{label(it)}</Kbd></span>
+                          <span class="w-14 shrink-0"><Kbd>{label(it)}</Kbd></span>
                           {it.label}
                         </button>
                       )}
@@ -324,7 +324,7 @@ export function Help() {
                         <div class="flex items-center justify-between gap-3 text-sm">
                           <span class="text-fg-2">{label}</span>
                           <span class="flex shrink-0 gap-0.5">
-                            <For each={k.split(" ")}>{(part) => (part === "/" ? <span class="px-0.5 text-fg-3">/</span> : <Kbd>{part}</Kbd>)}</For>
+                            <Kbd>{k}</Kbd>
                           </span>
                         </div>
                       )}

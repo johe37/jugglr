@@ -127,7 +127,7 @@ export function Agents() {
             />
           </label>
           <Show when={hasAgent()}>
-            <Button variant="secondary" class="flex-1 sm:flex-none" onClick={newChat} kbd="⇧ c">
+            <Button variant="secondary" class="flex-1 sm:flex-none" onClick={newChat} kbd="Shift c">
               <Chat size={15} /> New chat
             </Button>
             <Button variant="primary" class="flex-1 sm:flex-none" onClick={() => setComposer({ path: null })} kbd="n">
@@ -176,7 +176,7 @@ export function Agents() {
                 <span><Kbd>d</Kbd> deny</span>
                 <span><Kbd>r</Kbd> reply</span>
                 <span><Kbd>m</Kbd> done</span>
-                <span><Kbd>↵</Kbd> open</span>
+                <span><Kbd>Enter</Kbd> open</span>
               </div>
             </Show>
           </section>

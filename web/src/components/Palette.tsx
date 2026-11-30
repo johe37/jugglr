@@ -27,7 +27,7 @@ import {
 import { saveScope } from "../settings";
 import { CHOICES, choiceLabel } from "../themes";
 import { allMrs } from "../gitlab";
-import { CTRL, MOD, STATUS, alive, basename, cls, fuzzy, fuzzyWords } from "../util";
+import { STATUS, alive, basename, cls, fuzzy, fuzzyWords, keyText } from "../util";
 import { Bell, Bot, Chart, Cog, Chat, Undo, Folder, Git, History, Keyboard, Layers, Maximize, PanelLeft, PanelRight, Refresh, Search, Juggle, Sun, Terminal } from "./icons";
 import { showAgentHistory } from "./AgentHistory";
 import { Kbd, StatusDot, SectionTitle } from "./ui";
@@ -38,6 +38,8 @@ interface Item {
   group: string;
   title: string;
   hint?: string;
+  /** Its shortcut, shown as keys. */
+  keys?: string;
   icon: JSX.Element;
   keywords?: string;
   /** The theme to show while this item is under the cursor. */
@@ -220,11 +222,11 @@ export function Palette() {
       { id: "theme", group: "Settings", title: "Change theme…", hint: choiceLabel(themeChoice() ?? configTheme()), icon: <Sun size={15} />, keywords: "color dark light", run: () => (setQuery(""), openPalette("theme"), setSel(currentTheme())) },
       { id: "notify", group: "Settings", title: "Turn on notifications", icon: <Bell size={15} />, run: () => (close(), enableNotifications()) },
       { id: "rescan", group: "Settings", title: "Scan for new repos", hint: "After you clone one", icon: <Refresh size={15} />, run: () => (close(), act({ type: "rescan" }).then(() => setTimeout(() => setDirsVersion((v) => v + 1), 1500))) },
-      { id: "focus", group: "Layout", title: focus() ? "Leave focus mode" : "Focus mode", hint: "z", icon: <Maximize size={15} />, keywords: "fullscreen zen hide", run: () => (close(), toggleFocus()) },
-      { id: "nav", group: "Layout", title: showNav() ? "Hide the sidebar" : "Show the sidebar", hint: "|", icon: <PanelLeft size={15} />, keywords: "navigation collapse", run: () => (close(), toggleNav()) },
-      ...(route().view === "workspace" ? [{ id: "panel", group: "Layout", title: showPanel() ? "Hide the side panel" : "Show the side panel", hint: "\\", icon: <PanelRight size={15} />, keywords: "right git", run: () => (close(), togglePanel()) }] : []),
-      ...(route().view === "gitlab" ? [{ id: "list", group: "Layout", title: showList() ? "Hide the list" : "Show the list", hint: "b", icon: <PanelLeft size={15} />, keywords: "merge requests collapse", run: () => (close(), toggleList()) }] : []),
-      { id: "settings", group: "Settings", title: "Settings…", hint: ",", icon: <Cog size={15} />, keywords: "preferences options", run: () => (close(), setSettingsOpen(true)) },
+      { id: "focus", group: "Layout", title: focus() ? "Leave focus mode" : "Focus mode", keys: "z", icon: <Maximize size={15} />, keywords: "fullscreen zen hide", run: () => (close(), toggleFocus()) },
+      { id: "nav", group: "Layout", title: showNav() ? "Hide the sidebar" : "Show the sidebar", keys: "|", icon: <PanelLeft size={15} />, keywords: "navigation collapse", run: () => (close(), toggleNav()) },
+      ...(route().view === "workspace" ? [{ id: "panel", group: "Layout", title: showPanel() ? "Hide the side panel" : "Show the side panel", keys: "\\", icon: <PanelRight size={15} />, keywords: "right git", run: () => (close(), togglePanel()) }] : []),
+      ...(route().view === "gitlab" ? [{ id: "list", group: "Layout", title: showList() ? "Hide the list" : "Show the list", keys: "b", icon: <PanelLeft size={15} />, keywords: "merge requests collapse", run: () => (close(), toggleList()) }] : []),
+      { id: "settings", group: "Settings", title: "Settings…", keys: ",", icon: <Cog size={15} />, keywords: "preferences options", run: () => (close(), setSettingsOpen(true)) },
       { id: "help", group: "Settings", title: "Keyboard shortcuts", icon: <Keyboard size={15} />, run: () => (close(), setHelpOpen(true)) },
     ];
     // Directories only join the list when you search: then you can open any repo from here.
@@ -253,7 +255,7 @@ export function Palette() {
         id: "path",
         group: "Open a workspace",
         title: `Open ${q}`,
-        hint: `${MOD} ↵ starts an agent there`,
+        hint: `${keyText("Mod Enter")} starts an agent there`,
         icon: <Folder size={15} />,
         run: (mod) => {
           close();
@@ -327,6 +329,9 @@ export function Palette() {
                       <Show when={it.hint}>
                         <span class="ml-auto shrink-0 truncate pl-3 text-sm text-fg-3">{it.hint}</span>
                       </Show>
+                      <Show when={it.keys}>
+                        <Kbd class="ml-auto shrink-0 pl-3">{it.keys!}</Kbd>
+                      </Show>
                     </button>
                   </>
                 )}
@@ -334,10 +339,10 @@ export function Palette() {
             </Show>
           </div>
           <div class="flex items-center gap-4 border-t border-line px-4 py-2 text-xs text-fg-3">
-            <span><Kbd>↑</Kbd> <Kbd>↓</Kbd> move</span>
-            <span><Kbd>↵</Kbd> open</span>
-            <span><Kbd>{MOD} ↵</Kbd> agent in folder</span>
-            <span class="ml-auto"><Kbd>{CTRL} .</Kbd> shortcuts</span>
+            <span class="flex items-center gap-1"><Kbd>↑ ↓</Kbd> move</span>
+            <span class="flex items-center gap-1"><Kbd>Enter</Kbd> open</span>
+            <span class="flex items-center gap-1"><Kbd>Mod Enter</Kbd> agent in folder</span>
+            <span class="ml-auto flex items-center gap-1"><Kbd>Ctrl .</Kbd> shortcuts</span>
           </div>
         </div>
       </div>

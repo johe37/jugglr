@@ -3,7 +3,7 @@ import { act, agentLabel, go, hasAgent, isBusy, modalOpen, setComposer, state } 
 import { basename } from "../util";
 import { Folder, Juggle } from "./icons";
 import { openChoices as choices, type Kind } from "./OpenButton";
-import { Spinner } from "./ui";
+import { Kbd, Spinner } from "./ui";
 
 /**
  * A directory without a workspace: the workspace opens with what you pick here.
@@ -51,14 +51,14 @@ export function OpenWorkspace(p: { path: string; name?: string; start?: (kind: K
               <span class="text-fg-2 group-hover:text-accent">{busy(c.kind) ? <Spinner size={20} /> : c.icon(20)}</span>
               <span class="font-medium text-fg">{c.title()}</span>
               <span class="text-sm text-fg-3">{c.body()}</span>
-              <span class="kbd absolute right-3 top-3">{c.key}</span>
+              <Kbd class="absolute right-3 top-3">{c.key}</Kbd>
             </button>
           )}
         </For>
       </div>
       <Show when={hasAgent()}>
         <button class="mt-4 inline-flex items-center gap-1.5 self-start text-base text-fg-2 hover:text-fg" onClick={() => setComposer({ path: p.path })}>
-          <Juggle size={14} /> Or start {agentLabel()} with a task <span class="kbd">n</span>
+          <Juggle size={14} /> Or start {agentLabel()} with a task <Kbd>n</Kbd>
         </button>
       </Show>
     </div>

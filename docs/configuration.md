@@ -44,6 +44,7 @@ tabs_mode = "both"           # windows in a workspace: both, tabs or tree
 agent_view = "terminal"      # open agents in: terminal, chat or last
 term_font_size = 13          # 11, 12, 13, 14, 15, 16 or 18
 accent_color = "#e07b53"     # leave it out for the theme's own accent
+key_labels = "words"         # shortcut keys as words (Cmd, Shift) or symbols (⌘, ⇧)
 show_five_hour = true        # limit meters in the sidebar
 show_weekly = true
 show_tokens = true

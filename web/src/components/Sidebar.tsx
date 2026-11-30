@@ -3,7 +3,7 @@ import { Dynamic } from "solid-js/web";
 import type { Agent, UsageWindow, Workspace } from "../api";
 import { act, chatWorkspace, readStored, writeStored, closeChat, closeDiff, pinDiff, diffId, diffLabel, diffTabs, closeWindow, closeWorkspace, connection, creating, go, href, now, isBusy, newChat, openPalette, reopen, route, setPrefix, setSettingsOpen, state, store } from "../store";
 import { showFiveHour, showTokens, showWeekly, tabsMode } from "../settings";
-import { CTRL, MOD, alive, cls, tokens, until, worst } from "../util";
+import { alive, keyText, cls, tokens, until, worst } from "../util";
 import { Bot, Branch, Chart, Chat, ChevronDown, diffIcon, Cog, Folder, Git, History, Keyboard, PanelLeft, Plus, Search, X } from "./icons";
 import { stored, toggleNav } from "../layout";
 import { attention } from "../gitlab";
@@ -186,7 +186,7 @@ export function Sidebar(p: { onNavigate?: () => void }) {
           </span>
           <Show when={connection() !== "live"}>{connection() === "connecting" ? "Connecting" : "Offline"}</Show>
         </span>
-        <IconButton label={`Shortcuts (${CTRL} .)`} onClick={() => setPrefix("")} class="size-7">
+        <IconButton label={`Shortcuts (${keyText("Ctrl .")})`} onClick={() => setPrefix("")} class="size-7">
           <Keyboard size={15} />
         </IconButton>
         <IconButton
@@ -211,10 +211,7 @@ export function Sidebar(p: { onNavigate?: () => void }) {
         >
           <Search size={14} />
           Search or run…
-          <span class="ml-auto flex gap-0.5">
-            <span class="kbd">{MOD}</span>
-            <span class="kbd">k</span>
-          </span>
+          <Kbd class="ml-auto">Mod k</Kbd>
         </button>
       </div>
 
@@ -253,7 +250,7 @@ export function Sidebar(p: { onNavigate?: () => void }) {
           onAdd={() => openPalette("open")}
         />
         <Show when={workspacesOpen()}>
-          <For each={nesting().roots} fallback={<div class="px-2.5 py-2 text-sm text-fg-3">No workspaces open. Press <Kbd>O</Kbd> to open one.</div>}>
+          <For each={nesting().roots} fallback={<div class="px-2.5 py-2 text-sm text-fg-3">No workspaces open. Press <Kbd>o</Kbd> to open one.</div>}>
             {function item(w: Workspace): JSX.Element {
               const agents = () => store.byWorkspace().get(w.name) ?? [];
               const waiting = () => agents().filter((a) => a.status === "waiting").length;
@@ -443,11 +440,11 @@ export function Sidebar(p: { onNavigate?: () => void }) {
           open={chatsOpen()}
           onToggle={() => setChatsOpen(!chatsOpen())}
           agents={chatAgents()}
-          addLabel="New chat (⇧C)"
+          addLabel={`New chat (${keyText("Shift c")})`}
           onAdd={newChat}
         />
         <Show when={chatsOpen()}>
-          <For each={chats()} fallback={<div class="px-2.5 py-1.5 text-sm text-fg-3">No chats. Press <Kbd>⇧ C</Kbd> to start one.</div>}>
+          <For each={chats()} fallback={<div class="px-2.5 py-1.5 text-sm text-fg-3">No chats. Press <Kbd>Shift c</Kbd> to start one.</div>}>
             {({ ws, win }) => {
               const a = () => (win.agent ? store.agentsByKey().get(win.agent) : undefined);
               const on = () => {

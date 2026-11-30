@@ -24,6 +24,9 @@ import {
   accentColor,
   accentColorMeta,
   agentViewMeta,
+  keyLabels,
+  keyLabelsMeta,
+  setKeyLabels,
   notifyFinishedMeta,
   notifyInFocusMeta,
   notifySoundMeta,
@@ -58,7 +61,7 @@ import {
   tabsMode,
   termFontSize,
 } from "../settings";
-import { cls } from "../util";
+import { cls, keyText } from "../util";
 import { X } from "./icons";
 import { Button, IconButton, SectionTitle } from "./ui";
 
@@ -388,6 +391,17 @@ export function Settings() {
                 <Button size="sm" onClick={() => (close(), openPalette("theme"))}>
                   Change…
                 </Button>
+              </Row>
+              <Row label="Shortcut keys" hint="How the app writes keys such as Command and Shift" meta={keyLabelsMeta}>
+                <Segmented
+                  label="Shortcut keys"
+                  value={keyLabels()}
+                  onChange={setKeyLabels}
+                  options={[
+                    ["words", keyText("Mod Shift", "words").replace("+", " ")],
+                    ["symbols", keyText("Mod Shift", "symbols").replace("+", " ")],
+                  ]}
+                />
               </Row>
               <Row label="Accent color" hint="Overrides the theme's accent" meta={accentColorMeta}>
                 <AccentPicker />

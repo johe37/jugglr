@@ -127,6 +127,10 @@ export const [showFiveHour, setShowFiveHour, showFiveHourMeta] = setting<boolean
 export const [showWeekly, setShowWeekly, showWeeklyMeta] = setting<boolean>("show-weekly", "show_weekly", true);
 export const [showTokens, setShowTokens, showTokensMeta] = setting<boolean>("show-tokens", "show_tokens", true);
 
+/** How shortcut keys show: names like Cmd and Shift, or symbols like ⌘ and ⇧. */
+export type KeyLabels = "words" | "symbols";
+export const [keyLabels, setKeyLabels, keyLabelsMeta] = setting<KeyLabels>("key-labels", "key_labels", "words", oneOf("words", "symbols"), quoted("words", "symbols"));
+
 /** Empty uses the theme's own accent. */
 export const [accentColor, setAccentColor, accentColorMeta] = setting<string>(
   "accent-color",

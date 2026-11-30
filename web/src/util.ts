@@ -1,3 +1,5 @@
+import { keyLabels, type KeyLabels } from "./settings";
+import { keyParts as parts, keyText as text } from "./keys";
 import type { Agent, Status } from "./api";
 
 export const STATUS: Record<Status, { label: string; color: string; soft: string; rank: number }> = {
@@ -79,9 +81,10 @@ export function cls(...parts: (string | false | null | undefined)[]): string {
 }
 
 export const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
-export const MOD = isMac ? "⌘" : "Ctrl";
-/** The Control key itself, which the prefix uses on every platform. */
-export const CTRL = isMac ? "⌃" : "Ctrl";
+
+export type { KeyPart } from "./keys";
+export const keyParts = (combo: string, labels: KeyLabels = keyLabels()) => parts(combo, labels, isMac);
+export const keyText = (combo: string, labels: KeyLabels = keyLabels()) => text(combo, labels, isMac);
 
 /** Short model name: claude-opus-5-5 → Opus 5.5. */
 export function modelName(m: string | null): string | null {

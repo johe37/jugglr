@@ -1,7 +1,7 @@
 import { For, Show, createEffect, createSignal, on, onCleanup, splitProps, type JSX } from "solid-js";
 import { Dynamic, Portal } from "solid-js/web";
 import type { Status, Win } from "../api";
-import { STATUS, age, cls, tokens } from "../util";
+import { STATUS, age, cls, keyParts, keyText, tokens } from "../util";
 import { now } from "../store";
 import type { Resizable } from "../layout";
 import { Bot, Chevron, ChevronDown, Code, Terminal } from "./icons";
@@ -113,7 +113,7 @@ export function Button(props: BtnProps) {
       <span class={cls("inline-flex items-center gap-1.5", p.loading && "invisible")}>
         {p.children}
         <Show when={p.kbd}>
-          <span class="kbd ml-1 opacity-80">{p.kbd}</span>
+          <Kbd class="ml-1 opacity-80">{p.kbd!}</Kbd>
         </Show>
       </span>
     </button>
@@ -204,8 +204,13 @@ export function Ago(p: { ts: number; suffix?: boolean; class?: string }) {
   );
 }
 
-export function Kbd(p: { children: JSX.Element }) {
-  return <span class="kbd">{p.children}</span>;
+/** A shortcut, one key cap per key, written as in keyParts: "Mod k", "Shift c", "j / k". */
+export function Kbd(p: { children: string; class?: string }) {
+  return (
+    <span class={cls("inline-flex items-center gap-0.5", p.class)} title={keyText(p.children, "words")}>
+      <For each={keyParts(p.children)}>{(k) => ("key" in k ? <span class="kbd">{k.key}</span> : <span class="px-0.5 text-fg-3">{k.text}</span>)}</For>
+    </span>
+  );
 }
 
 export function Badge(p: { children: JSX.Element; tone?: "neutral" | "accent" | "waiting" | "danger" | "add"; class?: string; title?: string }) {
@@ -368,7 +373,7 @@ export function MenuButton(p: {
                     </Show>
                     <span class="flex-1">{it.label}</span>
                     <Show when={it.hint}>
-                      <span class="kbd">{it.hint}</span>
+                      <Kbd>{it.hint!}</Kbd>
                     </Show>
                   </button>
                 )}
