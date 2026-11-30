@@ -3,6 +3,16 @@
 @import "@fontsource-variable/jetbrains-mono";
 @import "@xterm/xterm/css/xterm.css";
 
+/* The fontsource subsets lack box drawing and block elements; see scripts/symbols-font.py. */
+@font-face {
+  font-family: "JetBrains Mono Variable";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 800;
+  src: url("./fonts/jetbrains-mono-symbols.woff2") format("woff2-variations");
+  unicode-range: U+2190-21FF, U+2500-25FF, U+2700-27BF, U+2800-28FF, U+E0A0-E0D7;
+}
+
 @custom-variant dark (&:where([data-mode="dark"], [data-mode="dark"] *));
 
 @theme {
@@ -248,6 +258,11 @@ textarea:focus-visible,
 }
 .xterm-host .xterm-viewport {
   background-color: var(--term-bg) !important;
+}
+/* Rows have a fractional height, so xterm's inline clip leaves a seam through block
+   art. Unclipped, the overdrawn block glyphs (scripts/symbols-font.py) overlap instead. */
+.xterm-host .xterm-rows > div {
+  overflow: visible !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
