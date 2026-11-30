@@ -784,6 +784,12 @@ pub fn open_window(session: &str, cwd: &str, name: &str, command: Option<&str>) 
     call(&args)
 }
 
+/// Let window's name follow its pane's title, so it shows the file an editor has open.
+pub fn name_after_title(window: &str) {
+    run(&["set-option", "-w", "-t", window, "automatic-rename-format", "#{pane_title}"]);
+    run(&["set-option", "-w", "-t", window, "automatic-rename", "on"]);
+}
+
 pub fn shell_quote(s: &str) -> String {
     quote(s)
 }

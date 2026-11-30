@@ -224,17 +224,20 @@ fn window(session: &str, path: &str, name: &str, command: Option<&str>) -> Resul
     tmux::open_window(session, path, name, command)
 }
 
-/// The command that opens path at line in $EDITOR, nvim without one, and the editor's name.
-fn editor_at(path: &str, line: Option<u32>) -> (String, String) {
+/// The command that opens path at line in $EDITOR, nvim without one, and whether the editor
+/// keeps the pane's title on the file it shows.
+fn editor_at(path: &str, line: Option<u32>) -> (String, bool) {
     let editor = std::env::var("EDITOR").ok().filter(|e| !e.trim().is_empty()).unwrap_or_else(|| "nvim".into());
     let name = editor.split_whitespace().next().and_then(|p| p.rsplit('/').next()).unwrap_or("editor").to_string();
+    let vim = matches!(name.as_str(), "nvim" | "vim" | "vi");
+    let editor = if vim { format!("{editor} -c 'set title titlestring=%t'") } else { editor };
     let command = match (line, name.as_str()) {
         (None, _) => format!("{editor} {}", tmux::shell_quote(path)),
         (Some(n), "hx" | "helix") => format!("{editor} {}", tmux::shell_quote(&format!("{path}:{n}"))),
         (Some(n), "code" | "codium" | "cursor") => format!("{editor} -g {}", tmux::shell_quote(&format!("{path}:{n}"))),
         (Some(n), _) => format!("{editor} +{n} {}", tmux::shell_quote(path)),
     };
-    (command, name)
+    (command, vim)
 }
 
 fn one_line(text: &str) -> String {
@@ -449,8 +452,12 @@ pub fn run(hub: &Hub, action: Action) -> Result<Done, String> {
             if file.starts_with('/') || file.split('/').any(|p| p == "..") || !full.is_file() {
                 return Err(format!("Can't open {file}: it is not in the checkout. A later commit removed or moved it."));
             }
-            let (command, name) = editor_at(&full.to_string_lossy(), line);
-            let w = tmux::open_window(&ws.name, &ws.path, &name, Some(&command))?;
+            let name = file.rsplit('/').next().unwrap_or(&file);
+            let (command, titled) = editor_at(&full.to_string_lossy(), line);
+            let w = tmux::open_window(&ws.name, &ws.path, name, Some(&command))?;
+            if titled {
+                tmux::name_after_title(&w);
+            }
             Ok(Done { message: None, workspace: Some(ws.name), window: Some(w), path: None })
         }
         Action::NewAgent { path, prompt } => {
