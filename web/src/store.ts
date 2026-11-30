@@ -468,7 +468,7 @@ export function stops(w: Win): string | null {
   return w.running ? `${w.running} runs in ${w.name}` : null;
 }
 
-/** Close the workspace; it goes to the recently closed ones, so Undo opens it again. Ask first only when something runs. */
+/** Close the workspace; it goes to the recently closed ones, so Undo opens it again. Always ask first. */
 export function closeWorkspace(w: Workspace) {
   const g = w.git;
   if (g?.base) {
@@ -488,12 +488,14 @@ export function closeWorkspace(w: Workspace) {
     });
   }
   const running = w.windows.map(stops).filter((x): x is string => x !== null);
-  if (!running.length) return closeNow(w);
+  const n = w.windows.length;
   ask({
     title: `Close workspace “${w.name}”?`,
-    body: `${running.join(". ")}. That stops, and Undo cannot start it again.`,
+    body: running.length
+      ? `${running.join(". ")}. That stops, and Undo cannot start it again.`
+      : n ? `This closes its ${n} window${n === 1 ? "" : "s"}. Undo opens the workspace again.` : "Undo opens it again.",
     confirm: "Close workspace",
-    danger: true,
+    danger: running.length > 0,
     run: () => closeNow(w),
   });
 }
