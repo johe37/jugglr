@@ -11,7 +11,7 @@ import { Button, ContextMeter, MenuButton, Spinner } from "./ui";
 
 type Conv = { items: ConversationItem[]; queued?: string[]; truncated?: boolean; missing?: boolean };
 
-const GREETINGS = ["Let's get ready to juggle!!!", "Toss me the first ball.", "Hands warm. Balls ready. What's the trick?", "Juggle time. What are we building?"];
+const GREETINGS = ["What are we working on?", "Toss me the first ball.", "What should we build?"];
 
 /** Stable per agent, so the greeting does not change while you look at it. */
 function greeting(key: string) {
@@ -345,7 +345,7 @@ function Messages(p: { items: ConversationItem[]; agent: Owner; finished: boolea
                 when={answer(g())}
                 fallback={<Markdown text={m().text} class="text-base text-fg-2 animate-fade-in" />}
               >
-                <div class="rounded-2xl border border-line bg-raised px-5 py-4 animate-fade-in">
+                <div class="rounded-xl border border-line bg-raised px-5 py-4 animate-fade-in">
                   <Markdown text={m().text} class="text-md text-fg" />
                   {p.action?.(m().text)}
                 </div>

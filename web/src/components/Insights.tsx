@@ -40,7 +40,7 @@ function duration(secs: number): string {
 
 function Card(p: { title: string; hint?: string; right?: JSX.Element; children: JSX.Element; class?: string }) {
   return (
-    <section class={cls("min-w-0 rounded-2xl border border-line bg-panel p-4 sm:p-5", p.class)}>
+    <section class={cls("min-w-0 rounded-xl border border-line bg-panel p-4 sm:p-5", p.class)}>
       <header class="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2">
         <div class="mr-auto min-w-0">
           <h2 class="text-md font-semibold text-fg">{p.title}</h2>
@@ -60,7 +60,8 @@ function Delta(p: { cur: number; prev: number; span: number }) {
   return (
     <Show when={change() !== null && Math.abs(change()!) >= 0.005} fallback={<span class="text-fg-3">—</span>}>
       <span class="tabular-nums text-fg-2" title={`Compared with the ${p.span} days before`}>
-        {change()! > 0 ? "▲" : "▼"} {Math.abs(Math.round(change()! * 100))}%
+        {change()! > 0 ? "+" : "−"}
+        {Math.abs(Math.round(change()! * 100))}%
       </span>
     </Show>
   );
@@ -68,10 +69,10 @@ function Delta(p: { cur: number; prev: number; span: number }) {
 
 function Kpi(p: { label: string; value: string; sub?: string; cur: number; prev: number; span: number; title?: string }) {
   return (
-    <div class="min-w-0 rounded-2xl border border-line bg-panel px-4 py-3.5" title={p.title}>
-      <div class="text-xs font-semibold uppercase tracking-[0.06em] text-fg-3">{p.label}</div>
-      <div class="mt-1.5 text-[26px] font-semibold leading-none tracking-[-0.02em] tabular-nums text-fg">{p.value}</div>
-      <div class="mt-2 flex items-center gap-2 text-sm">
+    <div class="min-w-0 bg-panel px-4 py-3" title={p.title}>
+      <div class="text-sm text-fg-3">{p.label}</div>
+      <div class="mt-1 text-xl font-semibold leading-tight tracking-[-0.02em] tabular-nums text-fg">{p.value}</div>
+      <div class="mt-0.5 flex items-center gap-2 text-sm">
         <Delta cur={p.cur} prev={p.prev} span={p.span} />
         <Show when={p.sub}>
           <span class="truncate text-fg-3">{p.sub}</span>
@@ -512,14 +513,14 @@ export function Insights() {
         when={sum()}
         fallback={
           <div class="grid gap-4">
-            <div class="grid grid-cols-2 gap-3 md:grid-cols-3">{[0, 1, 2, 3, 4, 5].map(() => <div class="skeleton h-[104px]" />)}</div>
+            <div class="skeleton h-[84px]" />
             <div class="skeleton h-72" />
           </div>
         }
       >
         {(s) => (
           <div class="flex flex-col gap-4">
-            <div class="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+            <div class="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-line bg-line md:grid-cols-3 xl:grid-cols-6">
               <Kpi label="Tokens" value={fmt(total(s().cur.tokens))} cur={total(s().cur.tokens)} prev={total(s().prev.tokens)} span={span()} title="Input, output, cache writes and cache reads" />
               <Kpi label="Output" value={fmt(s().cur.tokens.output)} cur={s().cur.tokens.output} prev={s().prev.tokens.output} span={span()} title="Tokens the models wrote" />
               <Kpi label="API value" value={usd(s().cur.cost)} cur={s().cur.cost} prev={s().prev.cost} span={span()} title="What the tokens would cost at API list prices. A subscription is billed differently." />

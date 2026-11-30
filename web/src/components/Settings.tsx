@@ -310,7 +310,7 @@ export function Settings() {
     <Show when={settingsOpen()}>
       <div class="fixed inset-0 z-50 grid place-items-center bg-black/30 px-4 backdrop-blur-[2px] animate-fade-in" onMouseDown={(e) => e.target === e.currentTarget && close()}>
         <div
-          class="flex max-h-[min(44rem,calc(100vh-2rem))] w-full max-w-xl flex-col rounded-2xl border border-line-strong bg-raised shadow-float animate-pop-in"
+          class="flex max-h-[min(44rem,calc(100vh-2rem))] w-full max-w-xl flex-col rounded-xl border border-line-strong bg-raised shadow-float animate-pop-in"
           role="dialog"
           aria-label="Settings"
           onKeyDown={(e) => e.key === "Escape" && close()}

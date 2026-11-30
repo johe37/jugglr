@@ -268,7 +268,7 @@ export function Palette() {
   return (
     <Show when={paletteOpen()}>
       <div class="fixed inset-0 z-50 flex items-start justify-center bg-black/30 px-4 pt-[12vh] backdrop-blur-[2px] animate-fade-in" onMouseDown={(e) => e.target === e.currentTarget && close()}>
-        <div class="flex max-h-[70vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-line-strong bg-raised shadow-float animate-pop-in" role="dialog" aria-label="Command palette">
+        <div class="flex max-h-[70vh] w-full max-w-xl flex-col overflow-hidden rounded-xl border border-line-strong bg-raised shadow-float animate-pop-in" role="dialog" aria-label="Command palette">
           <div class="flex items-center gap-3 border-b border-line px-4">
             <Search size={16} class="text-fg-3" />
             <input

@@ -89,7 +89,7 @@ export function Agents() {
         <div>
           <h1 class="text-xl font-semibold tracking-[-0.02em] text-fg">Agents</h1>
           <p class="mt-0.5 text-fg-2">
-            <Show when={loaded()} fallback="Let's get ready to jugglr…">
+            <Show when={loaded()} fallback="Loading…">
               {summary()}
             </Show>
           </p>
@@ -124,7 +124,7 @@ export function Agents() {
             <Show
               when={waiting().length}
               fallback={
-                <Empty icon={<Check size={20} />} image={working() ? "/logo-juggling.webp" : undefined} title={working() ? "We are the best jugglr…" : "No balls to juggle…"} class="rounded-2xl border border-dashed border-line py-8">
+                <Empty icon={<Check size={20} />} image={working() ? "/logo-juggling.webp" : undefined} title="All caught up" class="rounded-xl border border-dashed border-line py-8">
                   Agents that ask for permission or wait for your reply show up here. Answer them without leaving this page.
                 </Empty>
               }
@@ -154,7 +154,7 @@ export function Agents() {
                   <section class="mb-6">
                     <GroupTitle title={g.title} count={list().length} open={open()} onToggle={g.collapsed ? () => setOpen((o) => !o) : undefined} />
                     <Show when={open() || q().trim()}>
-                      <div class="overflow-hidden rounded-2xl border border-line bg-panel">
+                      <div class="overflow-hidden rounded-xl border border-line bg-panel">
                         <For each={list()}>{(a) => <AgentLine agent={a} />}</For>
                       </div>
                     </Show>

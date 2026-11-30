@@ -8,6 +8,9 @@ import { Reply } from "./Reply";
 import { ToolDetail } from "./ToolCall";
 import { Button, StatusPill, Ago } from "./ui";
 
+// The status pill already says this; only a specific message earns a line.
+const GENERIC = /^\S+ is waiting for your input\.?$/;
+
 /** A waiting agent with everything needed to answer it without leaving the agents view. */
 export function AgentCard(p: { agent: Agent; focused?: boolean; onFocus?: () => void; replyRef?: (el: HTMLTextAreaElement) => void }) {
   const a = () => p.agent;
@@ -22,7 +25,7 @@ export function AgentCard(p: { agent: Agent; focused?: boolean; onFocus?: () => 
       onFocusIn={() => p.onFocus?.()}
       onClick={() => p.onFocus?.()}
       class={cls(
-        "animate-slide-up overflow-hidden rounded-2xl border bg-panel transition-[border-color,box-shadow] duration-150",
+        "animate-slide-up overflow-hidden rounded-xl border bg-panel transition-[border-color,box-shadow] duration-150",
         p.focused ? "border-waiting/50 shadow-[0_0_0_3px_color-mix(in_oklab,var(--waiting)_14%,transparent)]" : "border-line shadow-soft hover:border-line-strong",
       )}
     >
@@ -51,7 +54,7 @@ export function AgentCard(p: { agent: Agent; focused?: boolean; onFocus?: () => 
       </header>
       <div class="px-4 pb-1 pt-1.5">
         <h3 class="text-lg font-semibold leading-snug tracking-[-0.01em] text-fg">{a().title}</h3>
-        <Show when={a().message}>
+        <Show when={a().message && !GENERIC.test(a().message!)}>
           <p class="mt-0.5 flex items-center gap-1.5 text-fg-2">
             <Hand size={14} class="shrink-0 text-waiting" />
             {a().message}

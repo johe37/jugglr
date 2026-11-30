@@ -44,7 +44,7 @@ export function OpenWorkspace(p: { path: string; name?: string; start?: (kind: K
         <For each={choices()}>
           {(c) => (
             <button
-              class="group relative flex flex-col items-start gap-2 rounded-2xl border border-line bg-panel p-4 text-left transition-[border-color,box-shadow] hover:border-accent/50 hover:shadow-soft disabled:opacity-60"
+              class="group relative flex flex-col items-start gap-2 rounded-xl border border-line bg-panel p-4 text-left transition-[border-color,box-shadow] hover:border-accent/50 hover:shadow-soft disabled:opacity-60"
               disabled={choices().some((x) => busy(x.kind))}
               onClick={() => start(c.kind)}
             >

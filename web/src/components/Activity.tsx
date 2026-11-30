@@ -203,7 +203,7 @@ export function Activity() {
             </div>
           }
         >
-          <div class="overflow-hidden rounded-2xl border border-line bg-panel px-4 pb-3 pt-3" onMouseLeave={() => setTip(null)}>
+          <div class="overflow-hidden rounded-xl border border-line bg-panel px-4 pb-3 pt-3" onMouseLeave={() => setTip(null)}>
             <div class="flex">
               <div class="w-32 shrink-0 pr-3 sm:w-44">
                 <div class="flex h-12 flex-col justify-end text-xs text-fg-3">

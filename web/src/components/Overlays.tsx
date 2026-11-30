@@ -56,7 +56,7 @@ export function Confirm() {
       {(c) => (
         <div class="fixed inset-0 z-[55] grid place-items-center bg-black/35 px-4 backdrop-blur-[2px] animate-fade-in" onMouseDown={(e) => e.target === e.currentTarget && close()}>
           <div
-            class="w-full max-w-md rounded-2xl border border-line-strong bg-raised p-5 shadow-float animate-pop-in"
+            class="w-full max-w-md rounded-xl border border-line-strong bg-raised p-5 shadow-float animate-pop-in"
             role="alertdialog"
             onKeyDown={(e) => {
               e.stopPropagation();
@@ -271,7 +271,7 @@ export function PrefixMenu() {
   return (
     <Show when={prefix() !== null}>
       <div class="fixed inset-0 z-50 grid place-items-center bg-black/20 px-4 animate-fade-in" onMouseDown={(e) => e.target === e.currentTarget && setPrefix(null)} data-prefix-menu>
-        <div class="w-full max-w-lg rounded-2xl border border-accent bg-raised p-5 shadow-float animate-pop-in">
+        <div class="w-full max-w-lg rounded-xl border border-accent bg-raised p-5 shadow-float animate-pop-in">
           <div class="mb-3 flex items-center gap-2 text-sm text-fg-2">
             <span class="font-semibold text-fg">{prefix() === "g" ? "Go to" : "Prefix"}</span>
             <span>press a key</span>
@@ -306,7 +306,7 @@ export function Help() {
   return (
     <Show when={helpOpen()}>
       <div class="fixed inset-0 z-50 grid place-items-center bg-black/30 px-4 backdrop-blur-[2px] animate-fade-in" onMouseDown={(e) => e.target === e.currentTarget && setHelpOpen(false)}>
-        <div class="w-full max-w-2xl rounded-2xl border border-line-strong bg-raised p-6 shadow-float animate-pop-in" onKeyDown={(e) => e.key === "Escape" && setHelpOpen(false)}>
+        <div class="w-full max-w-2xl rounded-xl border border-line-strong bg-raised p-6 shadow-float animate-pop-in" onKeyDown={(e) => e.key === "Escape" && setHelpOpen(false)}>
           <div class="mb-4 flex items-center">
             <h2 class="text-lg font-semibold text-fg">Keyboard shortcuts</h2>
             <IconButton label="Close" class="ml-auto" onClick={() => setHelpOpen(false)} ref={(el) => queueMicrotask(() => el.focus())}>
