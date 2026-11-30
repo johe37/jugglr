@@ -394,7 +394,11 @@ interface Timeline {
 function AgentTime(p: { span: number; until: number }) {
   const shownDays = () => Math.min(p.span, 31);
   const [data, setData] = createSignal<Timeline | null>(null);
-  const load = () => getJSON<Timeline>(`/api/timeline?hours=${shownDays() * 24}`).then(setData, () => {});
+  let seq = 0;
+  const load = () => {
+    const id = ++seq;
+    return getJSON<Timeline>(`/api/timeline?hours=${shownDays() * 24}`).then((d) => id === seq && setData(d), () => {});
+  };
   createEffect(on(shownDays, load));
   const timer = setInterval(() => !document.hidden && load(), 120_000);
   onCleanup(() => clearInterval(timer));
@@ -462,12 +466,19 @@ export function Insights() {
   const [repo, setRepo] = createSignal<string | null>(null);
   const [model, setModel] = createSignal<string | null>(null);
   // Twice the period, for the comparison with the one before.
-  const load = () => getJSON<Report>(`/api/insights?days=${span() * 2}`).then(setReport, () => {});
+  // Only the latest request counts: a switch from 7 to 30 days may answer out of order.
+  let seq = 0;
+  const load = () => {
+    const id = ++seq;
+    return getJSON<Report>(`/api/insights?days=${span() * 2}`).then((r) => id === seq && setReport(r), () => {});
+  };
   createEffect(on(span, load));
   // Quick while the hub reads the transcripts the first time, then once a minute.
   let timer: number | undefined;
+  let disposed = false;
   const schedule = () => {
     clearTimeout(timer);
+    if (disposed) return;
     timer = window.setTimeout(
       async () => {
         if (!document.hidden) await load();
@@ -477,7 +488,10 @@ export function Insights() {
     );
   };
   createEffect(on(report, schedule));
-  onCleanup(() => clearTimeout(timer));
+  onCleanup(() => {
+    disposed = true;
+    clearTimeout(timer);
+  });
 
   const minute = createMemo(() => Math.floor(now() / 60_000));
   const untilT = () => minute() * 60;

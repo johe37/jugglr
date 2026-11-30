@@ -63,7 +63,11 @@ export function Activity() {
   const [all, setAll] = createSignal(false);
   const [tip, setTip] = createSignal<{ x: number; y: number; lane: Lane; span: Span } | null>(null);
 
-  const load = () => getJSON<Timeline>(`/api/timeline?hours=${hours()}`).then(setData, () => {});
+  let seq = 0;
+  const load = () => {
+    const id = ++seq;
+    return getJSON<Timeline>(`/api/timeline?hours=${hours()}`).then((d) => id === seq && setData(d), () => {});
+  };
   // A status change in any agent moves a lane, so the page loads again; between loads the live lanes grow with the clock.
   const statuses = () => state.agents.map((a) => a.key + a.status).join();
   createEffect(on([hours, statuses], () => !hidden() && load()));
