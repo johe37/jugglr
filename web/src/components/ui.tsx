@@ -138,7 +138,7 @@ export function Spinner(p: { size?: number }) {
   );
 }
 
-/** The small uppercase title above a group of items. With onToggle, a click folds the group. */
+/** The small title above a group of items. With onToggle, a click folds the group. */
 export function SectionTitle(p: {
   children: JSX.Element;
   count?: number;
@@ -156,11 +156,11 @@ export function SectionTitle(p: {
     </>
   );
   return (
-    <Dynamic component={p.as ?? "h3"} class={cls("text-xs font-semibold uppercase tracking-[0.06em] text-fg-3", p.class)}>
+    <Dynamic component={p.as ?? "h3"} class={cls("text-sm font-medium text-fg-3", p.class)}>
       <Show when={p.onToggle} fallback={content()}>
-        <button class="flex w-full items-center gap-1 uppercase hover:text-fg-2" onClick={() => p.onToggle?.()} aria-expanded={!!p.open}>
-          <ChevronDown size={12} class={cls("transition-transform", !p.open && "-rotate-90")} />
+        <button class="group/title flex w-full items-center gap-1 hover:text-fg-2" onClick={() => p.onToggle?.()} aria-expanded={!!p.open}>
           {content()}
+          <ChevronDown size={12} class={cls("transition-[transform,opacity]", p.open ? "opacity-0 group-hover/title:opacity-100 group-focus-visible/title:opacity-100" : "-rotate-90")} />
         </button>
       </Show>
     </Dynamic>

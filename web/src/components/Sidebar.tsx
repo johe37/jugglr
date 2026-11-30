@@ -4,10 +4,10 @@ import type { Agent, UsageWindow, Workspace } from "../api";
 import { act, chatWorkspace, readStored, writeStored, closeChat, closeDiff, pinDiff, diffId, diffLabel, diffTabs, closeWindow, closeWorkspace, connection, creating, go, href, now, isBusy, newChat, openPalette, reopen, route, setPrefix, setSettingsOpen, state, store } from "../store";
 import { showFiveHour, showTokens, showWeekly, tabsMode } from "../settings";
 import { MOD, alive, cls, tokens, until, worst } from "../util";
-import { Bot, Branch, Chart, Chat, ChevronDown, diffIcon, Cog, Folder, Git, Keyboard, PanelLeft, Plus, Search, X } from "./icons";
+import { Bot, Branch, Chart, Chat, ChevronDown, diffIcon, Cog, Folder, Git, History, Keyboard, PanelLeft, Plus, Search, X } from "./icons";
 import { stored, toggleNav } from "../layout";
 import { attention } from "../gitlab";
-import { IconButton, Spinner, StatusDot, WindowIcon, kindIcon, SectionTitle, Ago } from "./ui";
+import { IconButton, Kbd, Spinner, StatusDot, WindowIcon, kindIcon, SectionTitle, Ago } from "./ui";
 
 const [showClosed, setShowClosed] = stored("show-closed", false);
 const toggleClosed = () => setShowClosed(!showClosed());
@@ -253,7 +253,7 @@ export function Sidebar(p: { onNavigate?: () => void }) {
           onAdd={() => openPalette("open")}
         />
         <Show when={workspacesOpen()}>
-          <For each={nesting().roots} fallback={<div class="px-2.5 py-2 text-sm text-fg-3">No workspaces open. Press O to open one.</div>}>
+          <For each={nesting().roots} fallback={<div class="px-2.5 py-2 text-sm text-fg-3">No workspaces open. Press <Kbd>O</Kbd> to open one.</div>}>
             {function item(w: Workspace): JSX.Element {
               const agents = () => store.byWorkspace().get(w.name) ?? [];
               const waiting = () => agents().filter((a) => a.status === "waiting").length;
@@ -270,14 +270,16 @@ export function Sidebar(p: { onNavigate?: () => void }) {
                       active(w.name) ? "bg-hover" : "hover:bg-hover/70",
                     )}
                   >
-                    <Show when={tree()} fallback={<span class="-ml-1.5 size-4 shrink-0" />}>
+                    <Show when={tree()} fallback={<span class="grid size-[15px] shrink-0 place-items-center"><StatusDot status={worst(agents())} size={7} /></span>}>
                       <button
-                        class="-ml-1.5 grid size-4 shrink-0 place-items-center rounded text-fg-3 hover:bg-hover hover:text-fg"
+                        class="group/tree grid size-[15px] shrink-0 place-items-center rounded text-fg-3 hover:text-fg"
                         onClick={() => toggleTree(w.name)}
                         aria-expanded={open()}
                         aria-label={`${open() ? "Collapse" : "Expand"} ${w.name}`}
                       >
-                        <ChevronDown size={12} class={cls("transition-transform", !open() && "-rotate-90")} />
+                        {/* The chevron takes the dot's place on hover, so the names line up with the views above. */}
+                        <StatusDot status={worst(agents())} size={7} class="group-hover:hidden group-focus-visible/tree:hidden" />
+                        <ChevronDown size={12} class={cls("hidden transition-transform group-hover:block group-focus-visible/tree:block", !open() && "-rotate-90")} />
                       </button>
                     </Show>
                     <a
@@ -290,7 +292,6 @@ export function Sidebar(p: { onNavigate?: () => void }) {
                       aria-current={active(w.name) ? "page" : undefined}
                       class="flex min-w-0 flex-1 items-center gap-2.5 py-1.5"
                     >
-                      <StatusDot status={worst(agents())} size={7} />
                       <div class="min-w-0 flex-1">
                         <div class={cls("truncate text-base font-medium", active(w.name) ? "text-fg" : "text-fg-2 group-hover:text-fg")}>{w.name}</div>
                         <Show when={w.git?.branch}>
@@ -325,7 +326,7 @@ export function Sidebar(p: { onNavigate?: () => void }) {
                     </button>
                   </div>
                   <Show when={tree() && open()}>
-                    <div class="mb-1 ml-[13px] flex flex-col gap-px border-l border-line pl-1.5">
+                    <div class="mb-1 ml-[17px] flex flex-col gap-px border-l border-line pl-1.5">
                       <For each={w.windows}>
                         {(win) => {
                           const a = () => (win.agent ? store.agentsByKey().get(win.agent) : undefined);
@@ -415,7 +416,7 @@ export function Sidebar(p: { onNavigate?: () => void }) {
                     </div>
                   </Show>
                   <Show when={kids().length || creating()[w.name]}>
-                    <div class="mb-1 ml-[13px] flex flex-col gap-px border-l border-line pl-1.5">
+                    <div class="mb-1 ml-[17px] flex flex-col gap-px border-l border-line pl-1.5">
                       <For each={kids()}>{item}</For>
                       <Show when={creating()[w.name]?.branch}>
                         {(branch) => (
@@ -446,7 +447,7 @@ export function Sidebar(p: { onNavigate?: () => void }) {
           onAdd={newChat}
         />
         <Show when={chatsOpen()}>
-          <For each={chats()} fallback={<div class="px-2.5 py-1.5 text-sm text-fg-3">No chats. Press ⇧C to start one.</div>}>
+          <For each={chats()} fallback={<div class="px-2.5 py-1.5 text-sm text-fg-3">No chats. Press <Kbd>⇧ C</Kbd> to start one.</div>}>
             {({ ws, win }) => {
               const a = () => (win.agent ? store.agentsByKey().get(win.agent) : undefined);
               const on = () => {
@@ -465,7 +466,9 @@ export function Sidebar(p: { onNavigate?: () => void }) {
                     aria-current={on() ? "page" : undefined}
                     class="flex min-w-0 flex-1 items-center gap-2.5 py-1.5 pl-2.5 pr-1"
                   >
-                    <WindowIcon status={a()?.status} icon={<Chat size={13} />} size={13} active={on()} />
+                    <span class="grid size-[15px] shrink-0 place-items-center">
+                      <WindowIcon status={a()?.status} icon={<Chat size={13} />} size={13} active={on()} />
+                    </span>
                     <div class="min-w-0 flex-1">
                       <div class={cls("truncate text-base", on() ? "text-fg" : "text-fg-2 group-hover:text-fg")}>{a()?.title ?? win.name}</div>
                       <Show when={a()}>
@@ -488,11 +491,17 @@ export function Sidebar(p: { onNavigate?: () => void }) {
         </Show>
 
         <Show when={closedItems().length}>
-          <div class="mt-4 pb-1 pl-2.5 pr-1">
-            <SectionTitle as="div" count={closedItems().length} open={showClosed()} onToggle={toggleClosed}>
-              Closed
-            </SectionTitle>
-          </div>
+          <button
+            class="group mt-4 flex h-7 w-full items-center gap-2.5 rounded-lg px-2.5 text-sm text-fg-3 transition-colors hover:bg-hover/70 hover:text-fg-2"
+            onClick={toggleClosed}
+            aria-expanded={showClosed()}
+          >
+            <span class="grid size-[15px] shrink-0 place-items-center">
+              <History size={14} />
+            </span>
+            <span class="tabular-nums">{closedItems().length} closed</span>
+            <ChevronDown size={12} class={cls("ml-auto transition-transform", !showClosed() && "-rotate-90")} />
+          </button>
           <Show when={showClosed()}>
             <For each={closedItems()}>
               {(item) =>
@@ -507,9 +516,11 @@ export function Sidebar(p: { onNavigate?: () => void }) {
                         void reopen(item.c.id);
                       }}
                     >
-                      <Show when={isBusy(`reopen:${item.c.id}`)} fallback={<Folder size={13} class="shrink-0 text-fg-3" />}>
-                        <Spinner size={13} />
-                      </Show>
+                      <span class="grid size-[15px] shrink-0 place-items-center">
+                        <Show when={isBusy(`reopen:${item.c.id}`)} fallback={<Folder size={13} class="text-fg-3" />}>
+                          <Spinner size={13} />
+                        </Show>
+                      </span>
                       <div class="min-w-0 flex-1">
                         <div class="truncate text-base text-fg-2 group-hover:text-fg">{item.c.name}</div>
                         <div class="truncate text-xs text-fg-3">
@@ -533,9 +544,11 @@ export function Sidebar(p: { onNavigate?: () => void }) {
                     disabled={isBusy(`resume:${item.a.key}`)}
                     onClick={() => resume(item.a)}
                   >
-                    <Show when={isBusy(`resume:${item.a.key}`)} fallback={<Chat size={13} class="shrink-0 text-fg-3" />}>
-                      <Spinner size={13} />
-                    </Show>
+                    <span class="grid size-[15px] shrink-0 place-items-center">
+                      <Show when={isBusy(`resume:${item.a.key}`)} fallback={<Chat size={13} class="text-fg-3" />}>
+                        <Spinner size={13} />
+                      </Show>
+                    </span>
                     <div class="min-w-0 flex-1">
                       <div class="truncate text-base text-fg-2 group-hover:text-fg">{item.a.title}</div>
                       <div class="truncate text-xs text-fg-3"><Ago ts={item.a.timestamp} suffix /></div>

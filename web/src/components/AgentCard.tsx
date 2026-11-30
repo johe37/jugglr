@@ -74,7 +74,7 @@ export function AgentCard(p: { agent: Agent; focused?: boolean; onFocus?: () => 
       >
         <div class="mx-4 mt-2 rounded-xl border border-line bg-raised p-3">
           <Show when={a().pending_tool} fallback={<div class="text-fg-3">{a().tool ?? "Claude asks to use a tool. Open the agent to see the dialog."}</div>}>
-            <div class="mb-2 flex items-center gap-2 text-sm font-medium uppercase tracking-wide text-fg-3">{a().pending_tool!.name}</div>
+            <div class="mb-2 flex items-center gap-2 font-mono text-sm text-fg-3">{a().pending_tool!.name}</div>
             <ToolDetail name={a().pending_tool!.name} input={a().pending_tool!.input} compact />
           </Show>
         </div>

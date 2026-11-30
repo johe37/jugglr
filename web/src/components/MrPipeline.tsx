@@ -122,7 +122,7 @@ function Stages(p: { mr: Mr; jobs: Job[]; selected: number | null; onPick: (j: J
                     <span class="grid w-3.5 place-items-center">
                       <JobMark status={stageStatus(jobs)} />
                     </span>
-                    <span class="truncate font-medium uppercase tracking-wide text-fg-2">{stage}</span>
+                    <span class="truncate font-medium text-fg-2">{stage}</span>
                     <span class={cls("ml-auto shrink-0 tabular-nums", failed() ? "text-danger" : "text-fg-3")}>{failed() ? `${failed()}/${jobs.length} failed` : jobs.length}</span>
                   </div>
                   <div class="flex flex-col gap-1.5">
