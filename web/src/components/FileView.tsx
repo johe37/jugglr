@@ -1,11 +1,11 @@
 import { For, Show, createEffect, createMemo, createResource, createSignal, on } from "solid-js";
 import { getJSON, type Workspace } from "../api";
 import { highlightLines, language } from "../highlight";
-import { agentLabel, diffId, openDiff, route, type DiffTarget } from "../store";
+import { act, agentLabel, diffId, editorsOf, go, openDiff, returnTo, route, type DiffTarget } from "../store";
 import { cls, fuzzyWords } from "../util";
 import { ask, askable, canStart, edit } from "./ChangesReview";
 import type { DiffLine } from "./Diff";
-import { ChevronDown, Code, File, FileDiff, Folder, Plus, Refresh, Search, Juggle, X } from "./icons";
+import { ChevronDown, Code, Eye, File, FileDiff, Folder, Plus, Refresh, Search, Juggle, X } from "./icons";
 import { linesLabel } from "./MrReview";
 import { ReviewDiff } from "./ReviewDiff";
 import { Button, IconButton, MenuButton, Spinner } from "./ui";
@@ -19,6 +19,18 @@ export type Mark = { letter: string; tone: string; title: string };
 export const [findFile, setFindFile] = createSignal(0);
 
 export const fileTarget = (ws: Workspace, file: string): DiffTarget => ({ workspace: ws.name, path: ws.path, file, title: file, kind: "file" });
+
+/** Open file in $EDITOR, or go to the editor already open on it. Closing the editor goes back to the file's tab, if open. */
+function editFile(ws: Workspace, file: string) {
+  const from = diffId(fileTarget(ws, file));
+  const open = editorsOf(ws.name, from, file)[0];
+  if (open) return go({ view: "workspace", name: ws.name, window: open.id });
+  void act({ type: "open_file", workspace: ws.name, file }, { key: `edit:${file}` }).then((r) => {
+    if (!r.ok || !r.window) return;
+    returnTo(r.window, from, file);
+    go({ view: "workspace", name: ws.name, window: r.window });
+  });
+}
 
 type Dir = { name: string; path: string; dirs: Dir[]; files: string[] };
 
@@ -103,13 +115,15 @@ export function FileTree(p: { ws: Workspace; marks: Map<string, Mark> }) {
   createEffect(on(query, () => setCursor(0)));
   let input!: HTMLInputElement;
   createEffect(on(findFile, () => queueMicrotask(() => (input.focus(), input.select())), { defer: true }));
-  const pick = (f: string, pin = false) => openDiff(fileTarget(p.ws, f), !pin);
+  const read = (f: string, pin = false) => openDiff(fileTarget(p.ws, f), !pin);
+  // Ctrl or Cmd reads the file instead.
+  const pick = (f: string, e: MouseEvent | KeyboardEvent) => (e.ctrlKey || e.metaKey ? read(f, true) : editFile(p.ws, f));
   const onKey = (e: KeyboardEvent) => {
     const n = found().length;
     if (e.key === "ArrowDown" && n) setCursor((cursor() + 1) % n);
     else if (e.key === "ArrowUp" && n) setCursor((cursor() - 1 + n) % n);
     else if (e.key === "Enter" && n) {
-      pick(found()[cursor()], true);
+      pick(found()[cursor()], e);
       setQuery("");
     } else if (e.key === "Escape") {
       if (query()) setQuery("");
@@ -122,26 +136,39 @@ export function FileTree(p: { ws: Workspace; marks: Map<string, Mark> }) {
   const row = "group flex min-w-0 w-full cursor-pointer items-center gap-1.5 rounded-md py-0.5 pr-1.5 text-left text-sm hover:bg-hover";
   const FileRow = (q: { f: string; depth: number; dir?: boolean }) => {
     const m = () => markOf(q.f);
-    const active = () => shown() === diffId(fileTarget(p.ws, q.f));
+    const active = () => {
+      const id = diffId(fileTarget(p.ws, q.f));
+      const w = shown();
+      return w === id || (!!w && editorsOf(p.ws.name, id, q.f).some((x) => x.id === w));
+    };
     const cut = q.f.lastIndexOf("/");
     return (
-      <button
-        class={cls(row, active() && "bg-accent-soft text-fg")}
-        style={{ "padding-left": `${q.depth * 12 + 22}px` }}
-        title={m() ? `${m()!.title}: ${q.f}` : q.f}
-        onClick={() => pick(q.f)}
-        onDblClick={() => pick(q.f, true)}
-      >
-        <span class={cls("min-w-0 flex-1 truncate font-mono", m() ? m()!.tone : "text-fg-2", active() && !m() && "text-fg")}>
-          {baseName(q.f)}
-          <Show when={q.dir && cut > 0}>
-            <span class="ml-1.5 text-fg-3">{q.f.slice(0, cut)}</span>
+      <div class="group/row relative">
+        <button
+          class={cls(row, "pr-7!", active() && "bg-accent-soft text-fg")}
+          style={{ "padding-left": `${q.depth * 12 + 22}px` }}
+          title={`${m() ? `${m()!.title}: ` : ""}${q.f}\nClick to edit, Ctrl-click to read`}
+          onClick={(e) => pick(q.f, e)}
+        >
+          <span class={cls("min-w-0 flex-1 truncate font-mono", m() ? m()!.tone : "text-fg-2", active() && !m() && "text-fg")}>
+            {baseName(q.f)}
+            <Show when={q.dir && cut > 0}>
+              <span class="ml-1.5 text-fg-3">{q.f.slice(0, cut)}</span>
+            </Show>
+          </span>
+          <Show when={m()}>
+            <span class={cls("w-3 shrink-0 text-center font-mono text-xs font-semibold", m()!.tone)}>{m()!.letter}</span>
           </Show>
-        </span>
-        <Show when={m()}>
-          <span class={cls("w-3 shrink-0 text-center font-mono text-xs font-semibold", m()!.tone)}>{m()!.letter}</span>
-        </Show>
-      </button>
+        </button>
+        <button
+          class="absolute right-0.5 top-1/2 grid size-5 -translate-y-1/2 place-items-center rounded text-fg-3 opacity-0 hover:bg-raised hover:text-fg focus:opacity-100 group-hover/row:opacity-100 pointer-coarse:opacity-100"
+          title="Read the file"
+          aria-label={`Read ${q.f}`}
+          onClick={() => read(q.f, true)}
+        >
+          <Eye size={13} />
+        </button>
+      </div>
     );
   };
   const DirRows = (q: { d: Dir; depth: number }) => (
