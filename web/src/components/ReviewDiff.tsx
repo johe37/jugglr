@@ -1,4 +1,4 @@
-import { For, Show, createMemo, createSignal, type JSX } from "solid-js";
+import { For, Show, createMemo, createSelector, createSignal, onCleanup, type JSX } from "solid-js";
 import { cls } from "../util";
 import { Chat } from "./icons";
 import type { DiffLine } from "./Diff";
@@ -60,11 +60,12 @@ export function ReviewDiff(p: ReviewDiffProps) {
   // Ask Claude / Comment bar, comes when the button is let go, as in GitLab.
   const [live, setLive] = createSignal<[number, number] | null>(null);
   const range = () => live() ?? p.sel;
-  const picked = (i: number | undefined) => {
-    const r = range();
-    return i != null && !!r && i >= r[0] && i <= r[1];
-  };
+  // Selectors, so a move of the pointer or the range updates only the rows it changes.
+  const picked = createSelector(range, (i: number | undefined, r) => i != null && !!r && i >= r[0] && i <= r[1]);
   const [hover, setHover] = createSignal<number>();
+  const hovered = createSelector(hover);
+  let dragging: (() => void) | undefined;
+  onCleanup(() => dragging?.());
 
   /** Line i, or the last line before it in the same hunk as line from. */
   const clamp = (from: number, i: number) => {
@@ -107,6 +108,7 @@ export function ReviewDiff(p: ReviewDiffProps) {
       track();
     };
     const stop = () => {
+      dragging = undefined;
       cancelAnimationFrame(frame);
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
@@ -134,6 +136,7 @@ export function ReviewDiff(p: ReviewDiffProps) {
     document.documentElement.classList.add("dragging-lines");
     setLive([start, start]);
     frame = requestAnimationFrame(tick);
+    dragging = stop;
   };
   const Code = (q: { i: number | undefined; class?: string }) => {
     const l = () => (q.i == null ? undefined : p.lines[q.i]);
@@ -157,7 +160,7 @@ export function ReviewDiff(p: ReviewDiffProps) {
       onMouseEnter={() => setHover(q.i)}
       title={q.i != null ? "Click or drag to select lines, then ask Claude or comment" : undefined}
     >
-      <Show when={q.button && q.i != null && hover() === q.i && !live()}>
+      <Show when={q.button && q.i != null && hovered(q.i) && !live()}>
         <span class="pointer-events-none absolute left-0.5 top-[1px] grid h-[17px] w-[17px] place-items-center rounded bg-accent text-white shadow-sm">
           <Chat size={11} />
         </span>
