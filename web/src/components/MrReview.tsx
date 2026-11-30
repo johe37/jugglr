@@ -1,6 +1,6 @@
 import { For, Show, createEffect, createMemo, createResource, createSignal, on, onCleanup, onMount, type JSX } from "solid-js";
 import { getJSON, type Agent, type Commit, type DraftNote, type FileChange, type Mr, type MrChanges, type Thread } from "../api";
-import { highlightLines, language } from "../highlight";
+import { highlightLines, language, whenIdle } from "../highlight";
 import { createFindings, worst, type Finding, type Findings, type Severity } from "../findings";
 import { isReview } from "../gitlab";
 import { DEFAULT_PROMPT, pickPrompt } from "../prompts";
@@ -601,7 +601,11 @@ function FileBox(p: {
     onCleanup(() => io.disconnect());
   });
   const lang = language(p.f.name);
-  const html = createMemo(() => (near() && lang && p.f.lines.length <= 4000 ? highlightFile(p.f.lines, lang) : undefined));
+  const [idle, setIdle] = createSignal(false);
+  createEffect(() => {
+    if (near() && !idle()) onCleanup(whenIdle(() => setIdle(true)));
+  });
+  const html = createMemo(() => (idle() && lang && p.f.lines.length <= 4000 ? highlightFile(p.f.lines, lang) : undefined));
 
   // Threads and drafts sit under their line; one whose line is not in the diff goes on top.
   const placed = createMemo(() => {

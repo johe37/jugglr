@@ -59,3 +59,13 @@ export function highlightBlock(text: string, lang: string): string | null {
   if (!hljs.getLanguage(lang)) return null;
   return hljs.highlight(text, { language: lang, ignoreIllegals: true }).value;
 }
+
+/** Runs fn when the browser is idle, so many files that come into view do not highlight in one frame. Returns a cancel. */
+export function whenIdle(fn: () => void): () => void {
+  if (typeof requestIdleCallback === "function") {
+    const id = requestIdleCallback(fn, { timeout: 500 });
+    return () => cancelIdleCallback(id);
+  }
+  const id = setTimeout(fn, 0);
+  return () => clearTimeout(id);
+}
