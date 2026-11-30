@@ -158,6 +158,7 @@ pub fn run(mut cfg: Config, port: u16, open: bool) -> ExitCode {
             .route("/api/action", post(action))
             .route("/api/dirs", get(dirs))
             .route("/api/conversation", get(conversation))
+            .route("/api/sessions", get(sessions))
             .route("/api/complete", get(compose::complete))
             .route("/api/complete/dir", get(compose::entries))
             .route("/api/upload", post(compose::upload).layer(DefaultBodyLimit::max(20 * 1024 * 1024)))
@@ -397,6 +398,15 @@ async fn dirs(State(hub): State<Arc<Hub>>) -> Json<Value> {
 }
 
 async fn conversation(State(hub): State<Arc<Hub>>, Query(q): Query<HashMap<String, String>>) -> Response {
+    // An earlier session, by its id and the workspace it was started in.
+    if let Some(id) = q.get("session").cloned() {
+        let dir = match known_path(&hub, &q) {
+            Ok(p) => p,
+            Err(r) => return r,
+        };
+        let r = tokio::task::spawn_blocking(move || crate::past::find(&dir, &id).map(|p| conversation::read(&p.file))).await.ok().flatten();
+        return Json(r.unwrap_or_else(|| json!({"items": [], "missing": true}))).into_response();
+    }
     let path = {
         let snap = hub.snapshot();
         q.get("agent").and_then(|k| snap.agents.iter().find(|a| &a.key == k)).and_then(|a| a.transcript_file().map(String::from))
@@ -404,6 +414,37 @@ async fn conversation(State(hub): State<Arc<Hub>>, Query(q): Query<HashMap<Strin
     let Some(path) = path else { return Json(json!({"items": [], "missing": true})).into_response() };
     let r = tokio::task::spawn_blocking(move || conversation::read(&path)).await.unwrap_or_default();
     Json(r).into_response()
+}
+
+async fn sessions(State(hub): State<Arc<Hub>>, Query(q): Query<HashMap<String, String>>) -> Response {
+    let dir = match known_path(&hub, &q) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let past = tokio::task::spawn_blocking(move || crate::past::list(&dir)).await.unwrap_or_default();
+    let snap = hub.snapshot();
+    let list: Vec<Value> = past
+        .iter()
+        .map(|p| {
+            let live = snap.agents.iter().find(|a| a.session_id() == Some(p.id.as_str()) && a.status.alive());
+            json!({
+                "id": p.id,
+                "cwd": p.cwd,
+                "short_cwd": crate::config::shorten(&p.cwd),
+                "title": p.title,
+                "first_prompt": p.first_prompt,
+                "last_prompt": p.last_prompt,
+                "branch": p.branch,
+                "model": p.model,
+                "turns": p.turns,
+                "started": p.started,
+                "modified": p.modified,
+                "size": p.size,
+                "agent": live.map(|a| a.key.clone()),
+            })
+        })
+        .collect();
+    Json(json!({"sessions": list})).into_response()
 }
 
 /// The path in the query, when it is a directory the hub shows: the page cannot read any repo on the machine.

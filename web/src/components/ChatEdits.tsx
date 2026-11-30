@@ -1,6 +1,6 @@
 import { For, Show, createMemo, createSignal, type Signal } from "solid-js";
 import type { Agent, ConversationItem } from "../api";
-import { openDiff, setDraft, tilde } from "../store";
+import { openDiff, setDraft, state, tilde } from "../store";
 import { DiffLines, lineDiff, parseHunks, type DiffLine } from "./Diff";
 import { FileDiff, Sparkles } from "./icons";
 import { linesLabel } from "./MrReview";
@@ -48,7 +48,10 @@ export function change(t: Tool): Change | null {
   return { file, lines, added: lines.filter((l) => l.type === "add").length, removed: lines.filter((l) => l.type === "del").length, exact: false };
 }
 
-function openFile(a: Agent, file: string) {
+/** Whose edits these are: a live agent, or an earlier session that can not be asked. */
+export type Owner = Pick<Agent, "key" | "name" | "path" | "workspace">;
+
+function openFile(a: Owner, file: string) {
   openDiff({ workspace: a.workspace ?? a.name, path: a.path, file, title: tilde(file), agent: a.key });
 }
 
@@ -75,7 +78,7 @@ function FileName(p: { file: string }) {
 }
 
 /** One edit as a diff. Select lines in the gutter to ask Claude about them. */
-export function EditView(p: { id: string; agent: Agent; change: Change; class?: string }) {
+export function EditView(p: { id: string; agent: Owner; change: Change; class?: string }) {
   const sel = createMemo(() => keep<[number, number] | null>(`sel:${p.id}`, null));
   let anchor = 0;
   const pick = (i: number, extend: boolean) => {
@@ -109,7 +112,7 @@ export function EditView(p: { id: string; agent: Agent; change: Change; class?: 
       <div class="overflow-hidden rounded-lg border border-line bg-bg">
         <DiffLines lines={p.change.lines} numbers={p.change.exact} class={p.class ?? "max-h-96"} sel={sel()[0]()} pick={pick} />
       </div>
-      <Show when={picked().length}>
+      <Show when={picked().length && state.agents.some((a) => a.key === p.agent.key)}>
         <div class="flex items-center gap-2 animate-fade-in">
           <Button size="sm" variant="primary" onClick={ask} title="Put the lines in the reply box">
             <Sparkles size={13} /> Ask Claude about {picked().length === 1 ? "this line" : `${picked().length} lines`}
@@ -125,7 +128,7 @@ export function EditView(p: { id: string; agent: Agent; change: Change; class?: 
 }
 
 /** The files a turn changed, at the end of the turn. */
-export function TurnChanges(p: { agent: Agent; changes: Change[] }) {
+export function TurnChanges(p: { agent: Owner; changes: Change[] }) {
   const files = createMemo(() => {
     const m = new Map<string, { added: number; removed: number }>();
     for (const c of p.changes) {

@@ -15,8 +15,13 @@ const [focus, setFocus] = stored("focus", false);
 const [navHidden, setNavHidden] = stored("nav-hidden", false);
 const [panelHidden, setPanelHidden] = stored("panel-hidden", readStored("panel") === "closed");
 const [listHidden, setListHidden] = stored("gitlab-list-hidden", false);
-/** The side panel shows the file tree instead of git. */
-export const [panelFiles, setPanelFiles] = stored("panel-files", false);
+export type PanelTab = "git" | "files" | "agents";
+const [panelTab, setTab] = createSignal<PanelTab>(((t) => (t === "files" || t === "agents" ? t : readStored("panel-files") === "1" ? "files" : "git"))(readStored("panel-tab")));
+export { panelTab };
+export function setPanelTab(t: PanelTab) {
+  setTab(t);
+  writeStored("panel-tab", t);
+}
 
 export { focus };
 export const toggleFocus = () => setFocus(!focus());

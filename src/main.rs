@@ -11,6 +11,7 @@ mod input;
 mod insights;
 mod kept;
 mod migrate;
+mod past;
 mod picker;
 mod prompts;
 mod screens;

@@ -244,6 +244,24 @@ export interface ClosedWorkspace {
   windows: { kind: "agent" | "editor" | "shell"; name: string; resume: boolean }[];
 }
 
+/** An earlier Claude session in a workspace, from Claude Code's transcripts. */
+export interface PastSession {
+  id: string;
+  cwd: string;
+  short_cwd: string;
+  title: string | null;
+  first_prompt: string | null;
+  last_prompt: string | null;
+  branch: string | null;
+  model: string | null;
+  turns: number;
+  started: string | null;
+  modified: number;
+  size: number;
+  /** The live agent, when the session still runs. */
+  agent: string | null;
+}
+
 export interface Tokens {
   input: number;
   output: number;
@@ -307,6 +325,7 @@ export type Action =
   | { type: "interrupt"; agent: string }
   | { type: "mark_done"; agent: string }
   | { type: "resume"; agent: string }
+  | { type: "resume_session"; path: string; session: string; fork?: boolean }
   | { type: "close_agent"; agent: string }
   | { type: "adopt"; agent: string }
   | { type: "new_window"; workspace: string; kind: "agent" | "shell" | "nvim" }

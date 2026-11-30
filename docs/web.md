@@ -75,6 +75,11 @@ Safari cut them to a rounded square.
   chats under **Chats**; click one to open it.
 - **Closed.** The last section of the sidebar lists closed workspaces and chats, newest
   first. Click a workspace to open it again with its windows; click a chat to resume it.
+- **Agents.** The Agents tab in the side panel lists every Claude session that ran in the
+  workspace's directory or below, newest first. jugglr reads them from Claude Code's own
+  transcripts in `~/.claude/projects`, so sessions started outside jugglr show too. Click one to
+  read it in a tab; double-click keeps the tab. **Resume** continues it in a new window;
+  **Fork** continues it as a new session.
 - **Voice chat.** Click the microphone in a reply box and talk. When you stop, it is sent; when
   Claude finishes, the browser reads the answer aloud and listens again. While Claude asks for
   permission, say "yes" or "no". Click the microphone again to stop. Needs Chrome or Edge: it uses

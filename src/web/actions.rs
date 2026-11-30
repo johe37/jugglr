@@ -22,6 +22,13 @@ pub enum Action {
     Interrupt { agent: String },
     MarkDone { agent: String },
     Resume { agent: String },
+    /// Resume an earlier session started in the workspace at path. Fork continues it as a new session.
+    ResumeSession {
+        path: String,
+        session: String,
+        #[serde(default)]
+        fork: bool,
+    },
     CloseAgent { agent: String },
     Adopt { agent: String },
     NewWindow { workspace: String, kind: String },
@@ -355,6 +362,22 @@ pub fn run(hub: &Hub, action: Action) -> Result<Done, String> {
                 None => new_workspace(&a.path, "claude", Some(&command))?,
             };
             Ok(Done { message: Some(format!("Resumed in {session}")), workspace: Some(session), window: w, path: None })
+        }
+        Action::ResumeSession { path, session, fork } => {
+            let p = crate::past::find(&path, &session).ok_or("This session is no longer there")?;
+            if !fork && hub.snapshot().agents.iter().any(|a| a.session_id() == Some(p.id.as_str()) && a.status.alive()) {
+                return Err("This session still runs".into());
+            }
+            let command = format!("claude --resume {}{}", p.id, if fork { " --fork-session" } else { "" });
+            // Claude Code finds a session by the directory it started in.
+            let (ws, w) = match open_for(hub, &path) {
+                Some(ws) => {
+                    let w = tmux::open_window(&ws, &p.cwd, "claude", Some(&command))?;
+                    (ws, Some(w))
+                }
+                None => new_workspace(&p.cwd, "claude", Some(&command))?,
+            };
+            Ok(Done { message: Some(format!("{} in {ws}", if fork { "Forked" } else { "Resumed" })), workspace: Some(ws), window: w, path: None })
         }
         Action::CloseAgent { agent: key } => {
             let a = agent(hub, &key)?;

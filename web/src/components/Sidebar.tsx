@@ -4,7 +4,7 @@ import type { Agent, UsageWindow, Workspace } from "../api";
 import { act, chatWorkspace, readStored, writeStored, closeChat, closeDiff, pinDiff, diffId, diffLabel, diffTabs, closeWindow, closeWorkspace, connection, creating, go, href, now, isBusy, newChat, openPalette, reopen, route, setPrefix, setSettingsOpen, state, store } from "../store";
 import { showFiveHour, showTokens, showWeekly, tabsMode } from "../settings";
 import { MOD, alive, cls, tokens, until, worst } from "../util";
-import { Bot, Branch, Chart, Chat, ChevronDown, Cog, File, FileDiff, Folder, Git, Keyboard, PanelLeft, Plus, Search, X } from "./icons";
+import { Bot, Branch, Chart, Chat, ChevronDown, diffIcon, Cog, Folder, Git, Keyboard, PanelLeft, Plus, Search, X } from "./icons";
 import { stored, toggleNav } from "../layout";
 import { attention } from "../gitlab";
 import { IconButton, Spinner, StatusDot, WindowIcon, kindIcon, SectionTitle, Ago } from "./ui";
@@ -397,7 +397,7 @@ export function Sidebar(p: { onNavigate?: () => void }) {
                                 aria-current={on() ? "page" : undefined}
                                 class="flex h-full min-w-0 flex-1 items-center gap-2 pl-2 pr-1"
                               >
-                                <Dynamic component={d.kind === "file" ? File : FileDiff} size={13} class={cls("shrink-0", on() ? "text-accent" : "text-fg-3")} />
+                                <Dynamic component={diffIcon(d)} size={13} class={cls("shrink-0", on() ? "text-accent" : "text-fg-3")} />
                                 <span class={cls("min-w-0 flex-1 truncate", d.preview && "italic")}>{diffLabel(d)}</span>
                               </a>
                               <button

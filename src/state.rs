@@ -212,7 +212,7 @@ pub fn live_claudes() -> Vec<Live> {
 }
 
 /// Where Claude Code keeps the transcripts of sessions started in cwd.
-fn project_dir(cwd: &str) -> String {
+pub fn project_dir(cwd: &str) -> String {
     cwd.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect()
 }
 

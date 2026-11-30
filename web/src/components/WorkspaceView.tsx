@@ -1,4 +1,4 @@
-import { For, Show, batch, createEffect, createMemo, createSignal, lazy, onCleanup, onMount, untrack } from "solid-js";
+import { For, Match, Show, Switch, batch, createEffect, createMemo, createSignal, lazy, onCleanup, onMount, untrack } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { getJSON, type Agent, type Branches, type Commit, type GitFile, type Win, type Workspace } from "../api";
 import { act, agentLabel, ask, backTo, closeAllWindows, closeWindow as closeWin, closeWorkspace as closeWs, draft, forgetLastWindow, go, hasAgent, isBusy, lastWindow, moveWindow, noAgent, openDiff, closeDiff, pinDiff, diffId, diffLabel, diffTabs, goWhenShown, isDiff, setModes, startBranch, state, store, tilde, toast, viewOf } from "../store";
@@ -9,9 +9,10 @@ import { OpenWorkspace } from "./OpenWorkspace";
 import { FilePane, FileTree, setFindFile, type Mark } from "./FileView";
 import { Commits, amendFor, setAmendFor } from "./Commits";
 import { Conversation } from "./Conversation";
-import { ArrowDown, ArrowUp, Bot, Check, Hand, Done, More, Branch, Chat, External, File, FileDiff, Layers, Maximize, Minimize, Minus, PanelRight, Pipeline, Plus, Refresh, Rename, Terminal as TermIcon, Trash, Undo, X } from "./icons";
+import { AgentHistory, SessionPane, showAgentHistory } from "./AgentHistory";
+import { ArrowDown, ArrowUp, Bot, Check, Hand, Done, History, More, Branch, Chat, External, File, diffIcon, Layers, Maximize, Minimize, Minus, PanelRight, Pipeline, Plus, Refresh, Rename, Terminal as TermIcon, Trash, Undo, X } from "./icons";
 import { Badge, Button, Edge, Empty, IconButton, MenuButton, Spinner, StatusDot, StatusPill, WindowIcon, kindIcon, SectionTitle, Resizer } from "./ui";
-import { focus, panelFiles, panelWidth, setPanelFiles, showNav, showPanel, toggleFocus, togglePanel } from "../layout";
+import { focus, panelTab, panelWidth, setPanelTab, showNav, showPanel, toggleFocus, togglePanel } from "../layout";
 import { setLastAgentView, tabsMode } from "../settings";
 
 const Terminal = lazy(() => import("./Terminal").then((m) => ({ default: m.Terminal })));
@@ -294,24 +295,27 @@ function SidePanel(p: { ws: Workspace }) {
     <aside class="relative flex h-full shrink-0 flex-col border-l border-line bg-panel" style={{ width: `${panelWidth.width()}px` }}>
       <Resizer size={panelWidth} side="left" label="Side panel width" />
       <div class="flex shrink-0 gap-1 border-b border-line px-3 py-1.5" role="tablist">
-        <For each={[["Git", false], ["Files", true]] as const}>
-          {([name, files]) => (
+        <For each={[["git", "Git", Branch], ["files", "Files", File], ["agents", "Agents", History]] as const}>
+          {([tab, name, icon]) => (
             <button
               role="tab"
-              aria-selected={panelFiles() === files}
-              class={cls("flex items-center gap-1.5 rounded-md px-2 py-1 text-sm", panelFiles() === files ? "bg-hover text-fg" : "text-fg-3 hover:text-fg")}
-              onClick={() => setPanelFiles(files)}
+              aria-selected={panelTab() === tab}
+              class={cls("flex items-center gap-1.5 rounded-md px-2 py-1 text-sm", panelTab() === tab ? "bg-hover text-fg" : "text-fg-3 hover:text-fg")}
+              onClick={() => setPanelTab(tab)}
             >
-              {files ? <File size={13} /> : <Branch size={13} />} {name}
+              <Dynamic component={icon} size={13} /> {name}
             </button>
           )}
         </For>
       </div>
       <div class="flex min-h-0 flex-1 flex-col overflow-y-auto">
-        <Show when={panelFiles()}>
+        <Show when={panelTab() === "files"}>
           <FileTree ws={p.ws} marks={marks()} />
         </Show>
-        <Show when={!panelFiles()}>
+        <Show when={panelTab() === "agents"}>
+          <AgentHistory ws={p.ws} />
+        </Show>
+        <Show when={panelTab() === "git"}>
           <Show when={p.ws.mr}>
             {(mr) => (
               <section class="border-b border-line p-3">
@@ -798,7 +802,7 @@ export function WorkspaceView(p: { name: string; window: string | null }) {
     else if (k === "\\") togglePanel();
     else if (k === "f") {
       if (!showPanel()) togglePanel();
-      setPanelFiles(true);
+      setPanelTab("files");
       setFindFile((n) => n + 1);
     }
     else if (k === "m") {
@@ -922,6 +926,7 @@ export function WorkspaceView(p: { name: string; window: string | null }) {
                 align="right"
                 items={[
                   { label: "Rename", icon: <Rename size={14} />, run: () => setRenaming(true) },
+                  { label: "Agents", icon: <History size={14} />, run: showAgentHistory },
                   { label: "Close all tabs", icon: <X size={14} />, run: () => { const w = ws(); if (w) closeAllWindows(w); } },
                   { label: "Close workspace", icon: <Trash size={14} />, danger: true, run: closeWorkspace },
                 ]}
@@ -1026,7 +1031,7 @@ export function WorkspaceView(p: { name: string; window: string | null }) {
                       onAuxClick={(e) => e.button === 1 && closeDiff(p.name, id)}
                       title={d.commit ? `${d.commit.short} ${d.commit.title}` : d.title}
                     >
-                      <Dynamic component={d.kind === "file" ? File : FileDiff} size={14} class={active() ? "text-accent" : "text-fg-3"} />
+                      <Dynamic component={diffIcon(d)} size={14} class={active() ? "text-accent" : "text-fg-3"} />
                       <span class={cls("min-w-0 flex-1 truncate", d.preview && "italic")}>{diffLabel(d)}</span>
                       <button
                         class={cls(
@@ -1064,9 +1069,14 @@ export function WorkspaceView(p: { name: string; window: string | null }) {
                       go({ view: "workspace", name: p.name, window: lastWindow(p.name) ?? null });
                     }}
                   >
-                    <Show when={d.kind === "file"} fallback={<DiffPane target={d} onClose={() => closeDiff(p.name, diffId(d))} />}>
-                      <FilePane target={d} changed={!!ws()?.git?.files.some((f) => f.path === d.file)} onClose={() => closeDiff(p.name, diffId(d))} />
-                    </Show>
+                    <Switch fallback={<DiffPane target={d} onClose={() => closeDiff(p.name, diffId(d))} />}>
+                      <Match when={d.kind === "file"}>
+                        <FilePane target={d} changed={!!ws()?.git?.files.some((f) => f.path === d.file)} onClose={() => closeDiff(p.name, diffId(d))} />
+                      </Match>
+                      <Match when={d.kind === "session"}>
+                        <SessionPane target={d} onClose={() => closeDiff(p.name, diffId(d))} />
+                      </Match>
+                    </Switch>
                   </div>
                 )}
               </Show>

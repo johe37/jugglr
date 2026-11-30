@@ -27,7 +27,8 @@ import {
 import { CHOICES, choiceLabel } from "../themes";
 import { allMrs } from "../gitlab";
 import { STATUS, alive, basename, cls, fuzzyWords } from "../util";
-import { Bell, Bot, Chart, Cog, Chat, Undo, Folder, Git, Keyboard, Layers, Maximize, PanelLeft, PanelRight, Refresh, Search, Sparkles, Sun, Terminal } from "./icons";
+import { Bell, Bot, Chart, Cog, Chat, Undo, Folder, Git, History, Keyboard, Layers, Maximize, PanelLeft, PanelRight, Refresh, Search, Sparkles, Sun, Terminal } from "./icons";
+import { showAgentHistory } from "./AgentHistory";
 import { Kbd, StatusDot, SectionTitle } from "./ui";
 import { focus, showList, showNav, showPanel, toggleFocus, toggleList, toggleNav, togglePanel } from "../layout";
 
@@ -181,6 +182,7 @@ export function Palette() {
         icon: <Git size={15} />,
         run: () => (close(), go({ view: "gitlab", key: i.key })),
       })),
+      ...(route().view === "workspace" ? [{ id: "earlier", group: "Layout", title: "Agents", hint: "In the side panel", icon: <History size={15} />, keywords: "history past closed sessions resume fork", run: () => (close(), showAgentHistory()) }] : []),
       ...state.closed.map((c) => ({
         id: `closed:${c.id}`,
         group: "Closed",

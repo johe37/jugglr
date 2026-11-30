@@ -2,7 +2,7 @@ import { Index, Match, Show, Switch, createEffect, createMemo, createResource, c
 import { getJSON, type Agent, type ConversationItem } from "../api";
 import { act, ask, forgetSent, isBusy, oneLine, sent, tilde } from "../store";
 import { MODELS, basename, cls, modelName, toolLine } from "../util";
-import { EditView, TurnChanges, change, isEdit, keep, type Change, type Tool } from "./ChatEdits";
+import { EditView, TurnChanges, change, isEdit, keep, type Change, type Owner, type Tool } from "./ChatEdits";
 import { Check, ChevronDown, Layers, Sparkles, Stop, Trash, Wrench, X } from "./icons";
 import { Markdown } from "./Markdown";
 import { Reply } from "./Reply";
@@ -42,7 +42,7 @@ function todoLine(input: Record<string, unknown>) {
 }
 
 /** Edits, failed calls and Claude's latest plan show open: they are what you want to see. */
-function ToolRow(p: { item: Tool; agent: Agent; plan: boolean }) {
+function ToolRow(p: { item: Tool; agent: Owner; plan: boolean }) {
   const toggled = createMemo(() => keep<boolean | null>(`open:${p.item.id}`, null));
   const open = () => toggled()[0]() ?? (isEdit(p.item) || p.plan || !!p.item.result?.error);
   const line = () => (p.item.name === "TodoWrite" ? todoLine(p.item.input) : tilde(toolLine(p.item.input) ?? ""));
@@ -101,7 +101,7 @@ function ToolRow(p: { item: Tool; agent: Agent; plan: boolean }) {
 const FOLD = 3;
 
 /** A long run of tool calls folds to its last few, so the messages around it stay readable. Edits never fold. */
-function ToolGroup(p: { items: Tool[]; agent: Agent; plan: string | null }) {
+function ToolGroup(p: { items: Tool[]; agent: Owner; plan: string | null }) {
   const [open, setOpen] = createSignal(false);
   const keepShown = (it: Tool, i: number) => isEdit(it) || it.id === p.plan || !!it.result?.error || i >= p.items.length - FOLD;
   const shown = createMemo(() => (open() ? p.items : p.items.filter(keepShown)));
@@ -183,11 +183,7 @@ export function Conversation(p: { agent: Agent; action?: (text: string) => JSX.E
     ([key]) => getJSON<Conv>(`/api/conversation?agent=${encodeURIComponent(key)}`),
   );
 
-  const plan = createMemo(() => {
-    let id: string | null = null;
-    for (const it of conv.latest?.items ?? []) if (it.kind === "tool" && it.name === "TodoWrite") id = it.id;
-    return id;
-  });
+  const plan = createMemo(() => planOf(conv.latest?.items ?? []));
 
   // A prompt you sent shows at once; it goes when the transcript shows it, queued or read.
   const unseen = createMemo(() => {
@@ -276,38 +272,7 @@ export function Conversation(p: { agent: Agent; action?: (text: string) => JSX.E
                 <div class="text-sm text-fg-3">Write the first prompt below.</div>
               </div>
             </Show>
-            <Index each={group(conv.latest!.items, finished())}>
-              {(g) => (
-                <Switch>
-                  <Match when={g().kind === "tools" && (g() as Extract<Entry, { kind: "tools" }>)}>
-                    {(t) => <ToolGroup items={t().items} agent={a()} plan={plan()} />}
-                  </Match>
-                  <Match when={g().kind === "changes" && (g() as Extract<Entry, { kind: "changes" }>)}>
-                    {(c) => <TurnChanges agent={a()} changes={c().changes} />}
-                  </Match>
-                  <Match when={message(g(), "user")}>
-                    {(m) => (
-                      <div class="ml-auto max-w-[min(85%,65ch)] whitespace-pre-wrap break-words rounded-2xl rounded-br-md bg-accent-soft px-4 py-2.5 text-md text-fg animate-fade-in">
-                        {m().text}
-                      </div>
-                    )}
-                  </Match>
-                  <Match when={message(g(), "assistant")}>
-                    {(m) => (
-                      <Show
-                        when={answer(g())}
-                        fallback={<Markdown text={m().text} class="text-base text-fg-2 animate-fade-in" />}
-                      >
-                        <div class="rounded-2xl border border-line bg-raised px-5 py-4 animate-fade-in">
-                          <Markdown text={m().text} class="text-md text-fg" />
-                          {p.action?.(m().text)}
-                        </div>
-                      </Show>
-                    )}
-                  </Match>
-                </Switch>
-              )}
-            </Index>
+            <Messages items={conv.latest!.items} agent={a()} finished={finished()} plan={plan()} action={p.action} />
             <Index each={conv.latest!.queued ?? []}>
               {(t) => (
                 <div class="ml-auto flex max-w-[min(85%,65ch)] flex-col items-end gap-1 animate-fade-in" title="Claude reads it when it gets to a pause">
@@ -351,6 +316,79 @@ export function Conversation(p: { agent: Agent; action?: (text: string) => JSX.E
         </button>
       </Show>
       <Composer agent={a()} ref={(el) => (replyEl = el)} since={since()} queued={queuedCount()} />
+    </div>
+  );
+}
+
+/** The messages and tool calls of a conversation, without the parts that need a live agent. */
+function Messages(p: { items: ConversationItem[]; agent: Owner; finished: boolean; plan: string | null; action?: (text: string) => JSX.Element }) {
+  return (
+    <Index each={group(p.items, p.finished)}>
+      {(g) => (
+        <Switch>
+          <Match when={g().kind === "tools" && (g() as Extract<Entry, { kind: "tools" }>)}>
+            {(t) => <ToolGroup items={t().items} agent={p.agent} plan={p.plan} />}
+          </Match>
+          <Match when={g().kind === "changes" && (g() as Extract<Entry, { kind: "changes" }>)}>
+            {(c) => <TurnChanges agent={p.agent} changes={c().changes} />}
+          </Match>
+          <Match when={message(g(), "user")}>
+            {(m) => (
+              <div class="ml-auto max-w-[min(85%,65ch)] whitespace-pre-wrap break-words rounded-2xl rounded-br-md bg-accent-soft px-4 py-2.5 text-md text-fg animate-fade-in">
+                {m().text}
+              </div>
+            )}
+          </Match>
+          <Match when={message(g(), "assistant")}>
+            {(m) => (
+              <Show
+                when={answer(g())}
+                fallback={<Markdown text={m().text} class="text-base text-fg-2 animate-fade-in" />}
+              >
+                <div class="rounded-2xl border border-line bg-raised px-5 py-4 animate-fade-in">
+                  <Markdown text={m().text} class="text-md text-fg" />
+                  {p.action?.(m().text)}
+                </div>
+              </Show>
+            )}
+          </Match>
+        </Switch>
+      )}
+    </Index>
+  );
+}
+
+function planOf(items: ConversationItem[]) {
+  let id: string | null = null;
+  for (const it of items) if (it.kind === "tool" && it.name === "TodoWrite") id = it.id;
+  return id;
+}
+
+/** An earlier session, read only. */
+export function PastConversation(p: { owner: Owner; path: string; session: string }) {
+  const [conv] = createResource(
+    () => [p.path, p.session] as const,
+    ([path, session]) => getJSON<Conv>(`/api/conversation?path=${encodeURIComponent(path)}&session=${encodeURIComponent(session)}`),
+  );
+  let scroller!: HTMLDivElement;
+  createEffect(on(() => conv.latest, () => requestAnimationFrame(() => scroller?.scrollTo({ top: scroller.scrollHeight }))));
+  return (
+    <div ref={scroller} class="h-full min-h-0 overflow-y-auto">
+      <div class="mx-auto flex w-full max-w-5xl flex-col gap-4 px-4 py-6 sm:px-8">
+        <Show when={conv.latest} fallback={<div class="flex flex-col gap-3">{[0, 1, 2].map(() => <div class="skeleton h-16" />)}</div>}>
+          {(c) => (
+            <>
+              <Show when={c().truncated}>
+                <div class="text-center text-sm text-fg-3">Earlier messages are in the full transcript</div>
+              </Show>
+              <Show when={c().missing || !c().items.length}>
+                <div class="py-16 text-center text-sm text-fg-3">This session has no messages to show.</div>
+              </Show>
+              <Messages items={c().items} agent={p.owner} finished plan={planOf(c().items)} />
+            </>
+          )}
+        </Show>
+      </div>
     </div>
   );
 }
