@@ -178,9 +178,26 @@ menu of the main shortcuts, and the next key or a click in the menu runs one (`c
 and the keyboard button at the top of the sidebar opens the same menu. `Alt+1–9` and
 `Alt+Shift+←/→` switch windows from a terminal without the prefix.
 
+## On another machine
+
+To run the hub on a remote machine and use the page on yours, start the server there and
+forward a local port to its socket:
+
+```sh
+ssh devbox jugglr server
+ssh -N -L 7420:/home/you/.local/state/jugglr/web.sock devbox
+```
+
+`jugglr server` starts the web app on a Unix socket, detached from the ssh session, if it does
+not run yet. It prints one line of JSON with the version, the socket and the token. Open
+`http://127.0.0.1:7420/?token=<token>`. Any local port works behind the socket.
+
+A server from another version of jugglr is stopped and started again on the new binary. The
+server writes its output to `~/.local/state/jugglr/web.log`.
+
 ## Security
 
-The server listens on 127.0.0.1 only. The link it prints holds a token; opening it stores the
+The server listens on 127.0.0.1 only, or on a Unix socket that only you can open. The link it prints holds a token; opening it stores the
 token in a cookie, and every request needs it. The token is in
 `~/.local/state/jugglr/web-token`; delete the file to make a new one. The server also
 refuses requests for other host names and from other sites.

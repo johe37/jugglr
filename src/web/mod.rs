@@ -3,11 +3,13 @@
 mod actions;
 mod compose;
 mod conversation;
+pub mod daemon;
 mod model;
 mod review;
 mod term;
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::mpsc::Sender;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -42,7 +44,8 @@ pub struct Hub {
     snap: RwLock<Snapshot>,
     cmd: Mutex<Sender<Cmd>>,
     token: String,
-    port: u16,
+    /// None behind a Unix socket: the tunnel to it may use any local port.
+    port: Option<u16>,
     /// The state's top-level fields as JSON, so a page gets only the fields that changed.
     state: watch::Sender<Arc<Parts>>,
     /// Toasts for every open page: notices from background jobs.
@@ -100,7 +103,7 @@ impl Drop for Viewer {
 }
 
 /// The token stays the same across restarts, so a bookmarked link keeps working.
-fn token() -> Result<String, String> {
+pub(crate) fn token() -> Result<String, String> {
     let path = state_dir().join("web-token");
     if let Ok(t) = std::fs::read_to_string(&path) {
         let t = t.trim();
@@ -125,7 +128,12 @@ fn token() -> Result<String, String> {
     Ok(t)
 }
 
-pub fn run(mut cfg: Config, port: u16, open: bool) -> ExitCode {
+pub enum Listen {
+    Tcp(u16),
+    Socket(PathBuf),
+}
+
+pub fn run(mut cfg: Config, listen: Listen, open: bool) -> ExitCode {
     let token = match token() {
         Ok(t) => t,
         Err(e) => {
@@ -148,14 +156,17 @@ pub fn run(mut cfg: Config, port: u16, open: bool) -> ExitCode {
         }
     };
     rt.block_on(async move {
-        let listener = match tokio::net::TcpListener::bind(("127.0.0.1", port)).await {
+        let listener = match bind(&listen).await {
             Ok(l) => l,
             Err(e) => {
-                eprintln!("jugglr: cannot listen on 127.0.0.1:{port}: {e}");
+                eprintln!("jugglr: {e}");
                 return ExitCode::FAILURE;
             }
         };
-        let port = listener.local_addr().map(|a| a.port()).unwrap_or(port);
+        let port = match &listener {
+            Listener::Tcp(l) => l.local_addr().ok().map(|a| a.port()),
+            Listener::Socket(_) => None,
+        };
         let hub = Arc::new(Hub { snap: RwLock::default(), cmd: Mutex::new(cmd), token, port, state: state_tx, events, asked: AtomicU64::new(0), served: watch::channel(0).0, viewers: Mutex::new(0) });
 
         let bridge = Arc::clone(&hub);
@@ -183,10 +194,14 @@ pub fn run(mut cfg: Config, port: u16, open: bool) -> ExitCode {
             std::process::exit(1);
         });
 
-        let url = format!("http://127.0.0.1:{port}/?token={}", hub.token);
+        let url = match (port, &listen) {
+            (Some(port), _) => format!("http://127.0.0.1:{port}/?token={}", hub.token),
+            (None, Listen::Socket(path)) => format!("unix:{}", path.display()),
+            (None, Listen::Tcp(_)) => unreachable!(),
+        };
         println!("jugglr runs at {url}");
         println!("Press Ctrl+C to stop. Workspaces and agents keep running.");
-        if open {
+        if open && port.is_some() {
             let _ = std::process::Command::new("xdg-open").arg(&url).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn();
         }
 
@@ -219,15 +234,46 @@ pub fn run(mut cfg: Config, port: u16, open: bool) -> ExitCode {
             .fallback(asset)
             .layer(middleware::from_fn_with_state(Arc::clone(&hub), guard))
             .with_state(hub);
-        let shutdown = async {
-            let _ = tokio::signal::ctrl_c().await;
+        let served = match listener {
+            Listener::Tcp(l) => axum::serve(l, app).with_graceful_shutdown(shutdown()).await,
+            Listener::Socket(l) => {
+                let served = axum::serve(l, app).with_graceful_shutdown(shutdown()).await;
+                if let Listen::Socket(path) = &listen {
+                    daemon::forget(path);
+                }
+                served
+            }
         };
-        if let Err(e) = axum::serve(listener, app).with_graceful_shutdown(shutdown).await {
+        if let Err(e) = served {
             eprintln!("jugglr: {e}");
             return ExitCode::FAILURE;
         }
         ExitCode::SUCCESS
     })
+}
+
+enum Listener {
+    Tcp(tokio::net::TcpListener),
+    Socket(tokio::net::UnixListener),
+}
+
+async fn bind(listen: &Listen) -> Result<Listener, String> {
+    match listen {
+        Listen::Tcp(port) => tokio::net::TcpListener::bind(("127.0.0.1", *port))
+            .await
+            .map(Listener::Tcp)
+            .map_err(|e| format!("cannot listen on 127.0.0.1:{port}: {e}")),
+        Listen::Socket(path) => daemon::bind(path).map(Listener::Socket),
+    }
+}
+
+/// SIGTERM too: `jugglr server` stops an old server that way after an update.
+async fn shutdown() {
+    let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).ok();
+    tokio::select! {
+        _ = tokio::signal::ctrl_c() => {}
+        _ = async { if let Some(t) = term.as_mut() { t.recv().await; } else { std::future::pending::<()>().await } } => {}
+    }
 }
 
 fn cookie_token(headers: &HeaderMap) -> Option<&str> {
@@ -248,12 +294,11 @@ fn same_token(a: &str, b: &str) -> bool {
 async fn guard(State(hub): State<Arc<Hub>>, req: Request, next: Next) -> Response {
     let headers = req.headers();
     let host = headers.get(header::HOST).and_then(|h| h.to_str().ok()).unwrap_or("");
-    let allowed = [format!("127.0.0.1:{}", hub.port), format!("localhost:{}", hub.port), format!("[::1]:{}", hub.port)];
-    if !allowed.iter().any(|a| a == host) {
+    if !host_allowed(host, hub.port) {
         return (StatusCode::FORBIDDEN, "Unknown host").into_response();
     }
     if let Some(origin) = headers.get(header::ORIGIN).and_then(|o| o.to_str().ok()) {
-        if !allowed.iter().any(|a| origin == format!("http://{a}")) {
+        if origin != format!("http://{host}") {
             return (StatusCode::FORBIDDEN, "Cross-origin request").into_response();
         }
     }
@@ -286,6 +331,13 @@ async fn guard(State(hub): State<Arc<Hub>>, req: Request, next: Next) -> Respons
 /// The path as a redirect target on this server: `//host` would leave it.
 fn local_path(path: &str) -> String {
     format!("/{}", path.trim_start_matches(['/', '\\']))
+}
+
+/// A loopback name with our port. Behind a socket any port will do: the tunnel picks it on the client.
+fn host_allowed(host: &str, port: Option<u16>) -> bool {
+    let Some((name, p)) = host.rsplit_once(':') else { return false };
+    let Ok(p) = p.parse::<u16>() else { return false };
+    matches!(name, "127.0.0.1" | "localhost" | "[::1]") && port.is_none_or(|port| port == p)
 }
 
 fn is_install_asset(path: &str) -> bool {
@@ -698,6 +750,18 @@ mod tests {
         assert_eq!(local_path("/agents"), "/agents");
         assert_eq!(local_path("//evil.example"), "/evil.example");
         assert_eq!(local_path("/\\evil.example"), "/evil.example");
+    }
+
+    #[test]
+    fn allows_only_loopback_hosts() {
+        assert!(host_allowed("127.0.0.1:7420", Some(7420)));
+        assert!(host_allowed("[::1]:7420", Some(7420)));
+        assert!(!host_allowed("127.0.0.1:7421", Some(7420)));
+        assert!(!host_allowed("127.0.0.1", Some(7420)));
+        assert!(!host_allowed("evil.com:7420", Some(7420)));
+        assert!(host_allowed("localhost:51234", None));
+        assert!(!host_allowed("evil.com:51234", None));
+        assert!(!host_allowed("127.0.0.1.evil.com:80", None));
     }
 
     #[test]

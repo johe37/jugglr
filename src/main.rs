@@ -31,13 +31,15 @@ use std::process::ExitCode;
 use ratatui::crossterm::event::{DisableMouseCapture, EnableMouseCapture};
 use ratatui::crossterm::execute;
 
-const USAGE: &str = "usage: jugglr [<dir> | <query>] | ui [--no-mouse] | web [--port N] [--no-open] | restart | stop [-y] | report | statusline | install-hooks [-y]
+const USAGE: &str = "usage: jugglr [<dir> | <query>] | ui [--no-mouse] | web [--port N | --socket PATH] [--no-open] | server | restart | stop [-y] | report | statusline | install-hooks [-y]
 
 Open the jugglr workspace manager. Give a directory to open a workspace there,
 or a search query to open the picker with it.
 
   ui              run the hub UI in the current terminal, without the tmux engine
   web             run the hub as a web app on 127.0.0.1 (default port 7420) and open it
+  server          start the web app on a Unix socket for a client over ssh, if it does not run,
+                  and print its version, socket and token as JSON
   restart         restart a frozen hub UI; workspaces and agents keep running
   stop            stop the tmux engine and close all workspaces and agents
   report          hook handler: read hook JSON from stdin
@@ -148,6 +150,14 @@ fn run_ui(cfg: config::Config) -> ExitCode {
 const WEB_PORT: u16 = 7420;
 
 fn run_web(args: &[String]) -> ExitCode {
+    let socket = match args.iter().position(|a| a == "--socket").map(|i| args.get(i + 1)) {
+        Some(Some(p)) => Some(std::path::PathBuf::from(p)),
+        Some(None) => {
+            eprintln!("jugglr: --socket needs a path");
+            return ExitCode::FAILURE;
+        }
+        None => None,
+    };
     let port = match args.iter().position(|a| a == "--port").map(|i| args.get(i + 1).and_then(|p| p.parse::<u16>().ok())) {
         Some(Some(p)) => p,
         Some(None) => {
@@ -169,7 +179,11 @@ fn run_web(args: &[String]) -> ExitCode {
         let conf = tmux::write_config(&exe, &cfg.hub_key);
         tmux::ensure_hub(&exe, &conf);
     }
-    web::run(cfg, port, !args.iter().any(|a| a == "--no-open"))
+    let listen = match socket {
+        Some(path) => web::Listen::Socket(path),
+        None => web::Listen::Tcp(port),
+    };
+    web::run(cfg, listen, !args.iter().any(|a| a == "--no-open"))
 }
 
 fn main() -> ExitCode {
@@ -192,6 +206,11 @@ fn main() -> ExitCode {
             println!("{USAGE}");
             ExitCode::SUCCESS
         }
+        Some("-V" | "--version") => {
+            println!("jugglr {}", web::daemon::VERSION);
+            ExitCode::SUCCESS
+        }
+        Some("server") => web::daemon::run(),
         Some("restart") => restart(),
         Some("web") => run_web(&args[1..]),
         Some("stop") => stop(args.iter().any(|a| a == "-y" || a == "--yes")),
