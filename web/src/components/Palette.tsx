@@ -82,7 +82,7 @@ export function Palette() {
   let list!: HTMLDivElement;
   const [dirs] = createResource(
     () => (paletteOpen() ? dirsVersion() + 1 : false),
-    () => getJSON<Dirs>("/api/dirs"),
+    () => getJSON<Dirs>("/api/dirs").catch(() => null),
   );
 
   createEffect(
@@ -152,6 +152,7 @@ export function Palette() {
   ];
 
   const items = createMemo<Item[]>(() => {
+    if (!paletteOpen()) return [];
     if (paletteMode() === "open") return dirItems();
     if (paletteMode() === "theme") return themeItems();
     const ws = here();
@@ -229,8 +230,7 @@ export function Palette() {
       { id: "settings", group: "Settings", title: "Settings…", keys: ",", icon: <Cog size={15} />, keywords: "preferences options", run: () => (close(), setSettingsOpen(true)) },
       { id: "help", group: "Settings", title: "Keyboard shortcuts", icon: <Keyboard size={15} />, run: () => (close(), setHelpOpen(true)) },
     ];
-    // Directories only join the list when you search: then you can open any repo from here.
-    return query().trim() ? [...commands, ...dirItems()] : commands;
+    return commands;
   });
 
   const results = createMemo(() => {
@@ -238,8 +238,10 @@ export function Palette() {
     let out: Item[];
     if (!q) out = items().slice(0, 60);
     else {
+      // Directories only join the list when you search: then you can open any repo from here.
+      const all = paletteMode() === "open" || paletteMode() === "theme" ? items() : [...items(), ...dirItems()];
       const scored: [number, Item][] = [];
-      for (const it of items()) {
+      for (const it of all) {
         const s = fuzzyWords(q, `${it.title} ${it.keywords ?? ""}`);
         if (s !== null) scored.push([s + (it.group === "Open a workspace" ? -2 : 0), it]);
       }

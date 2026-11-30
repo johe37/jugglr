@@ -30,7 +30,7 @@ import {
   theme,
 } from "./store";
 import { focus, navWidth, showNav, toggleFocus, toggleNav } from "./layout";
-import { chordMod, cls } from "./util";
+import { atLeastMd, chordMod, cls } from "./util";
 
 const Gitlab = lazy(() => import("./components/Gitlab").then((m) => ({ default: m.Gitlab })));
 const Insights = lazy(() => import("./components/Insights").then((m) => ({ default: m.Insights })));
@@ -181,7 +181,7 @@ export function App() {
   return (
     <div class="flex h-full min-h-0">
       <Show
-        when={showNav()}
+        when={showNav() && atLeastMd()}
         fallback={
           <div class="hidden md:flex">
             <Edge side="left" label={focus() ? "Leave focus mode (Z)" : "Show the sidebar (|)"} onClick={toggleNav} />

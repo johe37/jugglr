@@ -3,7 +3,7 @@ import { Dynamic } from "solid-js/web";
 import { getJSON, type Agent, type Branches, type Commit, type GitFile, type Win, type Workspace } from "../api";
 import { act, agentLabel, ask, backTo, closeAllWindows, closeWindow as closeWin, closeWorkspace as closeWs, draft, forgetLastWindow, go, hasAgent, isBusy, modalOpen, lastWindow, moveWindow, noAgent, openDiff, closeDiff, pinDiff, diffId, diffLabel, diffTabs, goWhenShown, isDiff, setModes, startBranch, state, store, tilde, toast, viewOf } from "../store";
 import { pipelineTone } from "../gitlab";
-import { cls, layoutChar, modelName, tokens } from "../util";
+import { atLeastLg, cls, layoutChar, modelName, tokens } from "../util";
 import { DiffPane } from "./ChangesReview";
 import { OpenWorkspace } from "./OpenWorkspace";
 import { FilePane, FileTree, setFindFile, type Mark } from "./FileView";
@@ -1194,7 +1194,7 @@ export function WorkspaceView(p: { name: string; window: string | null }) {
               </Show>
             </main>
             <Show
-              when={showPanel()}
+              when={showPanel() && atLeastLg()}
               fallback={
                 <div class="hidden lg:flex">
                   <Edge side="right" label={focus() ? "Leave focus mode (Z)" : "Show the side panel (\\)"} onClick={togglePanel} />

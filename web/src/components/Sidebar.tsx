@@ -1,6 +1,6 @@
 import { type JSX, For, Show, createMemo, createSignal, onCleanup } from "solid-js";
 import { Dynamic } from "solid-js/web";
-import type { Agent, UsageWindow, Workspace } from "../api";
+import type { Agent, ClosedWorkspace, UsageWindow, Win, Workspace } from "../api";
 import { act, chatWorkspace, readStored, writeStored, closeChat, closeDiff, pinDiff, diffId, diffLabel, diffTabs, closeWindow, closeWorkspace, connection, creating, go, href, now, isBusy, newChat, openPalette, reopen, route, setPrefix, setSettingsOpen, state, store } from "../store";
 import { showFiveHour, showTokens, showWeekly, tabsMode } from "../settings";
 import { alive, keyText, cls, tokens, until, worst } from "../util";
@@ -128,19 +128,38 @@ export function Sidebar(p: { onNavigate?: () => void }) {
     }
     return { roots, kids };
   });
+  // The same wrapper for the same store object, so <For> keeps its rows when a list is rebuilt,
+  // as it is on any agent's status change.
+  const chatRows = new WeakMap<Win, { ws: Workspace; win: Win }>();
   const chats = createMemo(() => {
     const ws = chatWorkspace();
-    return ws ? ws.windows.filter((w) => w.kind === "agent").map((win) => ({ ws, win })) : [];
+    if (!ws) return [];
+    return ws.windows
+      .filter((w) => w.kind === "agent")
+      .map((win) => {
+        let row = chatRows.get(win);
+        if (row?.ws !== ws) chatRows.set(win, (row = { ws, win }));
+        return row;
+      });
   });
   // Closing the last chat closes the chats workspace too; its chats show under Chats instead.
   const closed = createMemo(() => state.closed.filter((c) => c.path !== state.chat_dir));
   const closedChats = createMemo(() =>
     state.agents.filter((a) => a.id && !a.workspace && !alive(a.status) && a.path === state.chat_dir),
   );
+  type ClosedRow = { kind: "workspace"; c: ClosedWorkspace; ts: number } | { kind: "chat"; a: Agent; ts: number };
+  const closedRows = new WeakMap<object, ClosedRow>();
+  const closedRow = (row: ClosedRow) => {
+    const src = row.kind === "workspace" ? row.c : row.a;
+    const kept = closedRows.get(src);
+    if (kept?.ts === row.ts) return kept;
+    closedRows.set(src, row);
+    return row;
+  };
   const closedItems = createMemo(() =>
     [
-      ...closed().map((c) => ({ kind: "workspace" as const, c, ts: c.closed_at })),
-      ...closedChats().map((a) => ({ kind: "chat" as const, a, ts: a.timestamp })),
+      ...closed().map((c) => closedRow({ kind: "workspace", c, ts: c.closed_at })),
+      ...closedChats().map((a) => closedRow({ kind: "chat", a, ts: a.timestamp })),
     ].sort((x, y) => y.ts - x.ts),
   );
   const workspaceAgents = createMemo(() => workspaces().flatMap((w) => store.byWorkspace().get(w.name) ?? []));

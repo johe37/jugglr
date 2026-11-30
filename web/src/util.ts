@@ -1,6 +1,17 @@
 import { keyLabels, type KeyLabels } from "./settings";
 import { keyParts as parts, keyText as text } from "./keys";
 import type { Agent, Status } from "./api";
+import { createSignal } from "solid-js";
+
+function mediaQuery(query: string) {
+  const m = window.matchMedia(query);
+  const [matches, setMatches] = createSignal(m.matches);
+  m.addEventListener("change", (e) => setMatches(e.matches));
+  return matches;
+}
+/** Tailwind's md and lg breakpoints, for parts that should not mount, and fetch, on a phone. */
+export const atLeastMd = mediaQuery("(min-width: 768px)");
+export const atLeastLg = mediaQuery("(min-width: 1024px)");
 
 export const STATUS: Record<Status, { label: string; color: string; soft: string; rank: number }> = {
   waiting: { label: "Needs you", color: "var(--waiting)", soft: "var(--waiting-soft)", rank: 0 },
