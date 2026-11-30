@@ -12,7 +12,7 @@ import { Conversation } from "./Conversation";
 import { AgentHistory, SessionPane, showAgentHistory } from "./AgentHistory";
 import { ArrowDown, ArrowUp, Bot, Check, Hand, Done, History, More, Branch, Chat, External, File, diffIcon, Layers, Maximize, Minimize, Minus, PanelRight, Pipeline, Plus, Refresh, Rename, Terminal as TermIcon, Trash, Undo, X } from "./icons";
 import { Badge, Button, Edge, Empty, IconButton, MenuButton, Spinner, StatusDot, StatusPill, WindowIcon, kindIcon, SectionTitle, Resizer } from "./ui";
-import { focus, panelTab, panelWidth, setPanelTab, showNav, showPanel, toggleFocus, togglePanel } from "../layout";
+import { focus, movePanelTab, panelTab, panelTabs, panelWidth, setPanelTab, showNav, type PanelTab, showPanel, toggleFocus, togglePanel } from "../layout";
 import { setLastAgentView, tabsMode } from "../settings";
 
 const Terminal = lazy(() => import("./Terminal").then((m) => ({ default: m.Terminal })));
@@ -138,6 +138,9 @@ function ChangeGroup(p: { ws: Workspace; side: "staged" | "unstaged"; files: Git
     </div>
   );
 }
+
+const PANEL_TAB = { git: ["Git", Branch], files: ["Files", File], agents: ["Agents", History] } as const satisfies Record<PanelTab, unknown>;
+const [draggingTab, setDraggingTab] = createSignal<PanelTab | null>(null);
 
 function SidePanel(p: { ws: Workspace }) {
   const g = () => p.ws.git;
@@ -325,15 +328,41 @@ function SidePanel(p: { ws: Workspace }) {
     <aside class="relative flex h-full shrink-0 flex-col border-l border-line bg-panel" style={{ width: `${panelWidth.width()}px` }}>
       <Resizer size={panelWidth} side="left" label="Side panel width" />
       <div class="flex shrink-0 gap-1 border-b border-line px-3 py-1.5" role="tablist">
-        <For each={[["git", "Git", Branch], ["files", "Files", File], ["agents", "Agents", History]] as const}>
-          {([tab, name, icon]) => (
+        <For each={panelTabs()}>
+          {(tab) => (
             <button
               role="tab"
               aria-selected={panelTab() === tab}
-              class={cls("flex items-center gap-1.5 rounded-md px-2 py-1 text-sm", panelTab() === tab ? "bg-hover text-fg" : "text-fg-3 hover:text-fg")}
+              draggable="true"
+              title="Drag to reorder"
+              class={cls(
+                "flex items-center gap-1.5 rounded-md px-2 py-1 text-sm",
+                panelTab() === tab ? "bg-hover text-fg" : "text-fg-3 hover:text-fg",
+                draggingTab() === tab && "opacity-50",
+              )}
               onClick={() => setPanelTab(tab)}
+              onDragStart={(e) => {
+                e.dataTransfer!.effectAllowed = "move";
+                e.dataTransfer!.setData("text/plain", tab);
+                setDraggingTab(tab);
+              }}
+              onDragEnd={() => setDraggingTab(null)}
+              onDragOver={(e) => {
+                const from = draggingTab();
+                if (!from) return;
+                e.preventDefault();
+                if (from === tab) return;
+                const tabs = panelTabs();
+                const after = tabs.indexOf(tab) > tabs.indexOf(from);
+                // Move only once the pointer would still be on the dragged tab after the move, so tabs of other widths do not flip back and forth.
+                const r = e.currentTarget.getBoundingClientRect();
+                const width = e.currentTarget.parentElement!.querySelector<HTMLElement>(`[data-tab="${from}"]`)!.offsetWidth;
+                if (after ? e.clientX > r.right - width : e.clientX < r.left + width) movePanelTab(from, after ? (tabs[tabs.indexOf(tab) + 1] ?? null) : tab);
+              }}
+              onDrop={(e) => e.preventDefault()}
+              data-tab={tab}
             >
-              <Dynamic component={icon} size={13} /> {name}
+              <Dynamic component={PANEL_TAB[tab][1]} size={13} /> {PANEL_TAB[tab][0]}
             </button>
           )}
         </For>

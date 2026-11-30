@@ -23,6 +23,23 @@ export function setPanelTab(t: PanelTab) {
   writeStored("panel-tab", t);
 }
 
+const PANEL_TABS: PanelTab[] = ["agents", "files", "git"];
+const [panelTabs, setTabs] = createSignal<PanelTab[]>(
+  ((saved) => [...saved, ...PANEL_TABS.filter((t) => !saved.includes(t))])(
+    (readStored("panel-tabs") ?? "").split(",").filter((t, i, all): t is PanelTab => PANEL_TABS.includes(t as PanelTab) && all.indexOf(t) === i),
+  ),
+);
+export { panelTabs };
+/** Put tab right before another tab, or last without one. */
+export function movePanelTab(tab: PanelTab, before: PanelTab | null) {
+  const rest = panelTabs().filter((t) => t !== tab);
+  const i = before ? rest.indexOf(before) : -1;
+  const next = i < 0 ? [...rest, tab] : [...rest.slice(0, i), tab, ...rest.slice(i)];
+  if (next.join() === panelTabs().join()) return;
+  setTabs(next);
+  writeStored("panel-tabs", next.join(","));
+}
+
 export { focus };
 export const toggleFocus = () => setFocus(!focus());
 
