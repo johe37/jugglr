@@ -19,18 +19,29 @@ export function kindIcon(w: Win, size = 14) {
 
 export function StatusDot(p: { status: Status | null; size?: number; class?: string }) {
   const meta = () => (p.status ? STATUS[p.status] : null);
+  const size = () => p.size ?? 8;
   return (
-    <span
-      class={cls("inline-block shrink-0 rounded-full", p.status === "working" && "animate-pulse-dot", p.class)}
-      style={{
-        width: `${p.size ?? 8}px`,
-        height: `${p.size ?? 8}px`,
-        background: meta()?.color ?? "transparent",
-        color: meta()?.color,
-        border: p.status ? undefined : "1.5px solid var(--line-strong)",
-      }}
-      title={meta()?.label}
-    />
+    <Show
+      when={p.status !== "working"}
+      fallback={
+        <span class={cls("inline-flex shrink-0", p.class)} style={{ color: STATUS.working.color }} title={STATUS.working.label}>
+          {/* A thin ring reads smaller than a filled dot of the same size. */}
+          <Spinner size={size() + 3} />
+        </span>
+      }
+    >
+      <span
+        class={cls("inline-block shrink-0 rounded-full", p.class)}
+        style={{
+          width: `${size()}px`,
+          height: `${size()}px`,
+          background: meta()?.color ?? "transparent",
+          color: meta()?.color,
+          border: p.status ? undefined : "1.5px solid var(--line-strong)",
+        }}
+        title={meta()?.label}
+      />
+    </Show>
   );
 }
 
