@@ -443,7 +443,7 @@ export function Composer(p: { agent: Agent; ref?: (el: HTMLTextAreaElement) => v
             <Show when={a().pending_tool}>
               {(t) => (
                 <div class="mb-3">
-                  <Show when={change({ kind: "tool", id: "pending", ts: "", summary: null, ...t() })} fallback={<ToolDetail name={t().name} input={t().input} compact />}>
+                  <Show when={change({ kind: "tool", id: "pending", ts: "", summary: null, ...t() }, false)} fallback={<ToolDetail name={t().name} input={t().input} compact />}>
                     {(c) => <EditView id={`pending:${a().key}`} agent={a()} change={c()} class="max-h-[40vh]" />}
                   </Show>
                 </div>

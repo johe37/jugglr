@@ -18,7 +18,10 @@ const str = (v: unknown) => (typeof v === "string" ? v : "");
 const kept = new Map<string, Signal<unknown>>();
 export function keep<T>(key: string, init: T): Signal<T> {
   let s = kept.get(key);
-  if (!s) kept.set(key, (s = createSignal<unknown>(init)));
+  if (s) kept.delete(key);
+  else s = createSignal<unknown>(init);
+  kept.set(key, s);
+  if (kept.size > 2000) kept.delete(kept.keys().next().value!);
   return s as Signal<T>;
 }
 
@@ -31,8 +34,22 @@ export interface Change {
   exact: boolean;
 }
 
+// Each reload of the conversation asks again for every edit, and lineDiff is slow on big edits.
+const changes = new Map<string, Change | null>();
+
 /** What an edit did to its file: the patch Claude Code applied, else the edit as Claude asked for it. */
-export function change(t: Tool): Change | null {
+export function change(t: Tool, cache = true): Change | null {
+  if (!cache) return computeChange(t);
+  const key = `${t.id}:${t.result ? (t.result.error ? "e" : t.result.patch ? "p" : "r") : ""}`;
+  let c = changes.get(key);
+  if (c !== undefined) changes.delete(key);
+  else c = computeChange(t);
+  changes.set(key, c);
+  if (changes.size > 500) changes.delete(changes.keys().next().value!);
+  return c;
+}
+
+function computeChange(t: Tool): Change | null {
   if (!isEdit(t) || t.result?.error) return null;
   const file = str(t.input.file_path);
   if (t.result?.patch) return { file, ...parseHunks(t.result.patch), exact: true };
