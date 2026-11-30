@@ -38,3 +38,26 @@ jobs:
             latest=$([ "$tag" = "$newest" ] && echo true || echo false)
             gh release create "$tag" --verify-tag --title "$tag" --latest="$latest" "${notes[@]}"
           done
+
+  # The macOS app copies these to remote hosts, which then need nothing but ssh.
+  linux-binaries:
+    if: github.event_name == 'push'
+    needs: release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.13.0
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-zigbuild
+      - uses: Swatinem/rust-cache@v2
+      - run: scripts/build-linux.sh dist
+      - name: Attach the binaries to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$GITHUB_REF_NAME" dist/* --clobber

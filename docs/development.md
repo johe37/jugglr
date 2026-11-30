@@ -16,4 +16,9 @@ touched. Run it outside tmux and it attaches at once. `scripts/demo.sh stop` rem
 `scripts/release.sh 0.6.0` sets the version in `Cargo.toml`, commits and tags. Claude writes
 release notes from the commits since the last tag and the tag keeps them.
 Then push with `git push origin master 0.6.0`. The push of the tag starts a GitHub workflow
-that creates the GitHub release with these notes.
+that creates the GitHub release with these notes. A second job builds static Linux binaries
+for x86_64 and aarch64 with `scripts/build-linux.sh` and attaches them to the release, with
+`SHA256SUMS`. The macOS app copies them to remote hosts.
+
+To build them by hand, install rustup, npm, zig and `cargo-zigbuild`, then run
+`scripts/build-linux.sh`. The files go to `target/dist/`.
