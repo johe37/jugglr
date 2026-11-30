@@ -547,8 +547,7 @@ export const chatWorkspace = () => state.workspaces.find((w) => w.path === state
 /** Close a chat's window. Ask first only when Claude works. */
 export function closeChat(ws: Workspace, w: Win) {
   const run = () => {
-    // tmux closes the session with its last window.
-    const what = ws.windows.length > 1 ? { window: w.id } : { window: w.id, workspace: ws.name };
+    const what = { window: w.id };
     const before = () => {
       const here = route();
       if (here.view === "workspace" && here.name === ws.name && here.window === w.id) go({ view: "agents" });
@@ -569,12 +568,11 @@ export function closeChat(ws: Workspace, w: Win) {
 export function closeWindow(ws: Workspace, w: Win) {
   const run = () => {
     const rest = ws.windows.filter((x) => x.id !== w.id);
-    // tmux closes the session with its last window.
-    const what = rest.length ? { window: w.id } : { window: w.id, workspace: ws.name };
+    const what = { window: w.id };
     const before = () => {
       const here = route();
       if (here.view !== "workspace" || here.name !== ws.name) return;
-      if (!rest.length) go({ view: "agents" });
+      if (!rest.length) go({ view: "workspace", name: ws.name, window: null }, true);
       else if (here.window === w.id) go({ view: "workspace", name: ws.name, window: backTo(ws.name, w.id) ?? rest[0].id }, true);
     };
     void actHiding({ type: "close_window", window: w.id }, what, { quiet: true, before });

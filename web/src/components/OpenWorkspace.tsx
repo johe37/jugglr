@@ -5,11 +5,15 @@ import { Folder, Sparkles } from "./icons";
 import { openChoices as choices, type Kind } from "./OpenButton";
 import { Spinner } from "./ui";
 
-/** A directory without a workspace: the workspace opens with what you pick here. */
-export function OpenWorkspace(p: { path: string }) {
+/**
+ * A directory without a workspace: the workspace opens with what you pick here.
+ * Also shown in a workspace without windows, which passes start and busy and handles the keys itself.
+ */
+export function OpenWorkspace(p: { path: string; name?: string; start?: (kind: Kind) => void; busy?: (kind: Kind) => boolean }) {
   const short = () => (state.home && p.path.startsWith(state.home) ? "~" + p.path.slice(state.home.length) : p.path);
-  const busy = (k: Kind) => isBusy(`open:${p.path}:${k}`);
+  const busy = (k: Kind) => (p.busy ? p.busy(k) : isBusy(`open:${p.path}:${k}`));
   const start = async (kind: Kind) => {
+    if (p.start) return p.start(kind);
     const r = await act({ type: "open_workspace", path: p.path, kind }, { key: `open:${p.path}:${kind}` });
     if (r.ok && r.workspace) go({ view: "workspace", name: r.workspace, window: r.window ?? null }, true);
   };
@@ -21,7 +25,7 @@ export function OpenWorkspace(p: { path: string }) {
     e.preventDefault();
     void start(c.kind);
   };
-  onMount(() => window.addEventListener("keydown", onKey));
+  onMount(() => p.start || window.addEventListener("keydown", onKey));
   onCleanup(() => window.removeEventListener("keydown", onKey));
 
   return (
@@ -31,7 +35,7 @@ export function OpenWorkspace(p: { path: string }) {
           <Folder size={18} />
         </span>
         <div class="min-w-0">
-          <h1 class="truncate text-xl font-semibold tracking-[-0.02em] text-fg">{basename(p.path)}</h1>
+          <h1 class="truncate text-xl font-semibold tracking-[-0.02em] text-fg">{p.name ?? basename(p.path)}</h1>
           <p class="truncate text-sm text-fg-3">{short()}</p>
         </div>
       </div>

@@ -5,6 +5,7 @@ import { act, ask, backTo, closeWindow as closeWin, closeWorkspace as closeWs, d
 import { pipelineTone } from "../gitlab";
 import { cls, layoutChar, modelName, tokens, worst } from "../util";
 import { DiffPane } from "./ChangesReview";
+import { OpenWorkspace } from "./OpenWorkspace";
 import { FilePane, FileTree, setFindFile, type Mark } from "./FileView";
 import { Commits, amendFor, setAmendFor } from "./Commits";
 import { Conversation } from "./Conversation";
@@ -1076,11 +1077,11 @@ export function WorkspaceView(p: { name: string; window: string | null }) {
                 when={shown()}
                 fallback={
                   <Show when={!onDiff()}>
-                    <div class="grid flex-1 place-items-center">
-                      <Show when={w().windows.length} fallback={<div class="text-sm text-fg-3">No windows. Press {hasAgent() ? "c for an agent or " : ""}t for a terminal.</div>}>
+                    <Show when={w().windows.length} fallback={<OpenWorkspace path={w().path} name={w().name} start={open} busy={(k) => isBusy(`new:${k}`)} />}>
+                      <div class="grid flex-1 place-items-center">
                         <Spinner size={18} />
-                      </Show>
-                    </div>
+                      </div>
+                    </Show>
                   </Show>
                 }
               >
