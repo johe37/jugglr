@@ -440,6 +440,12 @@ export function Settings() {
                 <dd class="text-fg-2">{connection() === "live" ? "Live" : connection() === "connecting" ? "Connecting" : "Offline"}</dd>
                 <dt class="text-fg-3">Config</dt>
                 <dd class="truncate font-mono text-fg-2">~/.config/jugglr/config.toml</dd>
+                <Show when={state.warnings.length}>
+                  <dt class="text-fg-3">Problems</dt>
+                  <dd class="text-danger">
+                    <For each={state.warnings}>{(w) => <div>{w}</div>}</For>
+                  </dd>
+                </Show>
                 <dt class="text-fg-3">Chats</dt>
                 <dd class="truncate font-mono text-fg-2">{state.chat_dir}</dd>
               </dl>

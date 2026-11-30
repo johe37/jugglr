@@ -1,6 +1,6 @@
-import { Match, Show, Switch, createEffect, createSignal, lazy, onCleanup, onMount } from "solid-js";
+import { For, Match, Show, Switch, createEffect, createSignal, lazy, onCleanup, onMount } from "solid-js";
 import { AgentPage, Agents } from "./components/Agents";
-import { Menu } from "./components/icons";
+import { Menu, X } from "./components/icons";
 import { NewAgent } from "./components/NewAgent";
 import { OpenWorkspace } from "./components/OpenWorkspace";
 import { AskKeeper, ChangesReview } from "./components/ChangesReview";
@@ -63,6 +63,7 @@ function drawFavicon(waiting: number, fill: string, ring: string) {
 
 export function App() {
   const [drawer, setDrawer] = createSignal(false);
+  const [hiddenWarnings, setHiddenWarnings] = createSignal("");
 
   createEffect(() => {
     const n = store.waiting().length;
@@ -209,6 +210,16 @@ export function App() {
             <span class="ml-auto mr-2 rounded-full bg-waiting px-2 text-xs font-semibold leading-5 text-waiting-fg">{store.waiting().length} waiting</span>
           </Show>
         </div>
+        <Show when={state.warnings.length && state.warnings.join("\n") !== hiddenWarnings()}>
+          <div class="flex items-start gap-2 border-b border-waiting/30 bg-waiting-soft px-4 py-1.5 text-sm text-fg animate-fade-in">
+            <div class="min-w-0 flex-1">
+              <For each={state.warnings}>{(w) => <div>{w}</div>}</For>
+            </div>
+            <IconButton label="Hide until the page loads again" class="size-6 shrink-0" onClick={() => setHiddenWarnings(state.warnings.join("\n"))}>
+              <X size={14} />
+            </IconButton>
+          </div>
+        </Show>
         <Show when={connection() === "offline"}>
           <div class="border-b border-danger/30 bg-danger-soft px-4 py-1.5 text-center text-sm text-danger animate-fade-in">
             Lost the connection to jugglr. Reconnecting… Is <code class="font-mono">jugglr web</code> still running?
