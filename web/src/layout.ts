@@ -84,17 +84,24 @@ export function resizable(key: string, initial: number, min: number, max: number
     e.preventDefault();
     const x0 = e.clientX;
     const w0 = width();
-    const move = (ev: PointerEvent) => setWidth(clamp(w0 + dir * (ev.clientX - x0)));
+    // Captured, so a release over an iframe or outside the window still ends the drag.
+    const el = e.currentTarget as HTMLElement;
+    el.setPointerCapture(e.pointerId);
+    const move = (ev: PointerEvent) => {
+      if (ev.buttons === 0) return up();
+      setWidth(clamp(w0 + dir * (ev.clientX - x0)));
+    };
+    const ends = ["pointerup", "pointercancel", "lostpointercapture"] as const;
     const up = () => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
+      el.removeEventListener("pointermove", move);
+      for (const t of ends) el.removeEventListener(t, up);
       document.body.style.cursor = "";
       document.body.style.userSelect = "";
       setResizing(false);
       writeStored(key, String(width()));
     };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
+    el.addEventListener("pointermove", move);
+    for (const t of ends) el.addEventListener(t, up);
     document.body.style.cursor = "col-resize";
     document.body.style.userSelect = "none";
     setResizing(true);

@@ -169,7 +169,16 @@ function SidePanel(p: { ws: Workspace }) {
   const otherBranches = () => {
     const current = g()?.branch;
     const [list, setList] = createSignal<Branches["branches"]>([]);
-    getJSON<Branches>(`/api/branches?path=${encodeURIComponent(p.ws.path)}`).then((b) => setList(b.branches), () => {});
+    const [failed, setFailed] = createSignal(false);
+    getJSON<Branches>(`/api/branches?path=${encodeURIComponent(p.ws.path)}`).then(
+      (b) => setList(b.branches),
+      (e) => {
+        setFailed(true);
+        toast(`Could not list branches: ${(e as Error).message}`, true);
+      },
+    );
+    /** Without the list, a name that is not found may still be a branch. */
+    const unsure = (name: string) => (failed() ? `Could not list the branches, so this takes ${name} as new. ` : "");
     const existing = () => {
       const names = new Set(list().flatMap(([kind, name]) => (kind === "local" ? [name] : [])));
       const out: { name: string; worktree: string | null; remote: string | null }[] = [];
@@ -193,7 +202,7 @@ function SidePanel(p: { ws: Workspace }) {
         .filter((b) => b.name.toLowerCase().includes(q.toLowerCase()))
         .slice(0, 50)
         .map((b) => ({ value: b.name, label: b.name, detail: detail(b) }));
-    return { find, suggest };
+    return { find, suggest, unsure };
   };
   const openBranch = (branch: string) =>
     act({ type: "open_branch", workspace: p.ws.name, branch }, { key: `start_branch:${p.ws.name}` }).then(
@@ -201,11 +210,11 @@ function SidePanel(p: { ws: Workspace }) {
     );
   const newBranch = () => {
     const from = g()!.branch!;
-    const { find, suggest } = otherBranches();
+    const { find, suggest, unsure } = otherBranches();
     const note = (name: string) => {
       const b = find(name);
       if (!name) return `Pick a branch, or type a name for a new one from ${from}.`;
-      if (!b) return `New branch from ${from} in ${dir(name)}. The agent starts there; Merge back puts it into ${from}.`;
+      if (!b) return `${unsure(name)}New branch from ${from} in ${dir(name)}. The agent starts there; Merge back puts it into ${from}.`;
       const ws = workspaceAt(b.worktree);
       if (ws) return `Goes to the workspace ${ws.name}.`;
       if (b.worktree) return `Opens a workspace in ${tilde(b.worktree)}.`;
@@ -224,7 +233,7 @@ function SidePanel(p: { ws: Workspace }) {
   };
   const switchBranch = () => {
     const from = g()!.branch ?? g()!.commit ?? "HEAD";
-    const { find, suggest } = otherBranches();
+    const { find, suggest, unsure } = otherBranches();
     const changes = g()!.files.filter((f) => f.code !== "??").length;
     const busyAgent = state.agents.some((a) => a.workspace === p.ws.name && (a.status === "working" || a.status === "waiting"));
     const note = (name: string) => {
@@ -236,7 +245,7 @@ function SidePanel(p: { ws: Workspace }) {
       if (busyAgent) return "An agent is busy here. Switch when it is done.";
       if (changes) return `${changes} uncommitted change${plural(changes)}. Commit or stash them first.`;
       if (!name) return `Pick a branch, or type a name for a new one from ${from}.`;
-      if (!b) return `New branch from ${from}, checked out here.`;
+      if (!b) return `${unsure(name)}New branch from ${from}, checked out here.`;
       return b.remote ? `Checks out ${name} here, tracking ${b.remote}/${name}.` : `Checks out ${name} here.`;
     };
     ask({

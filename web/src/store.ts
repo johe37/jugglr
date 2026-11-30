@@ -433,6 +433,8 @@ export async function enableNotifications() {
 
 function notifyChanges(next: State) {
   const first = seen.size === 0 && !loaded();
+  const keys = new Set(next.agents.map((a) => a.key));
+  for (const k of seen.keys()) if (!keys.has(k)) seen.delete(k);
   for (const a of next.agents) {
     const before = seen.get(a.key);
     seen.set(a.key, a.status);
@@ -885,20 +887,25 @@ export function ask(c: NonNullable<ReturnType<typeof confirmBox>>) {
 }
 
 /** The clipboard API needs a secure page; the page is often plain http on the LAN. */
+/** Put text on the clipboard; plain http, such as the hub on a LAN, has no navigator.clipboard. */
+export async function writeClipboard(text: string) {
+  if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text);
+  const focused = document.activeElement as HTMLElement | null;
+  const t = document.createElement("textarea");
+  t.value = text;
+  t.style.position = "fixed";
+  t.style.opacity = "0";
+  document.body.append(t);
+  t.select();
+  const ok = document.execCommand("copy");
+  t.remove();
+  focused?.focus();
+  if (!ok) throw new Error("copy failed");
+}
+
 export async function copy(text: string, what: string) {
   try {
-    if (navigator.clipboard && window.isSecureContext) await navigator.clipboard.writeText(text);
-    else {
-      const t = document.createElement("textarea");
-      t.value = text;
-      t.style.position = "fixed";
-      t.style.opacity = "0";
-      document.body.append(t);
-      t.select();
-      const ok = document.execCommand("copy");
-      t.remove();
-      if (!ok) throw new Error();
-    }
+    await writeClipboard(text);
     toast(`Copied ${what}`);
   } catch {
     toast(`Could not copy ${what}`, true);

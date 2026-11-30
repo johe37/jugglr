@@ -6,7 +6,7 @@ import { WebLinksAddon } from "@xterm/addon-web-links";
 import { wsURL } from "../api";
 import { MODIFIERS, forward, isPrefixKey, pressPrefixed } from "./Overlays";
 import { layoutChar } from "../util";
-import { connection, openPalette, prefix, setPrefix, theme } from "../store";
+import { connection, openPalette, prefix, setPrefix, theme, writeClipboard } from "../store";
 import { termFontSize } from "../settings";
 import { Refresh } from "./icons";
 import { Button, Spinner } from "./ui";
@@ -78,7 +78,7 @@ export function Terminal(p: { window: string; focus?: boolean }) {
     term.loadAddon(
       new ClipboardAddon(undefined, {
         readText: () => "",
-        writeText: (_, text) => navigator.clipboard.writeText(text),
+        writeText: (_, text) => writeClipboard(text),
       }),
     );
     term.loadAddon(new WebLinksAddon((_, uri) => window.open(uri, "_blank", "noopener")));

@@ -172,7 +172,15 @@ export function Agents() {
                       >
                         <div class={cls("min-h-0", gone() && "overflow-hidden")}>
                           <div class="pb-3">
-                            <AgentCard agent={a} focused={focus() === i()} onFocus={() => setFocus(i())} replyRef={(el) => replies.set(a.key, el)} />
+                            <AgentCard
+                              agent={a}
+                              focused={focus() === i()}
+                              onFocus={() => setFocus(i())}
+                              replyRef={(el) => {
+                                replies.set(a.key, el);
+                                onCleanup(() => replies.get(a.key) === el && replies.delete(a.key));
+                              }}
+                            />
                           </div>
                         </div>
                       </div>

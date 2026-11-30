@@ -41,6 +41,7 @@ logo.src = "/favicon.svg";
 function drawFavicon(waiting: number, fill: string, ring: string) {
   const link = document.getElementById("favicon") as HTMLLinkElement;
   if (!waiting) {
+    logo.onload = null;
     link.href = "/favicon.svg";
     return;
   }

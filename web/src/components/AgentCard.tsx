@@ -1,4 +1,4 @@
-import { Show, createSignal } from "solid-js";
+import { Show, createSignal, onCleanup } from "solid-js";
 import type { Agent } from "../api";
 import { act, agentRoute, go, isBusy } from "../store";
 import { cls, modelName } from "../util";
@@ -70,7 +70,10 @@ export function AgentCard(p: { agent: Agent; focused?: boolean; onFocus?: () => 
             <div
               ref={(el) => {
                 const check = () => setMore(el.scrollHeight - el.scrollTop - el.clientHeight > 4);
-                queueMicrotask(() => new ResizeObserver(check).observe(el.firstElementChild ?? el));
+                // The box grows with its text up to max-h, so its own size tells when the text starts to overflow.
+                const ro = new ResizeObserver(check);
+                ro.observe(el);
+                onCleanup(() => ro.disconnect());
                 el.addEventListener("scroll", check, { passive: true });
               }}
               class={cls(

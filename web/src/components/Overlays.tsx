@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createSignal, on } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal, on } from "solid-js";
 import { confirmBox, dismiss, helpOpen, prefix, setConfirmBox, setHelpOpen, setPrefix, toasts } from "../store";
 import { cls } from "../util";
 import { Check, X } from "./icons";
@@ -19,6 +19,19 @@ export function Toasts() {
               {t.error ? <X size={10} stroke-width={3} /> : <Check size={10} stroke-width={3} />}
             </span>
             <span class="min-w-0 flex-1 break-words text-fg">{t.text}</span>
+            <Show when={t.action}>
+              {(a) => (
+                <button
+                  class="-my-0.5 shrink-0 rounded-md px-1.5 py-0.5 font-medium text-accent hover:bg-hover"
+                  onClick={() => {
+                    dismiss(t.id);
+                    a().run();
+                  }}
+                >
+                  {a().label}
+                </button>
+              )}
+            </Show>
             <button class="-mr-1 shrink-0 text-fg-3 hover:text-fg" onClick={() => dismiss(t.id)} aria-label="Dismiss">
               <X size={14} />
             </button>
@@ -87,39 +100,42 @@ export function Confirm() {
               </div>
             </Show>
             <Show when={c().input}>
-              {(i) => (
-                <>
-                  <input
-                    ref={field}
-                    value={text()}
-                    onInput={(e) => setText(e.currentTarget.value)}
-                    onKeyDown={(e) => e.key === "Enter" && confirm()}
-                    placeholder={i().placeholder}
-                    aria-label={i().placeholder}
-                    class="mt-3 h-8 w-full rounded-md border border-line-strong bg-panel px-2 font-mono text-sm outline-none placeholder:text-fg-3 focus:border-accent/60"
-                  />
-                  <Show when={i().suggest?.(text().trim()).length}>
-                    <div class="mt-2 max-h-52 overflow-y-auto rounded-lg border border-line bg-panel p-1" role="listbox">
-                      <For each={i().suggest!(text().trim())}>
-                        {(s) => (
-                          <button
-                            role="option"
-                            class="flex w-full items-baseline gap-3 rounded-md px-2 py-1 text-left text-fg-2 hover:bg-hover hover:text-fg"
-                            onClick={() => {
-                              setText(s.value);
-                              confirm();
-                            }}
-                          >
-                            <span class="min-w-0 truncate font-mono text-sm">{s.label}</span>
-                            <span class="ml-auto shrink-0 text-xs text-fg-3">{s.detail}</span>
-                          </button>
-                        )}
-                      </For>
-                    </div>
-                  </Show>
-                  <Show when={i().note}>{(note) => <p class="mt-1.5 text-sm text-fg-3">{note()(text().trim())}</p>}</Show>
-                </>
-              )}
+              {(i) => {
+                const suggestions = createMemo(() => i().suggest?.(text().trim()) ?? []);
+                return (
+                  <>
+                    <input
+                      ref={field}
+                      value={text()}
+                      onInput={(e) => setText(e.currentTarget.value)}
+                      onKeyDown={(e) => e.key === "Enter" && !e.isComposing && confirm()}
+                      placeholder={i().placeholder}
+                      aria-label={i().placeholder}
+                      class="mt-3 h-8 w-full rounded-md border border-line-strong bg-panel px-2 font-mono text-sm outline-none placeholder:text-fg-3 focus:border-accent/60"
+                    />
+                    <Show when={suggestions().length}>
+                      <div class="mt-2 max-h-52 overflow-y-auto rounded-lg border border-line bg-panel p-1" role="listbox">
+                        <For each={suggestions()}>
+                          {(s) => (
+                            <button
+                              role="option"
+                              class="flex w-full items-baseline gap-3 rounded-md px-2 py-1 text-left text-fg-2 hover:bg-hover hover:text-fg"
+                              onClick={() => {
+                                setText(s.value);
+                                confirm();
+                              }}
+                            >
+                              <span class="min-w-0 truncate font-mono text-sm">{s.label}</span>
+                              <span class="ml-auto shrink-0 text-xs text-fg-3">{s.detail}</span>
+                            </button>
+                          )}
+                        </For>
+                      </div>
+                    </Show>
+                    <Show when={i().note}>{(note) => <p class="mt-1.5 text-sm text-fg-3">{note()(text().trim())}</p>}</Show>
+                  </>
+                );
+              }}
             </Show>
             <div class="mt-5 flex justify-end gap-2">
               <Button variant="ghost" onClick={close}>

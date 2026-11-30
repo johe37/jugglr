@@ -582,7 +582,7 @@ export function Gitlab() {
 
   const onKey = (e: KeyboardEvent) => {
     if (e.defaultPrevented || modalOpen() || e.metaKey || chordMod(e)) return;
-    if ((e.target as HTMLElement).closest("input,textarea,[contenteditable],.xterm")) return;
+    if ((e.target as HTMLElement).closest("input,textarea,select,[contenteditable],.xterm")) return;
     const l = visible();
     const i = l.findIndex((x) => x.key === selected());
     const cur = current();
