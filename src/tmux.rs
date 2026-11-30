@@ -119,8 +119,27 @@ pub fn inside_hub_server() -> bool {
     !current.is_empty() && std::fs::canonicalize(current).map(|p| p.display().to_string()).ok() == Some(socket_path())
 }
 
+/// tmux on the server at socket (flag -L for a name, -S for a path), cut off so a hung server cannot stall the caller.
+fn tmux_raw<S: AsRef<std::ffi::OsStr>>(flag: &str, socket: &str, args: &[S]) -> Option<Output> {
+    Command::new("timeout").args(["5", "tmux", flag, socket]).args(args).output().ok()
+}
+
+/// tmux reads an argument that ends in ';' as the end of a command and drops the ';'; "\;" keeps it.
+fn keep_semicolon(arg: &str) -> String {
+    match arg.strip_suffix(';') {
+        Some(head) => format!("{head}\\;"),
+        None => arg.to_string(),
+    }
+}
+
+/// tmux expands formats such as #{...} and #(command) in names and start directories; "##" is a plain '#'.
+pub fn literal(s: &str) -> String {
+    s.replace('#', "##")
+}
+
 fn run(args: &[&str]) -> Option<Output> {
-    Command::new("tmux").arg("-L").arg(SOCKET_NAME).args(args).output().ok()
+    let args: Vec<String> = args.iter().map(|a| keep_semicolon(a)).collect();
+    tmux_raw("-L", SOCKET_NAME, &args)
 }
 
 fn check(out: Option<Output>) -> Result<(), String> {
@@ -272,9 +291,14 @@ pub fn source_config(config: &str, hub_key: &str) {
 
 /// Every pane on the hub server, including the hidden _hub and _pool sessions.
 pub fn list_all_panes() -> Vec<Pane> {
+    try_list_all_panes().unwrap_or_default()
+}
+
+/// None when tmux failed to answer, so the caller can tell that from a server without panes.
+pub fn try_list_all_panes() -> Option<Vec<Pane>> {
     let fmt = FIELDS.iter().map(|f| format!("#{{{f}}}")).collect::<Vec<_>>().join("\t");
-    let Some(out) = run(&["list-panes", "-a", "-F", &fmt]).filter(|o| o.status.success()) else { return vec![] };
-    String::from_utf8_lossy(&out.stdout)
+    let out = listing(run(&["list-panes", "-a", "-F", &fmt]))?;
+    let panes = String::from_utf8_lossy(&out)
         .lines()
         .filter_map(|line| {
             let p: Vec<&str> = line.split('\t').collect();
@@ -299,7 +323,25 @@ pub fn list_all_panes() -> Vec<Pane> {
                 created: p[18].parse().unwrap_or(0),
             })
         })
-        .collect()
+        .collect();
+    Some(panes)
+}
+
+/// The output of a listing; empty when no server runs on the socket, None when the server did not answer.
+fn listing(out: Option<Output>) -> Option<Vec<u8>> {
+    let out = out?;
+    if out.status.success() {
+        return Some(out.stdout);
+    }
+    let err = String::from_utf8_lossy(&out.stderr);
+    let gone = ["no server running", "No such file or directory", "Connection refused"].iter().any(|m| err.contains(m));
+    gone.then(Vec::new)
+}
+
+impl From<&Pane> for crate::state::LivePane {
+    fn from(p: &Pane) -> Self {
+        crate::state::LivePane { pane_id: p.pane_id.clone(), session: p.session.clone(), command: p.command.clone() }
+    }
 }
 
 /// Window name prefix of the pre-started Claude in the pool; the rest of the name is its path.
@@ -382,13 +424,14 @@ pub fn spawn_claude_spare(path: &str, next: bool, checkout: &(Option<String>, Op
 
 /// Make a starting Claude the spare to take for path.
 pub fn promote_claude(window_id: &str, path: &str) {
-    run(&["rename-window", "-t", window_id, &format!("{CLAUDE_SPARE}{path}")]);
+    run(&["rename-window", "-t", window_id, &literal(&format!("{CLAUDE_SPARE}{path}"))]);
 }
 
 fn spawn_in_pool(name: &str, path: &str, command: Option<&str>) -> Option<String> {
     crate::agent::require(command).ok()?;
     let target = format!("={POOL_SESSION}:");
-    let tail: Vec<&str> = ["-P", "-F", "#{window_id}", "-c", path, "-n", name].into_iter().chain(command).collect();
+    let (path, name) = (literal(path), literal(name));
+    let tail: Vec<&str> = ["-P", "-F", "#{window_id}", "-c", &path, "-n", &name].into_iter().chain(command).collect();
     // The pool session goes away with its last window, so create it when it is missing.
     let out = [vec!["new-window", "-d", "-t", &target], vec!["new-session", "-d", "-s", POOL_SESSION]]
         .into_iter()
@@ -405,19 +448,18 @@ pub fn hub_in_use() -> bool {
     !sessions.iter().any(|(s, _)| s == HUB_SESSION) || sessions.iter().any(|(_, n)| n != "0")
 }
 
-/// Pane ids on any tmux server, given its socket path, as (pane_id, session_name).
-pub fn live_panes(socket: &str) -> Vec<(String, String)> {
-    let Ok(out) = Command::new("tmux").args(["-S", socket, "list-panes", "-a", "-F", "#{pane_id}\t#{session_name}"]).output()
-    else {
-        return vec![];
-    };
-    if !out.status.success() {
-        return vec![];
-    }
-    String::from_utf8_lossy(&out.stdout)
+/// The panes on any tmux server, given its socket path; None when the server did not answer.
+pub fn panes_on(socket: &str) -> Option<Vec<crate::state::LivePane>> {
+    let out = listing(tmux_raw("-S", socket, &["list-panes", "-a", "-F", "#{pane_id}\t#{session_name}\t#{pane_current_command}"]))?;
+    let panes = String::from_utf8_lossy(&out)
         .lines()
-        .filter_map(|l| l.split_once('\t').map(|(a, b)| (a.to_string(), b.to_string())))
-        .collect()
+        .filter_map(|l| {
+            let mut f = l.splitn(3, '\t');
+            let (pane_id, session) = (f.next()?.to_string(), f.next()?.to_string());
+            Some(crate::state::LivePane { pane_id, session, command: f.next().unwrap_or("").to_string() })
+        })
+        .collect();
+    Some(panes)
 }
 
 pub fn list_sessions() -> Vec<String> {
@@ -428,8 +470,8 @@ pub fn list_sessions() -> Vec<String> {
 }
 
 pub fn unique_session_name(name: &str, taken: &[String]) -> String {
-    // tmux rejects '.' and ':' in session names.
-    let base: String = name.chars().map(|c| if c == '.' || c == ':' || c.is_whitespace() { '_' } else { c }).collect();
+    // tmux rejects '.' and ':' in session names, and '#' starts a format in some commands.
+    let base: String = name.chars().filter(|&c| c != '#').map(|c| if c == '.' || c == ':' || c.is_whitespace() { '_' } else { c }).collect();
     let base = base.trim_start_matches('_');
     let base = if base.is_empty() { "workspace" } else { base };
     let mut candidate = base.to_string();
@@ -453,7 +495,7 @@ fn chain(commands: &[Cmd]) -> Vec<String> {
         if !args.is_empty() {
             args.push(";".to_string());
         }
-        args.extend(c.iter().cloned());
+        args.extend(c.iter().map(|a| keep_semicolon(a)));
     }
     args
 }
@@ -472,9 +514,7 @@ fn run_and_switch(session: &str, commands: Vec<Cmd>) -> Res {
 }
 
 fn run_chain(commands: &[Cmd]) -> Result<(), String> {
-    let args = chain(commands);
-    let refs: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
-    check(run(&refs))
+    check(tmux_raw("-L", SOCKET_NAME, &chain(commands)))
 }
 
 pub fn switch_client(session: &str) -> Res {
@@ -513,16 +553,17 @@ fn create_commands(name: &str, path: &str, window: &str, command: Option<&str>, 
         cmd(&["set-option", "-t", &target, "@workspace_path", path]),
         cmd(&["set-option", "-t", &target, "@workspace_label", &shorten(path)]),
     ];
+    let (session, dir, window) = (literal(name), literal(path), literal(window));
     let mut out = match spare {
         // A session always starts with a window, so start with a cheap placeholder and swap in the spare.
         Some(spare) => vec![
-            cmd(&["new-session", "-d", "-s", name, "-c", path, "-n", "_placeholder", "cat"]),
+            cmd(&["new-session", "-d", "-s", &session, "-c", &dir, "-n", "_placeholder", "cat"]),
             cmd(&["move-window", "-s", spare, "-t", &target]),
             cmd(&["kill-window", "-t", &format!("={name}:_placeholder")]),
-            cmd(&["rename-window", "-t", spare, window]),
+            cmd(&["rename-window", "-t", spare, &window]),
         ],
         None => {
-            let mut c = cmd(&["new-session", "-d", "-s", name, "-c", path, "-n", window]);
+            let mut c = cmd(&["new-session", "-d", "-s", &session, "-c", &dir, "-n", &window]);
             c.extend(command.map(String::from));
             vec![c]
         }
@@ -560,9 +601,7 @@ pub fn ensure_workspace_with(path: &str, name: &str, window: &str, command: Opti
         return Ok(p.session.clone());
     }
     let name = emptied_at(&real).unwrap_or_else(|| unique_session_name(name, &taken_names()));
-    let args = chain(&create_commands(&name, path, window, command, None));
-    let refs: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
-    check(run(&refs))?;
+    run_chain(&create_commands(&name, path, window, command, None))?;
     Ok(name)
 }
 
@@ -581,9 +620,7 @@ pub fn open_checkout(dir: &str, name: &str, window: &str, command: Option<&str>,
         return Ok(format!("Opened {}", p.session));
     }
     let name = emptied_at(&real).unwrap_or_else(|| unique_session_name(name, &taken_names()));
-    let args = chain(&create_commands(&name, dir, window, command, None));
-    let refs: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
-    check(run(&refs))?;
+    run_chain(&create_commands(&name, dir, window, command, None))?;
     let _ = switch_client(&name);
     let Some(prompt) = prompt.filter(|_| command.is_some_and(|c| c == crate::agent::command())) else {
         return Ok(format!("Opened {name}"));
@@ -602,7 +639,7 @@ pub fn open_issue(path: &str, prompt: &str) -> Result<String, String> {
     let (command, name) = (crate::agent::command(), crate::agent::name());
     crate::agent::require(Some(&command))?;
     let session = ensure_workspace(path)?;
-    let out = run(&["new-window", "-P", "-F", "#{pane_id}", "-t", &format!("={session}:"), "-c", path, "-n", &name, &command]).ok_or("tmux not found")?;
+    let out = run(&["new-window", "-P", "-F", "#{pane_id}", "-t", &format!("={session}:"), "-c", &literal(path), "-n", &literal(&name), &command]).ok_or("tmux not found")?;
     if !out.status.success() {
         return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
     }
@@ -641,9 +678,15 @@ fn wait_for_quiet(pane: &str) -> bool {
 /// Wait until Claude in pane reports its first hook event: before that it drops typed input.
 fn wait_for_claude(pane: &str) -> bool {
     let dir = crate::hooks::events_dir();
+    // A little slack: the window opened just before this call.
+    let (since, socket) = (crate::state::now().saturating_sub(2), socket_path());
+    // Pane ids start over with a new tmux server, so an old event can name the same pane.
+    let ours = |v: &serde_json::Value| {
+        v["tmux_pane"] == pane && v["time"].as_u64().is_some_and(|t| t >= since) && v["tmux"].as_str().is_some_and(|s| canonical(s) == socket)
+    };
     for _ in 0..100 {
         let started = std::fs::read_dir(&dir).into_iter().flatten().flatten().any(|e| {
-            std::fs::read(e.path()).ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok()).is_some_and(|v| v["tmux_pane"] == pane)
+            std::fs::read(e.path()).ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok()).is_some_and(|v| ours(&v))
         });
         if started {
             // shortcut: the input box appears a moment after SessionStart; wait for the prompt on screen if typing still gets lost.
@@ -669,14 +712,14 @@ pub fn new_window(session: &str, cwd: &str, name: &str, command: Option<&str>, s
         // Switch only after the spare is in, so a failing switch never starts a second window.
         let moved = run_chain(&[
             cmd(&["move-window", "-s", spare, "-t", &format!("={session}:")]),
-            cmd(&["rename-window", "-t", spare, name]),
+            cmd(&["rename-window", "-t", spare, &literal(name)]),
             cmd(&["select-window", "-t", spare]),
         ]);
         if moved.is_ok() {
             return run_and_switch(session, vec![]);
         }
     }
-    let mut c = cmd(&["new-window", "-t", &format!("={session}:"), "-c", cwd, "-n", name]);
+    let mut c = cmd(&["new-window", "-t", &format!("={session}:"), "-c", &literal(cwd), "-n", &literal(name)]);
     c.extend(command.map(String::from));
     run_and_switch(session, vec![c])
 }
@@ -729,7 +772,8 @@ pub fn open_window(session: &str, cwd: &str, name: &str, command: Option<&str>) 
         run_chain(&create_commands(session, &path, name, command, None))?;
         return call(&["display-message", "-p", "-t", &target, "#{window_id}"]);
     }
-    let mut args = vec!["new-window", "-d", "-P", "-F", "#{window_id}", "-t", &target, "-c", cwd, "-n", name];
+    let (cwd, name) = (literal(cwd), literal(name));
+    let mut args = vec!["new-window", "-d", "-P", "-F", "#{window_id}", "-t", &target, "-c", &cwd, "-n", &name];
     args.extend(command);
     call(&args)
 }
@@ -782,7 +826,7 @@ pub fn move_window(session: &str, window_id: &str, before: Option<&str>) -> Resu
 
 pub fn rename_session(session: &str, new: &str) -> Res {
     if emptied(session).is_none() {
-        simple(&["rename-session", "-t", &format!("={session}"), new])?;
+        simple(&["rename-session", "-t", &format!("={session}"), &literal(new)])?;
     }
     crate::kept::rename(session, new);
     Ok(())
@@ -797,7 +841,8 @@ pub fn hide_hub_status() {
 }
 
 fn on_socket(socket: &str, args: &[&str]) -> Result<(), String> {
-    check(Command::new("tmux").arg("-S").arg(socket).args(args).output().ok())
+    let args: Vec<String> = args.iter().map(|a| keep_semicolon(a)).collect();
+    check(tmux_raw("-S", socket, &args))
 }
 
 /// Type text into a pane and press Enter, as if the user wrote it.
@@ -810,7 +855,6 @@ pub fn send_text(socket: &str, pane: &str, text: &str) -> Result<(), String> {
 
 /// Type text into a pane without pressing Enter.
 pub fn type_text(socket: &str, pane: &str, text: &str) -> Result<(), String> {
-    // Its own call: tmux reads a trailing ';' in any argument as a command separator and drops it.
     on_socket(socket, &["send-keys", "-t", pane, "-l", "--", text])
 }
 
@@ -933,5 +977,12 @@ mod tests {
     #[test]
     fn chain_separates_commands() {
         assert_eq!(chain(&[cmd(&["a", "b"]), cmd(&["c"])]), ["a", "b", ";", "c"]);
+        assert_eq!(chain(&[cmd(&["a", "x;"]), cmd(&[";"])]), ["a", "x\\;", ";", "\\;"]);
+    }
+
+    #[test]
+    fn names_keep_hashes_out_of_formats() {
+        assert_eq!(literal("x#(touch y)#S"), "x##(touch y)##S");
+        assert_eq!(unique_session_name("a#{b}", &[]), "a{b}");
     }
 }

@@ -139,7 +139,7 @@ pub fn reopen(c: &ClosedWorkspace, dir: &str) -> Result<String, String> {
     for w in &c.windows {
         if w.kind == "shell" {
             if let Some(first) = spare_shell.take() {
-                let _ = tmux::call(&["rename-window", "-t", &first, &w.name]);
+                let _ = tmux::call(&["rename-window", "-t", &first, &tmux::literal(&w.name)]);
                 continue;
             }
         }

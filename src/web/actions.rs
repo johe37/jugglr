@@ -216,7 +216,7 @@ fn check_kind(kind: &str) -> Result<String, String> {
 fn window(session: &str, path: &str, name: &str, command: Option<&str>) -> Result<String, String> {
     if let Some(spare) = tmux::spare_for(path, command) {
         let moved = tmux::call(&["move-window", "-d", "-s", &spare, "-t", &format!("={session}:")])
-            .and_then(|_| tmux::call(&["rename-window", "-t", &spare, name]));
+            .and_then(|_| tmux::call(&["rename-window", "-t", &spare, &tmux::literal(name)]));
         if moved.is_ok() {
             return Ok(spare);
         }
@@ -479,7 +479,7 @@ pub fn run(hub: &Hub, action: Action) -> Result<Done, String> {
                 Some(p) => match tmux::spare_for(&path, Some(&command)) {
                     Some(spare) => {
                         tmux::call(&["move-window", "-d", "-s", &spare, "-t", &format!("={session}:")])?;
-                        tmux::call(&["rename-window", "-t", &spare, &name])?;
+                        tmux::call(&["rename-window", "-t", &spare, &tmux::literal(&name)])?;
                         let pane = tmux::call(&["display-message", "-p", "-t", &spare, "#{pane_id}"])?;
                         tmux::send_text(&tmux::socket_path(), &pane, &one_line(p))?;
                         spare

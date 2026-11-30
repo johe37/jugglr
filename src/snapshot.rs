@@ -11,7 +11,7 @@ use crate::config::{Config, Section};
 use crate::git::{GitCache, GitStatus, load_dir_cache, save_dir_cache, scan_dirs};
 use crate::hooks::events_dir;
 use crate::screens::{ScreenCache, log_path, screens_dir};
-use crate::state::{Live, Session, Status, live_claudes, load_sessions, transcript_for};
+use crate::state::{Live, LivePane, Session, Status, live_claudes, load_sessions_from, transcript_for};
 use crate::theme::{colors, css};
 use crate::tmux::{self, Pane};
 use crate::transcript::{Transcript, TranscriptCache};
@@ -507,12 +507,15 @@ impl Collector {
             self.hub_seen = Instant::now();
         }
         let seen = self.hub_seen.elapsed() < UNSEEN;
-        let all_panes = tmux::list_all_panes();
+        let listed = tmux::try_list_all_panes();
+        // A server that did not answer keeps its sessions as they were, instead of marking them all stale.
+        let hub_panes: Option<Vec<LivePane>> =
+            listed.as_ref().map(|ps| ps.iter().map(|p| LivePane { pane_id: p.pane_id.clone(), session: p.session.clone(), command: p.command.clone() }).collect());
+        let all_panes = listed.unwrap_or_default();
         let panes: Vec<&Pane> = all_panes.iter().filter(|p| !p.session.starts_with('_')).collect();
-        let hub_panes: Vec<(String, String)> = all_panes.iter().map(|p| (p.pane_id.clone(), p.session.clone())).collect();
         let hub_socket = self.hub_socket.clone();
-        let live = |socket: &str| if tmux::canonical(socket) == hub_socket { hub_panes.clone() } else { tmux::live_panes(socket) };
-        let sessions = load_sessions(live, self.cfg.stale_minutes);
+        let live = |socket: &str| if tmux::canonical(socket) == hub_socket { hub_panes.clone() } else { tmux::panes_on(socket) };
+        let sessions = load_sessions_from(live, self.cfg.stale_minutes);
 
         let on_hub = |s: &Session| s.tmux_socket.as_deref().is_some_and(|sock| tmux::canonical(sock) == hub_socket);
         let in_hub: HashMap<String, Session> = sessions

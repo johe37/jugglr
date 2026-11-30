@@ -118,9 +118,26 @@ fn read_event(path: PathBuf) -> Option<Session> {
     })
 }
 
+const SHELLS: [&str; 8] = ["bash", "zsh", "fish", "sh", "dash", "ksh", "tcsh", "nu"];
+
+/// Session ids of the Claudes running now.
+fn running_ids() -> Vec<String> {
+    live_claudes().into_iter().map(|l| l.session_id).collect()
+}
+
+/// A pane alive on some tmux server.
+#[derive(Clone, Debug)]
+pub struct LivePane {
+    pub pane_id: String,
+    pub session: String,
+    /// Empty when unknown.
+    pub command: String,
+}
+
 /// Read the latest event of every session and mark dead ones stale.
-/// `live_panes(socket)` returns (pane_id, tmux_session) for the panes alive on that tmux server.
-pub fn load_sessions(live_panes: impl Fn(&str) -> Vec<(String, String)>, stale_minutes: f64) -> Vec<Session> {
+/// `live_panes(socket)` lists the panes alive on that tmux server, or None when it did not answer:
+/// its sessions then keep their status, since a hung server is no proof that they are gone.
+pub fn load_sessions_from(live_panes: impl Fn(&str) -> Option<Vec<LivePane>>, stale_minutes: f64) -> Vec<Session> {
     let now = now();
     let Ok(rd) = std::fs::read_dir(events_dir()) else { return vec![] };
     let mut sessions: Vec<Session> = rd
@@ -140,16 +157,28 @@ pub fn load_sessions(live_panes: impl Fn(&str) -> Vec<(String, String)>, stale_m
         }
     }
 
-    let mut live_cache: HashMap<String, HashMap<String, String>> = HashMap::new();
+    let mut live_cache: HashMap<String, Option<HashMap<String, LivePane>>> = HashMap::new();
+    let mut running: Option<Vec<String>> = None;
     for s in sessions.iter_mut().filter(|s| s.status.alive()) {
         match (&s.tmux_socket, &s.tmux_pane) {
             (Some(sock), Some(pane)) => {
-                let live = live_cache.entry(sock.clone()).or_insert_with(|| live_panes(sock).into_iter().collect());
+                let live = live_cache
+                    .entry(sock.clone())
+                    .or_insert_with(|| live_panes(sock).map(|ps| ps.into_iter().map(|p| (p.pane_id.clone(), p)).collect()));
                 let newest = &newest_in_pane[&(sock.clone(), pane.clone())].1;
                 // A pane runs one Claude at a time, so older sessions in it are dead.
+                if *newest != s.session_id {
+                    s.status = Status::Stale;
+                    continue;
+                }
+                let Some(live) = live else { continue };
                 match live.get(pane) {
-                    Some(tmux_session) if *newest == s.session_id => s.tmux_session = Some(tmux_session.clone()),
-                    _ => s.status = Status::Stale,
+                    // Claude typed into a shell leaves the pane alive when it crashes, and sends no SessionEnd.
+                    Some(p) if SHELLS.contains(&p.command.as_str()) && !running.get_or_insert_with(running_ids).contains(&s.session_id) => {
+                        s.status = Status::Stale
+                    }
+                    Some(p) => s.tmux_session = Some(p.session.clone()),
+                    None => s.status = Status::Stale,
                 }
             }
             _ if now.saturating_sub(s.timestamp) as f64 > stale_minutes * 60.0 => s.status = Status::Stale,
