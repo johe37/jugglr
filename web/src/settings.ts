@@ -49,9 +49,12 @@ export const [showTokens, setShowTokens] = setting<boolean>("show-tokens", true)
 /** Empty uses the theme's own accent. */
 export const [accentColor, setAccentColor] = setting<string>("accent-color", "", (v) => v === "" || /^#[0-9a-f]{6}$/i.test(v as string));
 
+/** Review work, not settings: Claude's findings and the files marked as viewed per MR. */
+const KEPT_ON_RESET = ["findings:", "mr-viewed:"];
+
 export function resetBrowserSettings() {
   try {
-    localStorage.clear();
+    for (const key of Object.keys(localStorage)) if (!KEPT_ON_RESET.some((p) => key.startsWith(p))) localStorage.removeItem(key);
   } catch {
     /* ignore */
   }

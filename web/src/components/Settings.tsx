@@ -454,7 +454,7 @@ export function Settings() {
                   onClick={() =>
                     ask({
                       title: "Reset settings?",
-                      body: "It forgets all settings, the theme, the layout and the last shown windows. The page then loads again.",
+                      body: "It forgets all settings, the theme, the layout and the last shown windows. Claude's review findings and the files you marked as viewed stay. The page then loads again.",
                       confirm: "Reset",
                       danger: true,
                       run: resetBrowserSettings,
