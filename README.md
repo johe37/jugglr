@@ -4,6 +4,20 @@
 
 One place for your Claude Code sessions and the terminals around them.
 
+## Why jugglr
+
+An IDE gives each repo its own window with its own agent. jugglr turns that around: one hub
+for every repo and every agent you run.
+
+- **One place.** All workspaces in one list, sorted by who needs you. You do not hunt
+  through windows to find the agent that waits.
+- **Nothing lives in the UI.** Agents and terminals run in tmux. Close the hub, the browser
+  or the SSH session, and the work goes on.
+- **Many ways in.** The terminal hub, a tmux popup and the web app show the same agents
+  at the same time.
+
+## Features
+
 - **Workspaces.** A workspace is a directory with its Claude sessions, shells and editors. The
   hub lists them, the ones that need you first, with each agent's status and what it does now.
 - **Status from hooks.** Claude Code hooks report each agent's status at once: working, waiting
