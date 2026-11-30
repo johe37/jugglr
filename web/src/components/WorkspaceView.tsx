@@ -10,7 +10,7 @@ import { FilePane, FileTree, setFindFile, type Mark } from "./FileView";
 import { Commits, amendFor, setAmendFor } from "./Commits";
 import { Conversation } from "./Conversation";
 import { ArrowDown, ArrowUp, Bot, Check, Hand, Done, More, Branch, Chat, External, File, FileDiff, Layers, Maximize, Minimize, Minus, PanelRight, Pipeline, Plus, Refresh, Rename, Terminal as TermIcon, Trash, Undo, X } from "./icons";
-import { Badge, Button, Edge, Empty, IconButton, MenuButton, Spinner, StatusDot, StatusPill, kindIcon, SectionTitle, Resizer } from "./ui";
+import { Badge, Button, Edge, Empty, IconButton, MenuButton, Spinner, StatusDot, StatusPill, WindowIcon, kindIcon, SectionTitle, Resizer } from "./ui";
 import { focus, panelFiles, panelWidth, setPanelFiles, showNav, showPanel, toggleFocus, togglePanel } from "../layout";
 import { agentView, lastAgentView, setLastAgentView, tabsMode } from "../settings";
 
@@ -971,11 +971,8 @@ export function WorkspaceView(p: { name: string; window: string | null }) {
                       onAuxClick={(e) => e.button === 1 && closeWindow(win)}
                       title={`${win.command} · Alt+${i() + 1}`}
                     >
-                      <span class={cls("text-fg-3", active() && "text-accent")}>{kindIcon(win)}</span>
+                      <WindowIcon status={a()?.status} icon={kindIcon(win)} size={14} active={active()} />
                       <span class="max-w-[16rem] truncate">{a()?.title ?? win.running ?? win.name}</span>
-                      <Show when={a()}>
-                        <StatusDot status={a()!.status} size={7} />
-                      </Show>
                       <Show when={diffs().find((d) => diffId(d) === backTo(p.name, win.id))}>
                         {(d) => (
                           <button

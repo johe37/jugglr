@@ -7,7 +7,7 @@ import { MOD, alive, cls, tokens, until, worst } from "../util";
 import { Bot, Branch, Chart, Chat, ChevronDown, Cog, File, FileDiff, Folder, Git, Keyboard, PanelLeft, Plus, Search, X } from "./icons";
 import { stored, toggleNav } from "../layout";
 import { attention } from "../gitlab";
-import { IconButton, Spinner, StatusDot, kindIcon, SectionTitle, Ago } from "./ui";
+import { IconButton, Spinner, StatusDot, WindowIcon, kindIcon, SectionTitle, Ago } from "./ui";
 
 const [showClosed, setShowClosed] = stored("show-closed", false);
 const toggleClosed = () => setShowClosed(!showClosed());
@@ -356,13 +356,8 @@ export function Sidebar(p: { onNavigate?: () => void }) {
                                 aria-current={on() ? "page" : undefined}
                                 class="flex h-full min-w-0 flex-1 items-center gap-2 pl-2 pr-1"
                               >
-                                <span class={cls("shrink-0", on() ? "text-accent" : "text-fg-3")}>{kindIcon(win, 13)}</span>
+                                <WindowIcon status={a()?.status} icon={kindIcon(win, 13)} size={13} active={on()} />
                                 <span class="min-w-0 flex-1 truncate">{a()?.title ?? win.running ?? win.name}</span>
-                                <Show when={a()}>
-                                  <span class="group-hover/win:hidden group-focus-within/win:hidden">
-                                    <StatusDot status={a()!.status} size={6} />
-                                  </span>
-                                </Show>
                               </a>
                               <button
                                 class="hidden size-5 shrink-0 place-items-center rounded text-fg-3 hover:bg-hover hover:text-danger group-hover/win:grid group-focus-within/win:grid"
@@ -470,18 +465,13 @@ export function Sidebar(p: { onNavigate?: () => void }) {
                     aria-current={on() ? "page" : undefined}
                     class="flex min-w-0 flex-1 items-center gap-2.5 py-1.5 pl-2.5 pr-1"
                   >
-                    <Chat size={13} class={cls("shrink-0", on() ? "text-accent" : "text-fg-3")} />
+                    <WindowIcon status={a()?.status} icon={<Chat size={13} />} size={13} active={on()} />
                     <div class="min-w-0 flex-1">
                       <div class={cls("truncate text-base", on() ? "text-fg" : "text-fg-2 group-hover:text-fg")}>{a()?.title ?? win.name}</div>
                       <Show when={a()}>
                         <div class="truncate text-xs text-fg-3"><Ago ts={a()!.timestamp} suffix /></div>
                       </Show>
                     </div>
-                    <Show when={a()}>
-                      <span class="group-hover:hidden group-focus-within:hidden">
-                        <StatusDot status={a()!.status} size={7} />
-                      </span>
-                    </Show>
                   </a>
                   <button
                     class="hidden size-5 shrink-0 place-items-center rounded text-fg-3 hover:bg-hover hover:text-danger group-hover:grid group-focus-within:grid"

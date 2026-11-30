@@ -45,6 +45,19 @@ export function StatusDot(p: { status: Status | null; size?: number; class?: str
   );
 }
 
+/** A window's leading icon: an agent shows its status in the icon's place, like a browser tab's spinner. */
+export function WindowIcon(p: { status?: Status; icon: JSX.Element; size: number; active?: boolean }) {
+  return (
+    <Show when={p.status} fallback={<span class={cls("grid shrink-0 place-items-center", p.active ? "text-accent" : "text-fg-3")}>{p.icon}</span>}>
+      {(s) => (
+        <span class="grid shrink-0 place-items-center" style={{ width: `${p.size}px`, height: `${p.size}px` }}>
+          <StatusDot status={s()} size={Math.round(p.size / 2)} />
+        </span>
+      )}
+    </Show>
+  );
+}
+
 export function StatusPill(p: { status: Status; class?: string; title?: string }) {
   return (
     <span
