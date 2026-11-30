@@ -27,7 +27,8 @@ interface Saved {
   seen?: string;
 }
 
-const BLOCK = new RegExp("```" + FINDINGS_LANG + "[^\\n]*\\n([\\s\\S]*?)```", "g");
+// The closing fence starts a line: a finding's body may quote ``` inline.
+const BLOCK = new RegExp("```" + FINDINGS_LANG + "[^\\n]*\\n([\\s\\S]*?)^[ \\t]*```", "gm");
 
 function hash(s: string): string {
   let h = 5381;
