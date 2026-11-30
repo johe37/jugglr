@@ -108,9 +108,10 @@ body {
   border-radius: 6px;
 }
 
-/* Text fields show focus on their own frame. */
+/* Text fields show focus on their own frame. A container focused from code, like a dialog, shows none. */
 input:focus-visible,
-textarea:focus-visible {
+textarea:focus-visible,
+[tabindex="-1"]:focus-visible {
   outline: none;
 }
 
