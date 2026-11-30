@@ -28,9 +28,21 @@ const FILE_TONE: Record<string, string> = { M: "text-waiting", A: "text-add", D:
 const REF_TONE: Record<string, string> = {
   head: "bg-accent-soft text-accent",
   local: "bg-hover text-fg-2",
-  remote: "bg-working-soft text-working",
-  tag: "bg-waiting-soft text-waiting",
+  remote: "bg-hover text-fg-3",
+  tag: "bg-hover text-fg-2",
 };
+
+/** A branch and its remote twin on the same commit show as one chip, with the remotes named after it. */
+function chips(refs: Ref[]): { ref: Ref; remotes: string[] }[] {
+  const local = new Set(refs.filter(([k]) => k === "head" || k === "local").map(([, n]) => n));
+  const twin = (r: Ref) => r[0] === "remote" && local.has(r[1].slice(r[1].indexOf("/") + 1));
+  return refs
+    .filter((r) => !twin(r))
+    .map((ref) => ({
+      ref,
+      remotes: ref[0] === "head" || ref[0] === "local" ? refs.filter((r) => twin(r) && r[1].slice(r[1].indexOf("/") + 1) === ref[1]).map(([, n]) => n.slice(0, n.indexOf("/"))) : [],
+    }));
+}
 
 const LANE = 10;
 /** The node is level with the title's middle. */
@@ -527,14 +539,17 @@ export function Commits(p: { ws: Workspace }) {
                 </div>
                 <Show when={c.refs?.length}>
                   <div class="mb-0.5 ml-6 flex flex-wrap gap-1">
-                    <For each={c.refs}>
-                      {(r) => (
+                    <For each={chips(c.refs as Ref[])}>
+                      {({ ref: r, remotes }) => (
                         <button
-                          class={cls("max-w-full truncate rounded px-1 font-mono text-xs leading-4 hover:brightness-110", REF_TONE[r[0]] ?? REF_TONE.local)}
-                          title={r[0] === "tag" ? `Tag ${r[1]}: show its history` : `Show ${r[1]}`}
-                          onClick={() => browse(r as Ref)}
+                          class={cls("inline-flex max-w-full rounded px-1 font-mono text-xs leading-4 hover:brightness-110", REF_TONE[r[0]] ?? REF_TONE.local)}
+                          title={r[0] === "tag" ? `Tag ${r[1]}: show its history` : `Show ${r[1]}${remotes.length ? `, also on ${remotes.join(", ")}` : ""}`}
+                          onClick={() => browse(r)}
                         >
-                          {r[0] === "tag" ? `# ${r[1]}` : r[1]}
+                          <span class="truncate">{r[0] === "tag" ? `# ${r[1]}` : r[1]}</span>
+                          <Show when={remotes.length}>
+                            <span class="shrink-0 whitespace-pre opacity-60"> · {remotes.join(" · ")}</span>
+                          </Show>
                         </button>
                       )}
                     </For>
