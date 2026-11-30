@@ -78,6 +78,7 @@ Press `n` to open your first workspace, then `c` to start Claude in it.
 - [Using the hub](docs/usage.md): workspaces, agents, the panel, the picker, every key and the mouse
 - [GitLab](docs/gitlab.md): merge requests, review threads, reviews and issues
 - [The web app](docs/web.md): the hub in the browser
+- [The desktop app](docs/desktop.md): the web app in a window, for a hub on another machine over ssh
 - [Configuration](docs/configuration.md): every setting, and which sections the list shows
 - [How it works](docs/how-it-works.md): hooks, tmux, previews, restart and stop
 - [Development](docs/development.md): tests, the demo and releases

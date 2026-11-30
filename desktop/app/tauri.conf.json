@@ -1,0 +1,39 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "jugglr",
+  "version": "0.14.0",
+  "identifier": "app.jugglr.desktop",
+  "build": {
+    "frontendDist": "../ui"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "label": "main",
+        "title": "jugglr",
+        "width": 460,
+        "height": 580,
+        "minWidth": 360,
+        "minHeight": 400
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["app", "dmg"],
+    "category": "DeveloperTool",
+    "icon": ["icons/icon.png", "icons/icon.icns"],
+    "resources": {
+      "../../target/dist/VERSION": "linux/VERSION",
+      "../../target/dist/jugglr-x86_64-linux.tar.gz": "linux/jugglr-x86_64-linux.tar.gz",
+      "../../target/dist/jugglr-aarch64-linux.tar.gz": "linux/jugglr-aarch64-linux.tar.gz"
+    },
+    "macOS": {
+      "minimumSystemVersion": "12.0"
+    }
+  }
+}

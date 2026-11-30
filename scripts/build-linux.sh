@@ -20,6 +20,8 @@ for arch in x86_64 aarch64; do
     tar -czf "$OUT/jugglr-$arch-linux.tar.gz" -C "target/$target/release" jugglr
 done
 
+sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1 > "$OUT/VERSION"
+
 cd "$OUT"
 if command -v sha256sum >/dev/null; then
     sha256sum jugglr-*-linux.tar.gz > SHA256SUMS

@@ -1,0 +1,15 @@
+[package]
+name = "jugglr-desktop"
+version = "0.14.0"
+edition = "2024"
+description = "The jugglr web app in a window of its own, here or on another machine over ssh"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+jugglr-remote = { path = "../remote" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = { version = "2", features = [] }
+tauri-plugin-opener = "2"

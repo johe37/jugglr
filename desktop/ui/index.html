@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>jugglr</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #0b0d12; --panel: #12151c; --raised: #1a1e27; --line: #252a35;
+    --fg: #e6eaf2; --fg-2: #a9b1c2; --fg-3: #6b7385;
+    --accent: #7aa2ff; --ok: #5fd38d; --warn: #f2c14e; --bad: #ff6b6b;
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      color-scheme: light;
+      --bg: #f6f7f9; --panel: #ffffff; --raised: #eef0f4; --line: #dde1e8;
+      --fg: #14171f; --fg-2: #4a5263; --fg-3: #8a92a3;
+      --accent: #2f5fd0; --ok: #1f9d55; --warn: #b7791f; --bad: #d64545;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 20px 16px; background: var(--bg); color: var(--fg);
+    font: 13px/1.45 -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
+    -webkit-user-select: none; user-select: none; cursor: default;
+  }
+  header { display: flex; align-items: center; gap: 10px; margin: 0 4px 18px; }
+  header img { width: 28px; height: 28px; }
+  header h1 { font-size: 15px; font-weight: 600; margin: 0; }
+  header span { color: var(--fg-3); }
+  h2 { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--fg-3); margin: 0 4px 6px; }
+  ul { list-style: none; margin: 0 0 18px; padding: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  li { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-top: 1px solid var(--line); }
+  li:first-child { border-top: 0; }
+  li:hover { background: var(--raised); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--line); flex: none; }
+  .connected .dot { background: var(--ok); }
+  .connecting .dot, .reconnecting .dot { background: var(--warn); animation: pulse 1s ease-in-out infinite alternate; }
+  .failed .dot { background: var(--bad); }
+  @keyframes pulse { to { opacity: .35; } }
+  .name { font-weight: 500; }
+  .text { color: var(--fg-3); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .failed .text { color: var(--bad); white-space: normal; -webkit-user-select: text; user-select: text; }
+  .info { flex: 1; min-width: 0; }
+  button {
+    font: inherit; border: 1px solid var(--line); background: var(--raised); color: var(--fg);
+    border-radius: 6px; padding: 4px 12px; cursor: pointer; flex: none;
+  }
+  button:hover { border-color: var(--fg-3); }
+  li button + button { margin-left: -4px; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  form { display: flex; gap: 8px; }
+  input {
+    flex: 1; min-width: 0; font: inherit; color: var(--fg); background: var(--panel);
+    border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; outline: none;
+  }
+  input:focus { border-color: var(--accent); }
+  .empty { color: var(--fg-3); padding: 12px; }
+  .banner { background: var(--panel); border: 1px solid var(--warn); border-radius: 8px; padding: 10px 12px; margin-bottom: 18px; }
+  .banner p { margin: 0 0 8px; }
+  .banner div { display: flex; gap: 8px; }
+  .error { color: var(--bad); margin: 6px 4px 0; min-height: 1em; }
+</style>
+</head>
+<body>
+<header>
+  <img src="logo.png" alt="">
+  <h1>jugglr</h1>
+  <span>Connect to a machine</span>
+</header>
+
+<div id="hooks" class="banner" hidden>
+  <p>Claude Code on <b id="hooks-host"></b> has no jugglr hooks, so agents show no status. Add them to <code>~/.claude/settings.json</code> there?</p>
+  <div><button id="hooks-yes" class="primary">Add hooks</button><button id="hooks-no">Not now</button></div>
+</div>
+
+<h2>Hosts</h2>
+<ul id="hosts"><li class="empty">Reading ~/.ssh/config…</li></ul>
+
+<h2>Other host</h2>
+<form id="other">
+  <input id="other-host" placeholder="user@host" autocomplete="off" spellcheck="false">
+  <button class="primary">Connect</button>
+</form>
+<p id="error" class="error"></p>
+
+<script src="main.js"></script>
+</body>
+</html>

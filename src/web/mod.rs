@@ -276,13 +276,22 @@ async fn shutdown() {
     }
 }
 
-fn cookie_token(headers: &HeaderMap) -> Option<&str> {
+/// Browsers share cookies across ports. Behind a socket, each tunnel has its own port, so the name holds it:
+/// two hosts open in one browser keep their own tokens.
+fn cookie_name(host: &str, port: Option<u16>) -> String {
+    match (port, host.rsplit_once(':')) {
+        (None, Some((_, p))) => format!("{COOKIE}_{p}"),
+        _ => COOKIE.to_string(),
+    }
+}
+
+fn cookie_token<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
     headers
         .get_all(header::COOKIE)
         .iter()
         .filter_map(|v| v.to_str().ok())
         .flat_map(|v| v.split(';'))
-        .find_map(|kv| kv.trim().strip_prefix(COOKIE)?.strip_prefix('='))
+        .find_map(|kv| kv.trim().strip_prefix(name)?.strip_prefix('='))
 }
 
 fn same_token(a: &str, b: &str) -> bool {
@@ -306,12 +315,13 @@ async fn guard(State(hub): State<Arc<Hub>>, req: Request, next: Next) -> Respons
     if is_install_asset(req.uri().path()) {
         return next.run(req).await;
     }
+    let name = cookie_name(host, hub.port);
     let query: HashMap<String, String> = req.uri().query().map(|q| url_decode_query(q)).unwrap_or_default();
     if let Some(t) = query.get("token") {
         if !same_token(t, &hub.token) {
             return (StatusCode::UNAUTHORIZED, "Wrong token").into_response();
         }
-        let cookie = format!("{COOKIE}={}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000", hub.token);
+        let cookie = format!("{name}={}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000", hub.token);
         return Response::builder()
             .status(StatusCode::SEE_OTHER)
             .header(header::LOCATION, local_path(req.uri().path()))
@@ -319,7 +329,7 @@ async fn guard(State(hub): State<Arc<Hub>>, req: Request, next: Next) -> Respons
             .body(Body::empty())
             .unwrap();
     }
-    if !cookie_token(headers).is_some_and(|t| same_token(t, &hub.token)) {
+    if !cookie_token(headers, &name).is_some_and(|t| same_token(t, &hub.token)) {
         return (StatusCode::UNAUTHORIZED, [(header::CONTENT_TYPE, "text/html; charset=utf-8")], LOCKED).into_response();
     }
     if req.method() == axum::http::Method::POST && headers.get("x-jugglr").is_none() {
@@ -720,9 +730,17 @@ mod tests {
     fn finds_the_token_among_cookies() {
         let mut h = HeaderMap::new();
         h.insert(header::COOKIE, HeaderValue::from_static("other=1; jugglr=abc; x=y"));
-        assert_eq!(cookie_token(&h), Some("abc"));
+        assert_eq!(cookie_token(&h, "jugglr"), Some("abc"));
         h.insert(header::COOKIE, HeaderValue::from_static("jugglrx=abc"));
-        assert_eq!(cookie_token(&h), None);
+        assert_eq!(cookie_token(&h, "jugglr"), None);
+        h.insert(header::COOKIE, HeaderValue::from_static("jugglr=old; jugglr_7421=abc"));
+        assert_eq!(cookie_token(&h, "jugglr_7421"), Some("abc"));
+    }
+
+    #[test]
+    fn names_the_cookie_by_port_behind_a_socket() {
+        assert_eq!(cookie_name("127.0.0.1:7420", Some(7420)), "jugglr");
+        assert_eq!(cookie_name("127.0.0.1:7421", None), "jugglr_7421");
     }
 
     #[test]

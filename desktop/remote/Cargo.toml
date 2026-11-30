@@ -1,0 +1,8 @@
+[package]
+name = "jugglr-remote"
+version = "0.14.0"
+edition = "2024"
+description = "Connects the jugglr desktop app to a hub on another machine over ssh"
+
+[dependencies]
+serde_json = "1.0.154"

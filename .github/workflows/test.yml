@@ -12,3 +12,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --locked
+      - name: Test the desktop app's connection
+        run: |
+          sudo apt-get install -y tmux
+          cargo build --locked
+          cd desktop && cargo test --locked

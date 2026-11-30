@@ -1,0 +1,5 @@
+[workspace]
+resolver = "3"
+members = ["remote", "app"]
+# The app needs WebKitGTK to build on Linux; the connection logic and its tests do not.
+default-members = ["remote"]
