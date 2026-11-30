@@ -311,10 +311,11 @@ export function FilePane(p: { target: DiffTarget; changed: boolean; onClose: () 
     queueMicrotask(() => (scroller.scrollTop = scrolls.get(diffId(p.target)) ?? 0));
   });
   const onKey = (e: KeyboardEvent) => {
-    if (!sel() || e.ctrlKey || e.metaKey || e.altKey) return;
-    if (e.key === "Escape") setSel(null);
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === "e" && startable()) editAt(false);
+    else if (!sel()) return;
+    else if (e.key === "Escape") setSel(null);
     else if ((e.key === "a" && agent()) || (e.key === "n" && startable())) askAbout(false, e.key === "n");
-    else if (e.key === "e" && startable()) editAt(false);
     else return;
     e.preventDefault();
     e.stopPropagation();
@@ -333,9 +334,9 @@ export function FilePane(p: { target: DiffTarget; changed: boolean; onClose: () 
           </Button>
         </Show>
         <Show when={startable()}>
-          <IconButton label="Open in $EDITOR" onClick={() => editAt(true)}>
-            <Code size={15} />
-          </IconButton>
+          <Button size="sm" variant="secondary" onClick={() => editAt(true)} kbd="e" title="Open the file in $EDITOR">
+            <Code size={13} /> Edit
+          </Button>
         </Show>
         <MenuButton
           label={`Ask ${agentLabel()} about this file`}
