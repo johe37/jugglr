@@ -43,17 +43,30 @@ struct Grouped(String);
 
 impl Drop for Grouped {
     fn drop(&mut self) {
-        let _ = tmux::call(&["kill-session", "-t", &format!("={}", self.0)]);
+        let name = std::mem::take(&mut self.0);
+        tokio::task::spawn_blocking(move || {
+            let _ = tmux::call(&["kill-session", "-t", &format!("={name}")]);
+        });
     }
+}
+
+/// The hub has only two async workers, and a busy tmux would stall them all.
+async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
+    tokio::task::spawn_blocking(f).await.map_err(|e| e.to_string())?
 }
 
 async fn serve(socket: WebSocket, session: &str, window: &str, cols: u16, rows: u16) -> Result<(), String> {
     let name = format!("_web{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
-    tmux::call(&["new-session", "-d", "-s", &name, "-t", &format!("={session}")])?;
+    let (n, s) = (name.clone(), session.to_string());
+    blocking(move || tmux::call(&["new-session", "-d", "-s", &n, "-t", &format!("={s}")])).await?;
     let grouped = Grouped(name.clone());
-    // The page has its own window tabs; tmux's bar would only repeat them.
-    tmux::call(&["set-option", "-t", &format!("={name}:"), "status", "off"])?;
-    tmux::call(&["select-window", "-t", &format!("={name}:{window}")])?;
+    let (n, w) = (name.clone(), window.to_string());
+    blocking(move || {
+        // The page has its own window tabs; tmux's bar would only repeat them.
+        tmux::call(&["set-option", "-t", &format!("={n}:"), "status", "off"])?;
+        tmux::call(&["select-window", "-t", &format!("={n}:{w}")])
+    })
+    .await?;
 
     let pty = native_pty_system();
     let pair = pty.openpty(PtySize { rows, cols, pixel_width: 0, pixel_height: 0 }).map_err(|e| e.to_string())?;
@@ -123,7 +136,9 @@ async fn serve(socket: WebSocket, session: &str, window: &str, cols: u16, rows: 
         }
     }
     let _ = child.kill();
-    let _ = child.wait();
-    drop(grouped);
+    tokio::task::spawn_blocking(move || {
+        let _ = child.wait();
+        drop(grouped);
+    });
     Ok(())
 }
