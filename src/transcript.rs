@@ -80,9 +80,16 @@ pub fn flatten(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// The last n chars of s. A cut text starts at the next line, or else the next word, after an ellipsis.
 fn tail(s: &str, n: usize) -> String {
     let count = s.chars().count();
-    s.chars().skip(count.saturating_sub(n)).collect()
+    if count <= n {
+        return s.to_string();
+    }
+    let cut: String = s.chars().skip(count - n).collect();
+    let near = |c: char| cut.char_indices().take(n / 4).find(|&(_, x)| x == c).map(|(i, _)| i + 1);
+    let start = near('\n').or_else(|| near(' ')).unwrap_or(0);
+    format!("…{}", cut[start..].trim_start())
 }
 
 fn apply(t: &mut Transcript, r: &Value) {
@@ -204,6 +211,13 @@ impl TranscriptCache {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn tail_starts_at_a_line_or_word() {
+        assert_eq!(tail("short", 10), "short");
+        assert_eq!(tail("intro line\nbody text here", 16), "…body text here");
+        assert_eq!(tail("one two three four", 12), "…three four");
+    }
 
     #[test]
     fn reads_prompts_titles_and_tools() {
