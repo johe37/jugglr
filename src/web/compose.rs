@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use axum::body::Bytes;
@@ -52,7 +53,7 @@ const MAX_ENTRIES: usize = 2_000;
 pub async fn entries(State(hub): State<Arc<Hub>>, Query(q): Query<std::collections::HashMap<String, String>>) -> Response {
     let Some(path) = agent_path(&hub, q.get("agent")) else { return (StatusCode::NOT_FOUND, "Unknown agent").into_response() };
     let dir = resolve(&path, q.get("dir").map(String::as_str).unwrap_or(""));
-    let r = tokio::task::spawn_blocking(move || list(&dir)).await;
+    let r = tokio::task::spawn_blocking(move || if allowed(&dir, Path::new(&path)) { list(&dir) } else { vec![] }).await;
     Json(json!({"entries": r.unwrap_or_default()})).into_response()
 }
 
@@ -64,6 +65,12 @@ fn resolve(base: &str, dir: &str) -> PathBuf {
     } else {
         Path::new(base).join(dir)
     }
+}
+
+/// Only your home and the agent's directory: the page must not browse the whole machine.
+fn allowed(dir: &Path, agent: &Path) -> bool {
+    let Ok(dir) = dir.canonicalize() else { return false };
+    [home(), agent.to_path_buf()].iter().filter_map(|r| r.canonicalize().ok()).any(|r| dir.starts_with(r))
 }
 
 fn list(dir: &Path) -> Vec<Value> {
@@ -157,8 +164,9 @@ fn save(data: &[u8], ext: &str) -> Result<String, String> {
     let dir = state_dir().join("uploads");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     forget_old(&dir);
+    static N: AtomicU32 = AtomicU32::new(0);
     let ms = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
-    let path: PathBuf = dir.join(format!("paste-{ms}.{ext}"));
+    let path: PathBuf = dir.join(format!("paste-{ms}-{}.{ext}", N.fetch_add(1, Ordering::Relaxed)));
     std::fs::write(&path, data).map_err(|e| e.to_string())?;
     Ok(path.to_string_lossy().into_owned())
 }
@@ -183,6 +191,14 @@ mod tests {
         assert_eq!(resolve("/repo", "~"), home());
         assert_eq!(resolve("/repo", "/etc/"), PathBuf::from("/etc/"));
         assert_eq!(resolve("/repo", "../x/"), PathBuf::from("/repo/../x/"));
+    }
+
+    #[test]
+    fn lists_only_home_and_the_agent_dir() {
+        let agent = Path::new("/");
+        assert!(allowed(&home(), Path::new("/nonexistent")));
+        assert!(!allowed(Path::new("/etc"), Path::new("/nonexistent")));
+        assert!(allowed(Path::new("/etc"), agent));
     }
 
     #[test]

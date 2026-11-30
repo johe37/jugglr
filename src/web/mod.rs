@@ -100,19 +100,21 @@ impl Drop for Viewer {
 }
 
 /// The token stays the same across restarts, so a bookmarked link keeps working.
-fn token() -> String {
+fn token() -> Result<String, String> {
     let path = state_dir().join("web-token");
     if let Ok(t) = std::fs::read_to_string(&path) {
         let t = t.trim();
         if t.len() >= 32 && t.chars().all(|c| c.is_ascii_hexdigit()) {
-            return t.to_string();
+            return Ok(t.to_string());
         }
     }
     let mut bytes = [0u8; 24];
-    if let Ok(mut f) = std::fs::File::open("/dev/urandom") {
-        use std::io::Read;
-        let _ = f.read_exact(&mut bytes);
-    }
+    std::fs::File::open("/dev/urandom")
+        .and_then(|mut f| {
+            use std::io::Read;
+            f.read_exact(&mut bytes)
+        })
+        .map_err(|e| format!("cannot make a token from /dev/urandom: {e}"))?;
     let t: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
     let _ = std::fs::create_dir_all(state_dir());
     use std::os::unix::fs::OpenOptionsExt;
@@ -120,10 +122,17 @@ fn token() -> String {
         use std::io::Write;
         let _ = f.write_all(t.as_bytes());
     }
-    t
+    Ok(t)
 }
 
 pub fn run(mut cfg: Config, port: u16, open: bool) -> ExitCode {
+    let token = match token() {
+        Ok(t) => t,
+        Err(e) => {
+            eprintln!("jugglr: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
     cfg.passive = true;
     term::sweep();
     let screens = Arc::default();
@@ -147,7 +156,7 @@ pub fn run(mut cfg: Config, port: u16, open: bool) -> ExitCode {
             }
         };
         let port = listener.local_addr().map(|a| a.port()).unwrap_or(port);
-        let hub = Arc::new(Hub { snap: RwLock::default(), cmd: Mutex::new(cmd), token: token(), port, state: state_tx, events, asked: AtomicU64::new(0), served: watch::channel(0).0, viewers: Mutex::new(0) });
+        let hub = Arc::new(Hub { snap: RwLock::default(), cmd: Mutex::new(cmd), token, port, state: state_tx, events, asked: AtomicU64::new(0), served: watch::channel(0).0, viewers: Mutex::new(0) });
 
         let bridge = Arc::clone(&hub);
         std::thread::spawn(move || {
@@ -169,6 +178,9 @@ pub fn run(mut cfg: Config, port: u16, open: bool) -> ExitCode {
                 });
                 bridge.served.send_replace(served);
             }
+            // The collector only stops when it panicked; the page would show frozen state.
+            eprintln!("jugglr: the state collector stopped");
+            std::process::exit(1);
         });
 
         let url = format!("http://127.0.0.1:{port}/?token={}", hub.token);
@@ -257,7 +269,7 @@ async fn guard(State(hub): State<Arc<Hub>>, req: Request, next: Next) -> Respons
         let cookie = format!("{COOKIE}={}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000", hub.token);
         return Response::builder()
             .status(StatusCode::SEE_OTHER)
-            .header(header::LOCATION, req.uri().path())
+            .header(header::LOCATION, local_path(req.uri().path()))
             .header(header::SET_COOKIE, cookie)
             .body(Body::empty())
             .unwrap();
@@ -269,6 +281,11 @@ async fn guard(State(hub): State<Arc<Hub>>, req: Request, next: Next) -> Respons
         return (StatusCode::FORBIDDEN, "Missing header").into_response();
     }
     next.run(req).await
+}
+
+/// The path as a redirect target on this server: `//host` would leave it.
+fn local_path(path: &str) -> String {
+    format!("/{}", path.trim_start_matches(['/', '\\']))
 }
 
 fn is_install_asset(path: &str) -> bool {
@@ -305,6 +322,10 @@ fn decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
+/// Markdown from transcripts and GitLab goes into the page as HTML; this keeps any script it slips in from running.
+/// data: is for the favicon drawn with a badge, inline styles for xterm and Solid.
+const CSP: &str = "default-src 'self'; connect-src 'self' ws: wss:; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; script-src 'self'; worker-src 'self' blob:";
+
 async fn asset(uri: Uri) -> Response {
     let path = uri.path().trim_start_matches('/');
     let (file, path) = match Assets::get(path) {
@@ -318,13 +339,15 @@ async fn asset(uri: Uri) -> Response {
     let mime = mime_guess::from_path(path).first_or_octet_stream();
     // Vite puts a content hash in every asset name.
     let cache = if path.starts_with("assets/") { "public, max-age=31536000, immutable" } else { "no-cache" };
-    Response::builder()
+    let mut res = Response::builder()
         .header(header::CONTENT_TYPE, HeaderValue::from_str(mime.as_ref()).unwrap())
         .header(header::CACHE_CONTROL, cache)
         .header("x-content-type-options", "nosniff")
-        .header("referrer-policy", "no-referrer")
-        .body(Body::from(file.data.into_owned()))
-        .unwrap()
+        .header("referrer-policy", "no-referrer");
+    if mime == mime_guess::mime::TEXT_HTML {
+        res = res.header(header::CONTENT_SECURITY_POLICY, CSP);
+    }
+    res.body(Body::from(file.data.into_owned())).unwrap()
 }
 
 async fn events_ws(ws: WebSocketUpgrade, State(hub): State<Arc<Hub>>) -> Response {
@@ -667,6 +690,14 @@ mod tests {
         assert_eq!(state_message(&parts("1", "[]"), &mut sent).as_deref(), Some(r#"{"type":"state","data":{"a":1,"b":[]}}"#));
         assert_eq!(state_message(&parts("1", "[]"), &mut sent), None);
         assert_eq!(state_message(&parts("1", "[2]"), &mut sent).as_deref(), Some(r#"{"type":"state","data":{"b":[2]}}"#));
+    }
+
+    #[test]
+    fn redirects_only_on_this_server() {
+        assert_eq!(local_path("/"), "/");
+        assert_eq!(local_path("/agents"), "/agents");
+        assert_eq!(local_path("//evil.example"), "/evil.example");
+        assert_eq!(local_path("/\\evil.example"), "/evil.example");
     }
 
     #[test]

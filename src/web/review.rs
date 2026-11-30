@@ -48,10 +48,17 @@ pub fn reviewed(key: &str) -> Option<String> {
 }
 
 pub fn mark_reviewed(key: &str, head: &str) {
+    // Actions run in parallel: two reviews finished at once must both stay.
+    static LOCK: Mutex<()> = Mutex::new(());
+    let _lock = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut all = reviewed_all();
     all.insert(key.to_string(), Value::from(head));
-    let _ = std::fs::create_dir_all(crate::config::state_dir());
-    let _ = std::fs::write(reviewed_file(), Value::Object(all).to_string());
+    let dir = crate::config::state_dir();
+    let _ = std::fs::create_dir_all(&dir);
+    let tmp = dir.join(format!(".reviewed.{}", std::process::id()));
+    if std::fs::write(&tmp, Value::Object(all).to_string()).is_ok() {
+        let _ = std::fs::rename(&tmp, reviewed_file());
+    }
 }
 
 pub fn is_sha(s: &str) -> bool {

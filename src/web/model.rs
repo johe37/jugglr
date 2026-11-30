@@ -1,7 +1,8 @@
 //! The JSON the page renders, built from a Snapshot.
 
 use std::collections::{HashMap, HashSet};
-use std::process::Command;
+use std::io::Read;
+use std::process::{Command, Stdio};
 
 use serde_json::{Value, json};
 
@@ -315,6 +316,60 @@ fn git_out(cwd: &str, args: &[&str]) -> Option<String> {
     matches!(out.status.code(), Some(0 | 1)).then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
+fn spawn_git(cwd: &str, secs: &str, args: &[&str]) -> Option<std::process::Child> {
+    Command::new("timeout")
+        .args([secs, "git", "-c", "core.quotePath=false", "-C", cwd])
+        .args(args)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()
+}
+
+/// Stop git once it printed more than we use: closing the pipe ends git with SIGPIPE.
+fn stop(mut child: std::process::Child, out: impl Read) {
+    drop(out);
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+/// Like git_out, but reads at most MAX_DIFF + 1 bytes, so a huge diff is not read whole only to be cut.
+fn git_diff_out(cwd: &str, args: &[&str]) -> Option<String> {
+    let mut child = spawn_git(cwd, "5", args)?;
+    let mut out = child.stdout.take()?.take(MAX_DIFF as u64 + 1);
+    let mut buf = Vec::new();
+    let _ = out.read_to_end(&mut buf);
+    if buf.len() > MAX_DIFF {
+        stop(child, out);
+        return Some(String::from_utf8_lossy(&buf).into_owned());
+    }
+    let status = child.wait().ok()?;
+    matches!(status.code(), Some(0 | 1)).then(|| String::from_utf8_lossy(&buf).into_owned())
+}
+
+/// Pass each record of git's output, split at \x1e, to f until it returns false. Err when git ran out of time first.
+fn git_records(cwd: &str, args: &[&str], mut f: impl FnMut(&str) -> bool) -> Result<(), String> {
+    use std::io::BufRead;
+    let mut child = spawn_git(cwd, "10", args).ok_or("Could not run git")?;
+    let mut out = std::io::BufReader::new(child.stdout.take().ok_or("Could not run git")?);
+    let mut rec = Vec::new();
+    loop {
+        rec.clear();
+        if !matches!(out.read_until(0x1e, &mut rec), Ok(1..)) {
+            break;
+        }
+        if !f(&String::from_utf8_lossy(rec.strip_suffix(&[0x1e]).unwrap_or(&rec))) {
+            stop(child, out);
+            return Ok(());
+        }
+    }
+    match child.wait() {
+        // timeout's code when it stopped git.
+        Ok(s) if s.code() == Some(124) => Err("git took more than 10 s; showing what it found by then".into()),
+        _ => Ok(()),
+    }
+}
+
 pub(super) fn toplevel(path: &str) -> Option<String> {
     git_out(path, &["rev-parse", "--show-toplevel"]).map(|r| r.trim().to_string()).filter(|r| !r.is_empty())
 }
@@ -386,25 +441,31 @@ pub fn commits(path: &str, q: &LogQuery) -> Value {
             args.extend([skip.as_str(), n.as_str()]);
         }
         args.extend(["--end-of-options", range]);
-        let out = git_out(&root, &args).unwrap_or_default();
-        let mut list: Vec<Value> = out
-            .split('\x1e')
-            .filter_map(|rec| {
-                let f: Vec<&str> = rec.split('\x1f').collect();
-                let [sha, short, title, body, author, ct, refs, parents] = f[..] else { return None };
-                if let Some(s) = &search {
-                    if ![title, body, author].iter().any(|t| t.to_lowercase().contains(s.as_str())) && !sha.starts_with(s.as_str()) {
-                        return None;
-                    }
+        let parse = |rec: &str| {
+            let f: Vec<&str> = rec.split('\x1f').collect();
+            let [sha, short, title, body, author, ct, refs, parents] = f[..] else { return None };
+            if let Some(s) = &search {
+                if ![title, body, author].iter().any(|t| t.to_lowercase().contains(s.as_str())) && !sha.starts_with(s.as_str()) {
+                    return None;
                 }
-                Some(json!({"sha": sha, "short": short, "title": title, "message": body.trim(), "author": author, "created": ct.parse::<u64>().unwrap_or(0), "refs": decorations(refs.trim()), "parents": parents.split_whitespace().collect::<Vec<_>>()}))
-            })
-            .skip(if search.is_some() { q.skip } else { 0 })
-            .take(q.limit + 1)
-            .collect();
+            }
+            Some(json!({"sha": sha, "short": short, "title": title, "message": body.trim(), "author": author, "created": ct.parse::<u64>().unwrap_or(0), "refs": decorations(refs.trim()), "parents": parents.split_whitespace().collect::<Vec<_>>()}))
+        };
+        // A search reads the history only until it has the page and one more.
+        let mut skip = if search.is_some() { q.skip } else { 0 };
+        let mut list = vec![];
+        let r = git_records(&root, &args, |rec| {
+            let Some(c) = parse(rec) else { return true };
+            if skip > 0 {
+                skip -= 1;
+                return true;
+            }
+            list.push(c);
+            list.len() <= q.limit
+        });
         let more = list.len() > q.limit;
         list.truncate(q.limit);
-        (list, more)
+        (list, more, r.err())
     };
     // Counted on the first-parent line: on the default branch, a merged MR is one commit.
     let base = base_branch(&root, rev);
@@ -413,10 +474,10 @@ pub fn commits(path: &str, q: &LogQuery) -> Value {
     let count = |range: &str| git_out(&root, &["rev-list", "--first-parent", "--count", "--end-of-options", range]).and_then(|s| s.trim().parse::<u64>().ok()).unwrap_or(0);
     if q.behind {
         let Some(b) = base else { return json!({"commits": [], "more": false}) };
-        let (list, more) = log(&format!("{rev}..{b}"));
-        return json!({"commits": list, "more": more, "base": b});
+        let (list, more, error) = log(&format!("{rev}..{b}"));
+        return json!({"commits": list, "more": more, "base": b, "error": error});
     }
-    let (mut list, more) = log(rev);
+    let (mut list, more, error) = log(rev);
     let own = base.map(|b| shas(&format!("{b}..{rev}"))).unwrap_or_default();
     let own: HashSet<&str> = own.lines().collect();
     let unpushed = git_out(&root, &["rev-list", "-n", "1000", "--end-of-options", &format!("{rev}@{{upstream}}..{rev}")]).unwrap_or_default();
@@ -427,7 +488,7 @@ pub fn commits(path: &str, q: &LogQuery) -> Value {
         c["unpushed"] = json!(unpushed.contains(sha.as_str()));
     }
     let (ahead, behind) = base.map_or((0, 0), |b| (count(&format!("{b}..{rev}")), count(&format!("{rev}..{b}"))));
-    json!({"commits": list, "more": more, "base": base, "ahead": ahead, "behind": behind})
+    json!({"commits": list, "more": more, "base": base, "ahead": ahead, "behind": behind, "error": error})
 }
 
 /// The files one commit changes, as [status letter, path], against its first parent.
@@ -481,23 +542,33 @@ pub fn diff(path: &str, file: Option<&str>, commit: Option<&str>, side: Side) ->
         Side::Staged => &["diff", "--cached", "--no-color"],
         Side::Unstaged => &["diff", "--no-color"],
     };
-    let new_file = |f: &str| git_out(&root, &["diff", "--no-color", "--no-index", "--", "/dev/null", f]).unwrap_or_default();
+    let new_file = |f: &str| {
+        // A big untracked file, such as a log or a dump, would only be cut off.
+        let size = std::fs::symlink_metadata(std::path::Path::new(&root).join(f)).map_or(0, |m| m.len());
+        if size > MAX_DIFF as u64 {
+            return String::new();
+        }
+        git_diff_out(&root, &["diff", "--no-color", "--no-index", "--", "/dev/null", f]).unwrap_or_default()
+    };
     let mut text = match (commit, file) {
         (Some(sha), f) => {
             let mut args = vec!["show", "--no-color", "--format=", "--first-parent", sha];
             args.extend(f.map(|f| ["--", f]).into_iter().flatten());
-            git_out(&root, &args).unwrap_or_default()
+            git_diff_out(&root, &args).unwrap_or_default()
         }
         (None, Some(f)) => {
-            let tracked = git_out(&root, &[base, &["--", f]].concat()).unwrap_or_default();
+            let tracked = git_diff_out(&root, &[base, &["--", f]].concat()).unwrap_or_default();
             let untracked = if side == Side::Staged { String::new() } else { git_out(&root, &["ls-files", "--others", "--exclude-standard", "--", f]).unwrap_or_default() };
             if tracked.is_empty() && !untracked.trim().is_empty() { new_file(f) } else { tracked }
         }
         (None, None) => {
-            let mut all = git_out(&root, base).unwrap_or_default();
+            let mut all = git_diff_out(&root, base).unwrap_or_default();
             if side != Side::Staged {
                 let untracked = git_out(&root, &["ls-files", "--others", "--exclude-standard"]).unwrap_or_default();
                 for f in untracked.lines().take(50) {
+                    if all.len() > MAX_DIFF {
+                        break;
+                    }
                     all.push_str(&new_file(f));
                 }
             }
@@ -623,6 +694,8 @@ mod tests {
         let found = commits(p, &LogQuery { search: Some("ADD A"), ..q(0, 50) });
         assert_eq!(found["commits"].as_array().unwrap().len(), 1, "search ignores case");
         assert_eq!(commits(p, &LogQuery { search: Some("T"), ..q(0, 50) })["commits"].as_array().unwrap().len(), 3, "the author matches");
+        let page = commits(p, &LogQuery { search: Some("T"), ..q(1, 1) });
+        assert_eq!((titles(&page), &page["more"]), (vec!["add a".to_string()], &json!(true)));
         let sha = commits(p, &q(1, 1))["commits"][0]["sha"].as_str().unwrap().to_string();
         assert_eq!(commit_files(p, &sha), json!([["A", "a.txt"]]));
         let d = diff(p, None, Some(&sha), Side::All);
