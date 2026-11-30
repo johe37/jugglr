@@ -127,7 +127,12 @@ export function Reply(p: { agent: Agent; placeholder?: string; ref?: (el: HTMLTe
   createEffect(
     on(
       () => p.agent.key,
-      (k) => {
+      (k, prev) => {
+        // A new agent is keyed by its window until its session starts; keep what was typed meanwhile.
+        if (prev?.startsWith("window:") && !loadDraft(k)) {
+          saveDraft(k, loadDraft(prev));
+          saveDraft(prev, "");
+        }
         const v = loadDraft(k);
         setTextNow(v);
         area.value = v;
