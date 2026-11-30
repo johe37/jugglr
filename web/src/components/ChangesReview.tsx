@@ -253,12 +253,16 @@ export function DiffPane(p: { target: DiffTarget; onClose: () => void }) {
   const commit = () => p.target.commit ?? null;
   const [diff, { refetch }] = createResource(
     () => p.target,
-    (d) => {
+    async (d) => {
       const q = (d.commit ? `&commit=${d.commit.sha}` : "") + (d.file ? `&file=${encodeURIComponent(d.file)}` : "") + (d.stage ? `&stage=${d.stage}` : "");
-      return getJSON<{ diff: string }>(`/api/diff?path=${encodeURIComponent(d.path)}${q}`);
+      return { ...(await getJSON<{ diff: string }>(`/api/diff?path=${encodeURIComponent(d.path)}${q}`)), id: diffId(d) };
     },
   );
-  const files = createMemo(() => parseUnified(diff.latest?.diff ?? ""));
+  // diff.latest holds the last target's diff until the new one loads.
+  const files = createMemo(() => {
+    const d = diff.latest;
+    return parseUnified(d?.id === diffId(p.target) ? d.diff : "");
+  });
   // A refresh keeps the old diff on screen, so the scroll position stays.
   const [refreshing, setRefreshing] = createSignal(false);
   const refresh = () => {
