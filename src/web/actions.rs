@@ -15,8 +15,17 @@ use crate::tmux::{self, Fail};
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Action {
-    Approve { agent: String },
-    Deny { agent: String },
+    /// pending_tool is the tool call the page showed; the hub refuses when the agent asks about another one now.
+    Approve {
+        agent: String,
+        #[serde(default)]
+        pending_tool: Option<serde_json::Value>,
+    },
+    Deny {
+        agent: String,
+        #[serde(default)]
+        pending_tool: Option<serde_json::Value>,
+    },
     Reply { agent: String, text: String },
     /// Type text into the agent's input without sending it.
     Type { agent: String, text: String },
@@ -154,6 +163,15 @@ fn res(r: tmux::Res) -> Result<(), String> {
 
 fn agent(hub: &Hub, key: &str) -> Result<Agent, String> {
     hub.snapshot().agents.iter().find(|a| a.key == key).cloned().ok_or_else(|| "This agent is gone".to_string())
+}
+
+/// Whether the agent's permission prompt is about the tool call seen: the {name, input} the snapshot sends, or only its name.
+fn asks_for(a: &Agent, seen: &serde_json::Value) -> bool {
+    let Some(now) = a.session.as_ref().and_then(|s| s.pending_tool.as_ref()) else { return false };
+    match seen {
+        serde_json::Value::String(name) => now["name"].as_str() == Some(name.as_str()),
+        _ => now == seen,
+    }
 }
 
 fn target(a: &Agent) -> Result<(String, String), String> {
@@ -294,17 +312,22 @@ fn forget_gitlab(hub: &Hub, path: Option<&str>) {
 
 pub fn run(hub: &Hub, action: Action) -> Result<Done, String> {
     match action {
-        Action::Approve { agent: key } | Action::Deny { agent: key } if !agent(hub, &key)?.needs_permission() => {
+        Action::Approve { agent: key, .. } | Action::Deny { agent: key, .. } if !agent(hub, &key)?.needs_permission() => {
             Err("This agent no longer asks for permission".into())
         }
-        Action::Approve { agent: key } => {
+        Action::Approve { agent: key, pending_tool: Some(seen) } | Action::Deny { agent: key, pending_tool: Some(seen) }
+            if !asks_for(&agent(hub, &key)?, &seen) =>
+        {
+            Err("The agent asks for something else now".into())
+        }
+        Action::Approve { agent: key, .. } => {
             let a = agent(hub, &key)?;
             let (sock, pane) = target(&a)?;
             // Enter takes the highlighted "Yes" in Claude Code's permission dialog.
             tmux::send_key(&sock, &pane, "Enter")?;
             Ok(said(format!("Approved → {}", a.title())))
         }
-        Action::Deny { agent: key } => {
+        Action::Deny { agent: key, .. } => {
             let a = agent(hub, &key)?;
             let (sock, pane) = target(&a)?;
             tmux::send_key(&sock, &pane, "Escape")?;

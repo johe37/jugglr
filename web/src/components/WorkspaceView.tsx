@@ -33,11 +33,11 @@ function PermissionBar(p: { agent: Agent }) {
           disabled={!a().reachable}
           title={a().reachable ? undefined : "Answer it in its own terminal"}
           loading={isBusy(`approve:${a().key}`)}
-          onClick={() => act({ type: "approve", agent: a().key }, { key: `approve:${a().key}` })}
+          onClick={() => act({ type: "approve", agent: a().key, pending_tool: a().pending_tool }, { key: `approve:${a().key}` })}
         >
           <Check size={14} stroke-width={2.25} /> Approve
         </Button>
-        <Button size="sm" disabled={!a().reachable} loading={isBusy(`deny:${a().key}`)} onClick={() => act({ type: "deny", agent: a().key }, { key: `deny:${a().key}` })}>
+        <Button size="sm" disabled={!a().reachable} loading={isBusy(`deny:${a().key}`)} onClick={() => act({ type: "deny", agent: a().key, pending_tool: a().pending_tool }, { key: `deny:${a().key}` })}>
           <X size={14} /> Deny
         </Button>
       </div>

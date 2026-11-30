@@ -14,8 +14,8 @@ const GENERIC = /^\S+ is waiting for your input\.?$/;
 /** A waiting agent with everything needed to answer it without leaving the agents view. */
 export function AgentCard(p: { agent: Agent; focused?: boolean; onFocus?: () => void; replyRef?: (el: HTMLTextAreaElement) => void }) {
   const a = () => p.agent;
-  const approve = () => act({ type: "approve", agent: a().key }, { key: `approve:${a().key}` });
-  const deny = () => act({ type: "deny", agent: a().key }, { key: `deny:${a().key}` });
+  const approve = () => act({ type: "approve", agent: a().key, pending_tool: a().pending_tool }, { key: `approve:${a().key}` });
+  const deny = () => act({ type: "deny", agent: a().key, pending_tool: a().pending_tool }, { key: `deny:${a().key}` });
   const [more, setMore] = createSignal(false);
   return (
     <article

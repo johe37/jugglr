@@ -23,7 +23,16 @@ export function Agents() {
   // Oldest first: the agent that has waited longest gets answered first.
   const waiting = createMemo(() => filtered().filter((a) => a.status === "waiting").sort((a, b) => a.timestamp - b.timestamp));
   const working = () => store.live().filter((a) => a.status === "working").length;
-  const [focus, setFocus] = createSignal(0);
+  // Focus follows the agent, not the position, so a reordered list never moves what a/d act on.
+  const [focusKey, setFocusKey] = createSignal<string | null>(null);
+  let lastFocus = 0;
+  const focus = createMemo(() => {
+    const w = waiting();
+    const i = w.findIndex((a) => a.key === focusKey());
+    if (i >= 0) return (lastFocus = i);
+    return Math.min(lastFocus, Math.max(0, w.length - 1));
+  });
+  const setFocus = (i: number) => setFocusKey(waiting()[i]?.key ?? null);
   const replies = new Map<string, HTMLTextAreaElement>();
 
   // An answered card folds away instead of vanishing, so you see which one went.
@@ -46,7 +55,8 @@ export function Agents() {
   });
 
   createEffect(() => {
-    if (focus() >= waiting().length) setFocus(Math.max(0, waiting().length - 1));
+    const key = waiting()[focus()]?.key ?? null;
+    if (key !== focusKey()) setFocusKey(key);
   });
 
   const current = () => waiting()[focus()];
@@ -58,17 +68,17 @@ export function Agents() {
     switch (e.key) {
       case "j":
       case "ArrowDown":
-        setFocus((f) => Math.min(f + 1, waiting().length - 1));
+        setFocus(Math.min(focus() + 1, waiting().length - 1));
         break;
       case "k":
       case "ArrowUp":
-        setFocus((f) => Math.max(f - 1, 0));
+        setFocus(Math.max(focus() - 1, 0));
         break;
       case "a":
-        if (a?.needs_permission) act({ type: "approve", agent: a.key }, { key: `approve:${a.key}` });
+        if (a?.needs_permission) act({ type: "approve", agent: a.key, pending_tool: a.pending_tool }, { key: `approve:${a.key}` });
         break;
       case "d":
-        if (a?.needs_permission) act({ type: "deny", agent: a.key }, { key: `deny:${a.key}` });
+        if (a?.needs_permission) act({ type: "deny", agent: a.key, pending_tool: a.pending_tool }, { key: `deny:${a.key}` });
         break;
       case "m":
         if (a && !a.needs_permission) act({ type: "mark_done", agent: a.key });

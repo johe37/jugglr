@@ -320,8 +320,8 @@ export type ConversationItem =
 export type LineOp = "stage" | "unstage" | "discard";
 
 export type Action =
-  | { type: "approve"; agent: string }
-  | { type: "deny"; agent: string }
+  | { type: "approve"; agent: string; pending_tool?: PendingTool | null }
+  | { type: "deny"; agent: string; pending_tool?: PendingTool | null }
   | { type: "reply"; agent: string; text: string }
   | { type: "type"; agent: string; text: string }
   | { type: "interrupt"; agent: string }

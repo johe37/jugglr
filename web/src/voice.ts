@@ -68,9 +68,9 @@ async function send(key: string, text: string) {
   const ask = a.needs_permission;
   const r =
     ask && YES.test(text)
-      ? await act({ type: "approve", agent: key })
+      ? await act({ type: "approve", agent: key, pending_tool: a.pending_tool })
       : ask && NO.test(text)
-        ? await act({ type: "deny", agent: key })
+        ? await act({ type: "deny", agent: key, pending_tool: a.pending_tool })
         : await act({ type: "reply", agent: key, text }, { key: `reply:${key}` });
   // Otherwise the next turn ends with voiceTurn, which speaks and listens again.
   if (!r.ok || (ask && NO.test(text))) listen(key);
