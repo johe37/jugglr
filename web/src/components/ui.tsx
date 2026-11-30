@@ -1,4 +1,4 @@
-import { For, Show, createSignal, onCleanup, splitProps, type JSX } from "solid-js";
+import { For, Show, createEffect, createSignal, on, onCleanup, splitProps, type JSX } from "solid-js";
 import { Dynamic, Portal } from "solid-js/web";
 import type { Status, Win } from "../api";
 import { STATUS, age, cls, tokens } from "../util";
@@ -20,6 +20,9 @@ export function kindIcon(w: Win, size = 14) {
 export function StatusDot(p: { status: Status | null; size?: number; class?: string }) {
   const meta = () => (p.status ? STATUS[p.status] : null);
   const size = () => p.size ?? 8;
+  // An agent that starts to wait pulses twice, so the change catches the eye. Not on the first render.
+  const [ping, setPing] = createSignal(false);
+  createEffect(on(() => p.status, (s, prev) => s === "waiting" && prev !== undefined && prev !== "waiting" && setPing(true)));
   return (
     <Show
       when={p.status !== "working"}
@@ -38,7 +41,9 @@ export function StatusDot(p: { status: Status | null; size?: number; class?: str
           background: meta()?.color ?? "transparent",
           color: meta()?.color,
           border: p.status ? undefined : "1.5px solid var(--line-strong)",
+          animation: ping() ? "pulse-dot 1.6s ease-in-out 2" : undefined,
         }}
+        onAnimationEnd={() => setPing(false)}
         title={meta()?.label}
       />
     </Show>
