@@ -192,6 +192,21 @@ function Log(p: { mr: Mr; job: Job; onClose: () => void }) {
   const html = createMemo(() => (current() ? ansiToHtml(current()!.log) : ""));
 
   let pre: HTMLPreElement | undefined;
+  // The log is set by hand: a refetch adds only the new end, and leaves text you select alone.
+  let shown = "";
+  const paint = () => {
+    if (!pre) return;
+    const h = html() || "The log is empty.";
+    if (h === shown) return;
+    const s = getSelection();
+    if (s && !s.isCollapsed && s.rangeCount && pre.contains(s.getRangeAt(0).commonAncestorContainer)) return;
+    if (shown && h.startsWith(shown)) pre.insertAdjacentHTML("beforeend", h.slice(shown.length));
+    else pre.innerHTML = h;
+    shown = h;
+  };
+  createEffect(on(html, paint));
+  document.addEventListener("selectionchange", paint);
+  onCleanup(() => document.removeEventListener("selectionchange", paint));
   let stuck = true;
   createEffect(on(() => p.job.id, () => (stuck = true)));
   createEffect(
@@ -249,10 +264,13 @@ function Log(p: { mr: Mr; job: Job; onClose: () => void }) {
             <div class="border-b border-line px-4 py-1.5 text-sm text-fg-3">Only the end of the log shows here. Open the job for all of it.</div>
           </Show>
           <pre
-            ref={pre}
+            ref={(el) => {
+              pre = el;
+              shown = "";
+              paint();
+            }}
             onScroll={(e) => (stuck = e.currentTarget.scrollHeight - e.currentTarget.scrollTop - e.currentTarget.clientHeight < 40)}
             class="max-h-[70vh] overflow-auto whitespace-pre-wrap break-words bg-bg px-4 py-3 font-mono text-sm leading-[1.55] text-fg-2"
-            innerHTML={html() || "The log is empty."}
           />
         </Match>
       </Switch>
