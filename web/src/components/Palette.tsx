@@ -57,6 +57,9 @@ function Marked(p: { text: string; query: string }) {
   const runs = createMemo(() => {
     const hits = new Set<number>();
     for (const w of p.query.trim().split(/\s+/).filter(Boolean)) fuzzy(w, p.text)?.hits.forEach((i) => hits.add(i));
+    // A lone letter in the middle of a word is noise; runs and word starts are what you typed.
+    const start = (i: number) => i === 0 || " /-_.".includes(p.text[i - 1]);
+    for (const i of [...hits]) if (!hits.has(i - 1) && !hits.has(i + 1) && !start(i)) hits.delete(i);
     const out: { text: string; hit: boolean }[] = [];
     for (let i = 0; i < p.text.length; i++) {
       const hit = hits.has(i);
@@ -285,7 +288,7 @@ export function Palette() {
   return (
     <Show when={paletteOpen()}>
       <div class="fixed inset-0 z-50 flex items-start justify-center bg-black/30 px-4 pt-[12vh] backdrop-blur-[2px] animate-fade-in" onMouseDown={(e) => e.target === e.currentTarget && close()}>
-        <div class="flex max-h-[70vh] w-full max-w-xl flex-col overflow-hidden rounded-xl border border-line-strong bg-raised shadow-float animate-pop-in" role="dialog" aria-label="Command palette">
+        <div class="flex h-[min(70vh,34rem)] w-full max-w-xl flex-col overflow-hidden rounded-xl border border-line-strong bg-raised shadow-float animate-pop-in" role="dialog" aria-label="Command palette">
           <div class="flex items-center gap-3 border-b border-line px-4">
             <Search size={16} class="text-fg-3" />
             <input
