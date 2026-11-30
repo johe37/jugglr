@@ -28,10 +28,10 @@ import { saveScope } from "../settings";
 import { CHOICES, choiceLabel } from "../themes";
 import { allMrs } from "../gitlab";
 import { STATUS, alive, basename, cls, fuzzy, fuzzyWords, keyText } from "../util";
-import { Bell, Bot, Chart, Cog, Chat, Undo, Folder, Git, History, Keyboard, Layers, Maximize, PanelLeft, PanelRight, Refresh, Search, Juggle, Sun, Terminal } from "./icons";
+import { Bell, Bot, Chart, Cog, Chat, Columns, Undo, Folder, Git, History, Keyboard, Layers, Maximize, PanelLeft, PanelRight, Refresh, Search, Juggle, Sun, Terminal } from "./icons";
 import { showAgentHistory } from "./AgentHistory";
 import { Kbd, StatusDot, SectionTitle } from "./ui";
-import { focus, showList, showNav, showPanel, toggleFocus, toggleList, toggleNav, togglePanel } from "../layout";
+import { focus, paneCommands, showList, showNav, showPanel, toggleFocus, toggleList, toggleNav, togglePanel } from "../layout";
 
 interface Item {
   id: string;
@@ -225,6 +225,9 @@ export function Palette() {
       { id: "rescan", group: "Settings", title: "Scan for new repos", hint: "After you clone one", icon: <Refresh size={15} />, run: () => (close(), act({ type: "rescan" }).then(() => setTimeout(() => setDirsVersion((v) => v + 1), 1500))) },
       { id: "focus", group: "Layout", title: focus() ? "Leave focus mode" : "Focus mode", keys: "z", icon: <Maximize size={15} />, keywords: "fullscreen zen hide", run: () => (close(), toggleFocus()) },
       { id: "nav", group: "Layout", title: showNav() ? "Hide the sidebar" : "Show the sidebar", keys: "|", icon: <PanelLeft size={15} />, keywords: "navigation collapse", run: () => (close(), toggleNav()) },
+      ...Object.entries(paneCommands() ?? {})
+        .filter(([k]) => k.length === 1)
+        .map(([key, c]) => ({ id: `pane:${key}`, group: "Split", title: c.label, keys: `Ctrl . ${c.keys}`, icon: <Columns size={15} />, keywords: "split pane focus", run: () => (close(), c.run()) })),
       ...(route().view === "workspace" ? [{ id: "panel", group: "Layout", title: showPanel() ? "Hide the side panel" : "Show the side panel", keys: "\\", icon: <PanelRight size={15} />, keywords: "right git", run: () => (close(), togglePanel()) }] : []),
       ...(route().view === "gitlab" ? [{ id: "list", group: "Layout", title: showList() ? "Hide the list" : "Show the list", keys: "b", icon: <PanelLeft size={15} />, keywords: "merge requests collapse", run: () => (close(), toggleList()) }] : []),
       { id: "settings", group: "Settings", title: "Settings…", keys: ",", icon: <Cog size={15} />, keywords: "preferences options", run: () => (close(), setSettingsOpen(true)) },

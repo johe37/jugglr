@@ -74,4 +74,7 @@ export const More = icon(() => <><circle cx="5" cy="12" r="1" /><circle cx="12" 
 export const PanelLeft = icon(() => <><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M9 3v18" /></>);
 export const PanelRight = icon(() => <><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M15 3v18" /></>);
 export const Maximize = icon(() => <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3" />);
+export const Columns = icon(() => <><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M12 3v18" /></>);
+export const Grip = icon(() => <><circle cx="9" cy="6" r="1" /><circle cx="15" cy="6" r="1" /><circle cx="9" cy="12" r="1" /><circle cx="15" cy="12" r="1" /><circle cx="9" cy="18" r="1" /><circle cx="15" cy="18" r="1" /></>);
+export const PopOut = icon(() => <><path d="M14 3h7v7" /><path d="m21 3-9 9" /><path d="M10 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5" /></>);
 export const Minimize = icon(() => <path d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3m0 18v-3a2 2 0 0 1 2-2h3M3 16h3a2 2 0 0 1 2 2v3" />);

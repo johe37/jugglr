@@ -1,6 +1,7 @@
 import { For, Show, createEffect, createMemo, createSignal, on } from "solid-js";
 import { confirmBox, dismiss, helpOpen, prefix, setConfirmBox, setHelpOpen, setPrefix, toasts } from "../store";
 import { cls } from "../util";
+import { paneCommands } from "../layout";
 import { Check, X } from "./icons";
 import { Button, IconButton, Kbd, SectionTitle } from "./ui";
 
@@ -188,9 +189,14 @@ const KEYS: [string, [string, string][]][] = [
   [
     "Workspace",
     [
-      ["[ / ]", "Previous / next window"],
-      ["Alt 1–9", "Window by number"],
-      ["Alt Shift ← / →", "Move the window left / right"],
+      ["[ / ]", "Previous / next tab"],
+      ["Alt 1–9", "Tab by number"],
+      ["Alt Shift ← / →", "Move the tab left / right"],
+      ["Ctrl . h j k l", "Pane to the left, below, above, right"],
+      ["Ctrl . s / S", "Open in a split to the right / below"],
+      ["Ctrl . r", "Rotate the split"],
+      ["Ctrl . M", "Maximize or restore the pane"],
+      ["Ctrl . !", "Move the pane to its own tab"],
       ["c / t", "New Claude / terminal"],
       ["v", "Chat or terminal for an agent"],
       ["r", "Write in the chat's reply box"],
@@ -237,8 +243,8 @@ const PREFIX_ROOT: [string, PrefixItem[]][] = [
     [
       { key: "c", label: "New Claude" },
       { key: "t", label: "New terminal" },
-      { key: "[", label: "Previous window" },
-      { key: "]", label: "Next window" },
+      { key: "[", label: "Previous tab" },
+      { key: "]", label: "Next tab" },
       { key: "v", label: "Chat or terminal" },
       { key: "m", label: "Mark the agent done" },
       { key: "\\", label: "Side panel" },
@@ -276,6 +282,8 @@ export function pressPrefixed(key: string, shiftKey = false) {
   const chord = prefix();
   const startsChord = key === "g" && chord === "";
   setPrefix(startsChord ? "g" : null);
+  const pane = chord === "" ? paneCommands()?.[key] : undefined;
+  if (pane) return pane.run();
   // The g goes out with the chord's second key: sent twice, the second g cancels the chord.
   if (key === "Escape" || startsChord) return;
   if (chord === "g") forward({ key: "g" });
@@ -284,6 +292,16 @@ export function pressPrefixed(key: string, shiftKey = false) {
 
 export function PrefixMenu() {
   const label = (it: PrefixItem) => (it.shift ? `Shift ${it.key.toLowerCase()}` : it.key);
+  // A split tab on screen adds its pane keys. The arrows do the same as h j k l.
+  const groups = (): [string, PrefixItem[]][] => {
+    if (prefix() === "g") return PREFIX_G;
+    const pane = paneCommands();
+    if (!pane) return PREFIX_ROOT;
+    const items = Object.entries(pane)
+      .filter(([k]) => k.length === 1)
+      .map(([key, c]) => ({ key, shift: /^[A-Z]$/.test(key), label: c.label }));
+    return [...PREFIX_ROOT, ["Split", items]];
+  };
   return (
     <Show when={prefix() !== null}>
       <div class="fixed inset-0 z-50 grid place-items-center bg-black/20 px-4 animate-fade-in" onMouseDown={(e) => e.target === e.currentTarget && setPrefix(null)} data-prefix-menu>
@@ -294,7 +312,7 @@ export function PrefixMenu() {
             <span class="ml-auto flex items-center gap-1"><Kbd>esc</Kbd> cancels</span>
           </div>
           <div class={cls("grid gap-5", prefix() === "" && "sm:grid-cols-2")}>
-            <For each={prefix() === "g" ? PREFIX_G : PREFIX_ROOT}>
+            <For each={groups()}>
               {([group, items]) => (
                 <section>
                   <SectionTitle class="mb-1.5">{group}</SectionTitle>

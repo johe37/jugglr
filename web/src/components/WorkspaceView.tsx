@@ -1,7 +1,7 @@
-import { For, Match, Show, Switch, batch, createEffect, createMemo, createSignal, lazy, onCleanup, onMount, untrack } from "solid-js";
+import { For, Index, Match, Show, Switch, batch, createEffect, createMemo, createSignal, lazy, onCleanup, onMount, untrack } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { getJSON, type Agent, type Branches, type Commit, type GitFile, type Win, type Workspace } from "../api";
-import { act, agentLabel, ask, backTo, closeAllWindows, closeWindow as closeWin, closeWorkspace as closeWs, draft, forgetLastWindow, go, hasAgent, isBusy, modalOpen, lastWindow, moveWindow, noAgent, openDiff, closeDiff, pinDiff, diffId, diffLabel, diffTabs, goWhenShown, isDiff, setModes, startBranch, state, store, tilde, toast, viewOf } from "../store";
+import { act, agentLabel, ask, backTo, closeAllWindows, closeWindow as closeWin, closeWindows, closeWorkspace as closeWs, draft, forgetLastWindow, go, hasAgent, isBusy, modalOpen, lastWindow, moveWindow, noAgent, openDiff, closeDiff, pinDiff, diffId, diffLabel, diffTabs, goWhenShown, isDiff, setModes, startBranch, state, store, tilde, toast, viewOf } from "../store";
 import { pipelineTone } from "../gitlab";
 import { atLeastLg, cls, layoutChar, modelName, tokens } from "../util";
 import { DiffPane } from "./ChangesReview";
@@ -10,9 +10,10 @@ import { FilePane, FileTree, setFindFile, type Mark } from "./FileView";
 import { Commits, amendFor, setAmendFor } from "./Commits";
 import { Conversation } from "./Conversation";
 import { AgentHistory, SessionPane, showAgentHistory } from "./AgentHistory";
-import { ArrowDown, ArrowUp, Bot, Check, Hand, Done, History, More, Branch, Chat, External, File, diffIcon, Layers, Maximize, Minimize, Minus, PanelRight, Pipeline, Plus, Refresh, Rename, Terminal as TermIcon, Trash, Undo, X } from "./icons";
-import { Badge, Button, Edge, Empty, IconButton, MenuButton, Spinner, StatusPill, WindowIcon, kindIcon, SectionTitle, Resizer } from "./ui";
-import { focus, movePanelTab, panelTab, panelTabs, panelWidth, setPanelTab, showNav, type PanelTab, showPanel, toggleFocus, togglePanel } from "../layout";
+import { ArrowDown, ArrowUp, Bot, Check, Columns, Grip, Hand, Done, History, More, Branch, Chat, External, File, diffIcon, Layers, Maximize, Minimize, Minus, PanelRight, Pipeline, Plus, PopOut, Refresh, Rename, Terminal as TermIcon, Trash, Undo, X } from "./icons";
+import { Badge, Button, Edge, Empty, IconButton, MenuButton, Spinner, StatusPill, WindowIcon, kindIcon, SectionTitle, Resizer, type MenuItem } from "./ui";
+import { focus, groupOf, movePanelTab, panelTab, panelTabs, panelWidth, pruneGroups, setPaneCommands, setPanelTab, showNav, splitWith, unsplit, updateGroup, type PanelTab, type SplitGroup, showPanel, toggleFocus, togglePanel } from "../layout";
+import { MAX_PANES, edgeAt, layout, leaves, move, neighbor, nodeAt, rotate, setSizes, type Divider, type Edge as Side, type Node, type Rect, type Way } from "../splits";
 import { setLastAgentView, tabsMode } from "../settings";
 
 const Terminal = lazy(() => import("./Terminal").then((m) => ({ default: m.Terminal })));
@@ -43,6 +44,59 @@ function PermissionBar(p: { agent: Agent }) {
       </div>
     </div>
   );
+}
+
+const modeOf = (w: Win) => (w.kind === "agent" ? viewOf(w.id) : "terminal");
+
+/** One window's content: its terminal, or the chat for an agent. */
+function WindowPane(p: { win: Win; focus: boolean }) {
+  const agent = () => (p.win.agent ? store.agentsByKey().get(p.win.agent) : undefined);
+  const mode = () => modeOf(p.win);
+  const showTerminal = () => {
+    setModes((s) => ({ ...s, [p.win.id]: "terminal" }));
+    setLastAgentView("terminal");
+  };
+  return (
+    <div class="flex h-full min-h-0 flex-col">
+      <Show when={mode() !== "chat" && agent()?.needs_permission && agent()}>{(a) => <PermissionBar agent={a()} />}</Show>
+      <div class="min-h-0 flex-1">
+        <Show
+          when={mode() === "chat" && agent()}
+          fallback={
+            // A Claude shows in state once its SessionStart hook reports; until then its chat has nothing to show.
+            <Show when={mode() === "chat" && state.agent.claude} fallback={<Terminal window={p.win.id} index={p.win.index} focus={p.focus} />}>
+              <div class="grid h-full place-items-center">
+                <div class="flex flex-col items-center gap-3 text-sm text-fg-3">
+                  <Spinner size={18} />
+                  <span>Starting {agentLabel()}…</span>
+                  <Button size="sm" variant="secondary" onClick={showTerminal}>
+                    Show the terminal
+                  </Button>
+                </div>
+              </div>
+            </Show>
+          }
+        >
+          {(a) => <Conversation agent={a()} />}
+        </Show>
+      </div>
+    </div>
+  );
+}
+
+const pct = (f: number) => `${f * 100}%`;
+const box = (r: Rect) => ({ left: pct(r.x), top: pct(r.y), width: pct(r.w), height: pct(r.h) });
+const half = (r: Rect, e: Side): Rect =>
+  e === "left" ? { ...r, w: r.w / 2 } : e === "right" ? { ...r, x: r.x + r.w / 2, w: r.w / 2 } : e === "top" ? { ...r, h: r.h / 2 } : { ...r, y: r.y + r.h / 2, h: r.h / 2 };
+const sameIds = (a: string[], b: string[]) => a.join() === b.join();
+
+function wideScreen() {
+  const m = matchMedia("(min-width: 768px)");
+  const [wide, setWide] = createSignal(m.matches);
+  const on = () => setWide(m.matches);
+  m.addEventListener("change", on);
+  onCleanup(() => m.removeEventListener("change", on));
+  return wide;
 }
 
 /** The letter of one column of git's XY code: index for staged, worktree for unstaged. */
@@ -594,6 +648,12 @@ function SidePanel(p: { ws: Workspace }) {
   );
 }
 
+/** The pane that gets the focus when id closes: one next to it, else any other. */
+function nextPane(tree: Node, id: string, open: (id: string) => boolean): string | undefined {
+  const ways: Way[] = ["right", "left", "down", "up"];
+  return ways.map((way) => neighbor(tree, id, way)).find((x): x is string => !!x && open(x)) ?? leaves(tree).find((x) => x !== id && open(x));
+}
+
 export function WorkspaceView(p: { name: string; window: string | null }) {
   const ws = createMemo(() => state.workspaces.find((w) => w.name === p.name));
   const current = createMemo(() => ws()?.windows.find((w) => w.id === p.window) ?? null);
@@ -604,8 +664,48 @@ export function WorkspaceView(p: { name: string; window: string | null }) {
   const shownId = createMemo<string | null>((prev) => current()?.id ?? (onDiff() ? prev : null), null);
   const shown = createMemo(() => ws()?.windows.find((w) => w.id === shownId()) ?? null);
   const agentOf = (w: Win | null) => (w?.agent ? store.agentsByKey().get(w.agent) : undefined);
+  const winTitle = (w: Win) => agentOf(w)?.title ?? w.running ?? w.name;
+  const wide = wideScreen();
+
+  // A split tab shows several windows. It sits in the tab row where its first window would be.
+  const groupFor = (id: string | null | undefined) => (id ? groupOf(p.name, id) : undefined);
+  /** The windows of the tab that starts with rep, in tab order. */
+  const tabWins = (rep: string) => {
+    const g = groupFor(rep);
+    const wins = ws()?.windows ?? [];
+    return g ? wins.filter((w) => leaves(g.tree).includes(w.id)) : wins.filter((w) => w.id === rep);
+  };
+  const tabIds = createMemo(
+    () => {
+      const done = new Set<SplitGroup>();
+      const out: string[] = [];
+      for (const w of ws()?.windows ?? []) {
+        const g = groupFor(w.id);
+        if (!g) out.push(w.id);
+        else if (!done.has(g)) (done.add(g), out.push(w.id));
+      }
+      return out;
+    },
+    [],
+    { equals: sameIds },
+  );
+  const repOf = (id: string) => {
+    const g = groupFor(id);
+    return g ? ((ws()?.windows ?? []).find((w) => leaves(g.tree).includes(w.id))?.id ?? id) : id;
+  };
+  const goTab = (rep: string) => go({ view: "workspace", name: p.name, window: groupFor(rep)?.focus ?? rep });
+  /** Move a tab, all its windows, before another tab, or last. */
+  const moveTab = async (rep: string, before: string | null) => {
+    for (const w of tabWins(rep)) await moveWindow(p.name, w.id, before);
+  };
+  createEffect(() => {
+    const w = ws();
+    if (w) pruneGroups(w.name, new Set(w.windows.map((x) => x.id)));
+  });
 
   let tabs: HTMLDivElement | undefined;
+  let nav: HTMLElement | undefined;
+  let area: HTMLDivElement | undefined;
   // A plain mouse wheel only scrolls vertically; the tab row only scrolls sideways.
   const wheelTabs = (e: WheelEvent) => {
     if (!tabs || e.deltaX || tabs.scrollWidth <= tabs.clientWidth) return;
@@ -625,13 +725,19 @@ export function WorkspaceView(p: { name: string; window: string | null }) {
   // The tab follows the pointer and the others slide aside; positions are measured once, at the start.
   type Drag = { id: string; from: number; ids: string[]; lefts: number[]; widths: number[]; gap: number; x: number; scroll: number; slot?: number };
   const [drag, setDrag] = createSignal<Drag | null>(null);
+  /** A tab or a pane on its way to a split: drop on a pane's edge to put it there, or on the tab row to give it its own tab. */
+  type Drop = { target: string; edge: Side } | { before: string | null; at: number } | null;
+  const [carry, setCarry] = createSignal<{ id: string; x: number; y: number; drop: Drop } | null>(null);
   const [dx, setDx] = createSignal(0);
   const [settling, setSettling] = createSignal(false);
   let press: { id: string; x: number; pointer: number; touch: boolean; timer?: number } | null = null;
   let dragged = false;
   // Pointer moves only store the position; one frame loop scrolls the row and moves the tab.
   let pointerX = 0;
+  let pointerY = 0;
   let frame = 0;
+  /** The tab under a dragged tab, and since when: held there, it opens, so you can drop on its content. */
+  let hover = { k: -1, at: 0, done: false };
 
   /** Where the dragged tab lands, as an index among the other tabs. */
   const slot = createMemo(() => {
@@ -651,7 +757,7 @@ export function WorkspaceView(p: { name: string; window: string | null }) {
   });
   const shiftOf = (id: string) => {
     const d = drag();
-    if (!d) return 0;
+    if (!d || carry()) return 0;
     const k = d.ids.indexOf(id);
     if (k === d.from) return dx();
     const t = slot();
@@ -674,6 +780,7 @@ export function WorkspaceView(p: { name: string; window: string | null }) {
     cancelAnimationFrame(frame);
     unlisten();
     setDrag(null);
+    setCarry(null);
     setSettling(false);
     setDx(0);
     // The click that follows the drop must not select the tab.
@@ -694,16 +801,32 @@ export function WorkspaceView(p: { name: string; window: string | null }) {
     setDx(0);
     setDrag({ id: press.id, from, ids, lefts, widths, gap, x: press.x, scroll: tabs.scrollLeft });
     pointerX = press.x;
+    hover = { k: -1, at: 0, done: false };
     frame = requestAnimationFrame(tick);
   };
   const EDGE = 48;
   const tick = () => {
-    if (!drag() || settling() || !tabs) return;
+    const d = drag();
+    if (!d || settling() || !tabs) return;
     const r = tabs.getBoundingClientRect();
-    // Faster the closer the pointer is to the edge, up to 16px a frame.
-    const into = (d: number) => 16 * Math.min(1, Math.max(0, (EDGE - d) / EDGE));
-    tabs.scrollLeft += into(r.right - pointerX) - into(pointerX - r.left);
-    follow(pointerX);
+    // Pulled down out of the row, a lone window's tab drops into a split instead.
+    if (nav && pointerY > nav.getBoundingClientRect().bottom + 6 && !groupFor(d.id)) {
+      setDx(0);
+      setCarry({ id: d.id, x: pointerX, y: pointerY, drop: paneDrop(pointerX, pointerY, d.id) });
+    } else {
+      setCarry(null);
+      // Faster the closer the pointer is to the edge, up to 16px a frame.
+      const into = (gap: number) => 16 * Math.min(1, Math.max(0, (EDGE - gap) / EDGE));
+      tabs.scrollLeft += into(r.right - pointerX) - into(pointerX - r.left);
+      follow(pointerX);
+      const x = pointerX - r.left + tabs.scrollLeft;
+      const k = pointerY >= r.top && pointerY < r.bottom ? d.ids.findIndex((_, k) => k !== d.from && d.lefts[k] <= x && x < d.lefts[k] + d.widths[k]) : -1;
+      if (k !== hover.k) hover = { k, at: performance.now(), done: false };
+      else if (k >= 0 && !hover.done && performance.now() - hover.at > 400) {
+        hover.done = true;
+        goTab(d.ids[k]);
+      }
+    }
     frame = requestAnimationFrame(tick);
   };
   const follow = (x: number) => {
@@ -729,7 +852,7 @@ export function WorkspaceView(p: { name: string; window: string | null }) {
     setTimeout(() => {
       if (drag()?.id !== d.id) return;
       batch(() => {
-        if (t !== d.from) moveWindow(p.name, d.id, before);
+        if (t !== d.from) void moveTab(d.id, before);
         endPress();
       });
     }, 160);
@@ -737,6 +860,7 @@ export function WorkspaceView(p: { name: string; window: string | null }) {
   const onDragMove = (e: PointerEvent) => {
     if (!press || e.pointerId !== press.pointer || settling()) return;
     pointerX = e.clientX;
+    pointerY = e.clientY;
     if (!drag()) {
       const moved = Math.abs(e.clientX - press.x);
       if (press.touch && moved > 8) endPress();
@@ -745,7 +869,12 @@ export function WorkspaceView(p: { name: string; window: string | null }) {
   };
   const onDragUp = (e: PointerEvent) => {
     if (!press || e.pointerId !== press.pointer) return;
-    if (drag()) drop(true);
+    const c = carry();
+    if (c && drag()) {
+      const at = c.drop;
+      if (at && "target" in at && splitWith(p.name, at.target, c.id, at.edge)) go({ view: "workspace", name: p.name, window: c.id });
+      endPress();
+    } else if (drag()) drop(true);
     else endPress();
   };
   const onDragCancel = () => (drag() ? drop(false) : endPress());
@@ -773,15 +902,19 @@ export function WorkspaceView(p: { name: string; window: string | null }) {
   // Without a window in the URL, show the last one shown here, else the one that needs you, else the first agent, else the first window.
   // A window just opened is in the URL before the hub lists it: give it a moment to show up.
   // A window that was shown here and is gone has closed: there is nothing to wait for.
+  // A pane that exits by itself passes the focus on like its close button does; its group is pruned by then.
   const seen = new Set<string>();
+  let lastTree: Node | null = null;
   createEffect(() => {
     const w = ws();
     const c = current();
-    if (c) seen.add(c.id);
+    if (c) (seen.add(c.id), (lastTree = groupFor(c.id)?.tree ?? null));
     if (!w || c || onDiff()) return;
     const pickOne = () => {
       const back = backTo(w.name, p.window);
       if (back) return go({ view: "workspace", name: w.name, window: back }, true);
+      const near = lastTree && p.window && nextPane(lastTree, p.window, (id) => w.windows.some((x) => x.id === id));
+      if (near) return go({ view: "workspace", name: w.name, window: near }, true);
       const last = lastWindow(w.name);
       const pick =
         w.windows.find((x) => x.id === last) ??
@@ -795,10 +928,219 @@ export function WorkspaceView(p: { name: string; window: string | null }) {
     onCleanup(() => clearTimeout(t));
   });
 
+  const shownGroup = () => groupFor(shownId());
+  const tree = createMemo<Node | null>(() => {
+    const id = shownId();
+    return id ? (shownGroup()?.tree ?? { leaf: id }) : null;
+  });
+  const paneIds = createMemo(() => (tree() ? leaves(tree()!) : []), [], { equals: sameIds });
+  // A phone has room for one pane: the focused one.
+  const solo = () => {
+    const g = shownGroup();
+    return g?.max ?? (g && !wide() ? shownId() : null);
+  };
+  const view = createMemo(() => {
+    const t = tree();
+    if (!t) return { panes: [], dividers: [] };
+    const one = solo();
+    return layout(one ? { leaf: one } : t);
+  });
+  const paneEl = (id: string) => area?.querySelector<HTMLElement>(`[data-pane="${CSS.escape(id)}"]`);
+  const focusPane = (id: string) => id !== p.window && go({ view: "workspace", name: p.name, window: id }, true);
+  /** From the keyboard: a chat pane takes the keys from the terminal that had them. A terminal focuses itself. */
+  const focusPaneKey = (id: string) => {
+    focusPane(id);
+    requestAnimationFrame(() => {
+      const el = paneEl(id);
+      if (el && !el.contains(document.activeElement)) el.focus();
+    });
+  };
+  createEffect(() => {
+    const id = shownId();
+    const g = shownGroup();
+    if (!id || !g || onDiff()) return;
+    if (g.focus !== id || (g.max && g.max !== id)) updateGroup(p.name, id, (x) => ({ ...x, focus: id, max: x.max === id ? id : undefined }));
+  });
+  const toggleMax = (id: string) => updateGroup(p.name, id, (g) => ({ ...g, focus: id, max: g.max ? undefined : id }));
+
+  const [resizing, setResizing] = createSignal(false);
+  /** Drag a line between panes. Each pane keeps at least 80px. */
+  const startResize = (e: PointerEvent, d: Divider) => {
+    const id = shownId();
+    const g = shownGroup();
+    const node = g && nodeAt(g.tree, d.path);
+    if (e.button !== 0 || !id || !area || !node || "leaf" in node) return;
+    e.preventDefault();
+    const rect = area.getBoundingClientRect();
+    const row = d.dir === "row";
+    const span = row ? d.group.w * rect.width : d.group.h * rect.height;
+    const start = row ? e.clientX : e.clientY;
+    const sizes = [...node.sizes];
+    const pair = sizes[d.index] + sizes[d.index + 1];
+    const min = Math.min(pair / 2, 80 / span);
+    const onMove = (ev: PointerEvent) => {
+      const a = Math.min(pair - min, Math.max(min, sizes[d.index] + ((row ? ev.clientX : ev.clientY) - start) / span));
+      const next = [...sizes];
+      next[d.index] = a;
+      next[d.index + 1] = pair - a;
+      updateGroup(p.name, id, (x) => ({ ...x, tree: setSizes(x.tree, d.path, next) }));
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", up);
+      document.body.style.cursor = "";
+      document.body.style.userSelect = "";
+      setResizing(false);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", up);
+    document.body.style.cursor = row ? "col-resize" : "row-resize";
+    document.body.style.userSelect = "none";
+    setResizing(true);
+  };
+  const evenSizes = (d: Divider) => {
+    const id = shownId();
+    const node = id && tree() && nodeAt(tree()!, d.path);
+    if (id && node && !("leaf" in node)) updateGroup(p.name, id, (x) => ({ ...x, tree: setSizes(x.tree, d.path, node.children.map(() => 1)) }));
+  };
+
+  const inside = (r: DOMRect, x: number, y: number) => x >= r.left && x < r.right && y >= r.top && y < r.bottom;
+  /** The pane edge under the pointer, for the window id. Not its own pane, and not a full split it is not in. */
+  const paneDrop = (x: number, y: number, id: string): Drop => {
+    const rect = area?.getBoundingClientRect();
+    if (!rect?.width || !inside(rect, x, y)) return null;
+    const fx = (x - rect.left) / rect.width;
+    const fy = (y - rect.top) / rect.height;
+    const pane = view().panes.find((r) => fx >= r.x && fx < r.x + r.w && fy >= r.y && fy < r.y + r.h);
+    if (!pane || pane.id === id || !ws()?.windows.some((w) => w.id === pane.id)) return null;
+    if (!paneIds().includes(id) && paneIds().length >= MAX_PANES) return null;
+    return { target: pane.id, edge: edgeAt((fx - pane.x) / pane.w, (fy - pane.y) / pane.h) };
+  };
+  const rowDrop = (x: number, y: number): Drop => {
+    if (!nav || !tabs || !inside(nav.getBoundingClientRect(), x, y)) return null;
+    const els = [...tabs.querySelectorAll<HTMLElement>("[data-win]")];
+    const next = els.find((el) => {
+      const r = el.getBoundingClientRect();
+      return r.left + r.width / 2 > x;
+    });
+    const edge = next ? next.getBoundingClientRect().left - 3 : (els.at(-1)?.getBoundingClientRect().right ?? 0) + 3;
+    return { before: next?.dataset.win ?? null, at: edge - nav.getBoundingClientRect().left };
+  };
+  const zone = () => {
+    const at = carry()?.drop;
+    if (!at || !("target" in at)) return null;
+    const r = view().panes.find((x) => x.id === at.target);
+    return r ? half(r, at.edge) : null;
+  };
+  /** Drag a pane by its header: onto another pane's edge, or onto the tab row. */
+  const startPaneDrag = (e: PointerEvent, id: string) => {
+    if (e.button !== 0 || (e.target as Element).closest("button")) return;
+    e.preventDefault();
+    const x0 = e.clientX;
+    const y0 = e.clientY;
+    let on = false;
+    const onMove = (ev: PointerEvent) => {
+      if (!on && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 5) return;
+      on = true;
+      setCarry({ id, x: ev.clientX, y: ev.clientY, drop: paneDrop(ev.clientX, ev.clientY, id) ?? rowDrop(ev.clientX, ev.clientY) });
+    };
+    const stop = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("keydown", key, true);
+      document.body.style.userSelect = "";
+      setCarry(null);
+    };
+    const up = () => {
+      const at = carry()?.drop;
+      stop();
+      if (!at) return;
+      if ("target" in at) updateGroup(p.name, id, (g) => ({ ...g, tree: move(g.tree, id, at.target, at.edge), focus: id }));
+      else {
+        unsplit(p.name, id);
+        void moveWindow(p.name, id, at.before);
+      }
+      focusPane(id);
+    };
+    const key = (ev: KeyboardEvent) => {
+      if (ev.key !== "Escape") return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      stop();
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("keydown", key, true);
+    document.body.style.userSelect = "none";
+  };
+
+  const splitMenus = new Map<string, (below: boolean) => void>();
+  createEffect(() => {
+    const g = shownGroup();
+    const id = shownId();
+    if (!id || onDiff()) return setPaneCommands(null);
+    const openMenu = (below: boolean) => () => {
+      const menu = splitMenus.get(repOf(id));
+      if (menu) menu(below);
+      else toast(`A tab holds at most ${MAX_PANES} windows.`, true);
+    };
+    const opens = {
+      s: { label: "Open in a split to the right", keys: "s", run: openMenu(false) },
+      S: { label: "Open in a split below", keys: "S", run: openMenu(true) },
+    };
+    if (!g) return setPaneCommands(opens);
+    const to = (way: Way) => () => {
+      const n = neighbor(g.tree, id, way);
+      if (n) focusPaneKey(n);
+    };
+    const left = { label: "Pane to the left", keys: "h", run: to("left") };
+    const down = { label: "Pane below", keys: "j", run: to("down") };
+    const up = { label: "Pane above", keys: "k", run: to("up") };
+    const right = { label: "Pane to the right", keys: "l", run: to("right") };
+    setPaneCommands({
+      ...opens,
+      h: left,
+      j: down,
+      k: up,
+      l: right,
+      ArrowLeft: left,
+      ArrowDown: down,
+      ArrowUp: up,
+      ArrowRight: right,
+      r: { label: "Rotate the split", keys: "r", run: () => updateGroup(p.name, id, (x) => ({ ...x, tree: rotate(x.tree, id) })) },
+      "!": { label: "Move the pane to its own tab", keys: "!", run: () => unsplit(p.name, id) },
+      M: { label: g.max ? "Restore the pane" : "Maximize the pane", keys: "M", run: () => toggleMax(id) },
+    });
+  });
+  onCleanup(() => setPaneCommands(null));
+
+  /** Open a new window, or put one that is open, on an edge of target. */
+  const openIn = async (kind: "agent" | "shell", target: string, edge: Side) => {
+    const r = await act({ type: "new_window", workspace: p.name, kind }, { key: `new:${kind}`, quiet: true });
+    if (!r.ok || !r.window) return;
+    splitWith(p.name, target, r.window, edge);
+    return goWhenShown(p.name, r.window);
+  };
+  const splitItems = (rep: string, below: () => boolean): MenuItem[] => {
+    const target = () => groupFor(rep)?.focus ?? rep;
+    const edge = (e?: MouseEvent): Side => (e?.shiftKey || below() ? "bottom" : "right");
+    const mine = new Set(tabWins(rep).map((w) => w.id));
+    const others = (ws()?.windows ?? []).filter((w) => !mine.has(w.id) && !groupFor(w.id));
+    return [
+      ...(hasAgent() ? [{ label: agentLabel(), icon: <Bot size={14} />, run: (e?: MouseEvent) => void openIn("agent", target(), edge(e)) }] : []),
+      { label: "Terminal", icon: <TermIcon size={14} />, run: (e) => void openIn("shell", target(), edge(e)) },
+      ...others.map((w, i) => ({
+        section: i ? undefined : "Open windows",
+        label: winTitle(w),
+        icon: kindIcon(w),
+        run: (e?: MouseEvent) => splitWith(p.name, target(), w.id, edge(e)) && go({ view: "workspace", name: p.name, window: w.id }),
+      })),
+    ];
+  };
+
   const mode = () => {
     const w = shown();
-    if (!w || w.kind !== "agent") return "terminal";
-    return viewOf(w.id);
+    return w ? modeOf(w) : "terminal";
   };
   const setMode = (m: "chat" | "terminal", picked = true) => {
     const w = shown();
@@ -818,22 +1160,39 @@ export function WorkspaceView(p: { name: string; window: string | null }) {
       if (r.ok && r.window) return goWhenShown(p.name, r.window);
     });
 
+  /** A pane that closes passes the focus to a pane next to it. */
   const closeWindow = (win: Win) => {
     const w = ws();
-    if (w) closeWin(w, win);
+    if (!w) return;
+    const g = groupFor(win.id);
+    const next = g && win.id === p.window ? nextPane(g.tree, win.id, () => true) : undefined;
+    closeWin(w, win, next);
+  };
+  const closeTab = (rep: string) => {
+    const w = ws();
+    const wins = tabWins(rep);
+    if (!w || !wins.length) return;
+    if (wins.length === 1) closeWindow(wins[0]);
+    else closeWindows(w, wins);
   };
 
   // With the tree only, the sidebar lists the windows. Without the sidebar (hidden, or a phone) the tabs come back.
   const tabsHidden = () => tabsMode() === "tree" && showNav();
+  // Alt-click opens it in a split, to the right of the focused pane; with Shift, below it.
+  const openFromMenu = (kind: "agent" | "shell", e?: MouseEvent) => {
+    const id = shownId();
+    if (e?.altKey && id && !onDiff()) return void openIn(kind, id, e.shiftKey ? "bottom" : "right");
+    void open(kind);
+  };
   const newWindowMenu = (cls_: string) => (
     <MenuButton
-      label="New window (c, t)"
+      label="New window (c, t). Alt-click: in a split"
       icon={<Show when={isBusy("new:agent") || isBusy("new:shell")} fallback={<Plus size={15} />}><Spinner size={13} /></Show>}
       size="sm"
       class={cls_}
       items={[
-        ...(hasAgent() ? [{ label: "Agent", icon: <Bot size={14} />, hint: "c", run: () => open("agent") }] : []),
-        { label: "Terminal", icon: <TermIcon size={14} />, hint: "t", run: () => open("shell") },
+        ...(hasAgent() ? [{ label: "Agent", icon: <Bot size={14} />, hint: "c", run: (e?: MouseEvent) => openFromMenu("agent", e) }] : []),
+        { label: "Terminal", icon: <TermIcon size={14} />, hint: "t", run: (e?: MouseEvent) => openFromMenu("shell", e) },
       ]}
     />
   );
@@ -857,19 +1216,19 @@ export function WorkspaceView(p: { name: string; window: string | null }) {
     if (e.ctrlKey && !char) return;
     const t = e.target as HTMLElement;
     if (t.closest("input,textarea,[contenteditable],.xterm")) return;
-    const wins = ws()?.windows ?? [];
-    const i = wins.findIndex((w) => w.id === p.window);
+    const ids = tabIds();
+    const i = p.window ? ids.indexOf(repOf(p.window)) : -1;
     const alt = e.altKey && !char;
     const k = alt ? e.code.replace(/^Digit/, "") : e.key;
     if (alt && e.shiftKey && (k === "ArrowLeft" || k === "ArrowRight")) {
       const j = k === "ArrowLeft" ? i - 1 : i + 1;
-      if (i >= 0 && j >= 0 && j < wins.length) moveWindow(p.name, wins[i].id, k === "ArrowLeft" ? wins[j].id : (wins[j + 1]?.id ?? null));
+      if (i >= 0 && j >= 0 && j < ids.length) void moveTab(ids[i], k === "ArrowLeft" ? ids[j] : (ids[j + 1] ?? null));
     } else if (alt && /^[1-9]$/.test(k)) {
-      const w = wins[+k - 1];
-      if (w) go({ view: "workspace", name: p.name, window: w.id });
+      const rep = ids[+k - 1];
+      if (rep) goTab(rep);
     } else if (alt) return;
-    else if (k === "]" && wins.length) go({ view: "workspace", name: p.name, window: wins[(i + 1) % wins.length].id });
-    else if (k === "[" && wins.length) go({ view: "workspace", name: p.name, window: wins[((i < 0 ? wins.length : i) - 1 + wins.length) % wins.length].id });
+    else if (k === "]" && ids.length) goTab(ids[(i + 1) % ids.length]);
+    else if (k === "[" && ids.length) goTab(ids[((i < 0 ? ids.length : i) - 1 + ids.length) % ids.length]);
     else if (k === "c" && hasAgent()) open("agent");
     else if (k === "c") toast(noAgent(), true);
     else if (k === "t") open("shell");
@@ -1022,75 +1381,109 @@ export function WorkspaceView(p: { name: string; window: string | null }) {
             </div>
           </header>
 
-          <nav class={cls("flex items-center gap-1.5 border-b border-line bg-panel/60 px-2 py-0.5 sm:px-3", tabsHidden() && "md:hidden")}>
+          <nav
+            ref={nav}
+            class={cls("relative flex items-center gap-1.5 border-b border-line bg-panel/60 px-2 py-0.5 sm:px-3", tabsHidden() && "md:hidden")}
+          >
+            <Show when={((d) => d && "at" in d && d)(carry()?.drop)}>
+              {(d) => <span class="pointer-events-none absolute inset-y-1.5 z-20 w-0.5 rounded-full bg-accent" style={{ left: `${d().at}px` }} />}
+            </Show>
             <div
               ref={tabs}
               class="flex min-w-0 items-center gap-1.5 overflow-x-auto overflow-y-hidden py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
               // Like Chrome: tabs share one width, which only shrinks when the row is full.
-              style={{ flex: `0 1 calc(${w().windows.length + diffs().length} * 13.375rem - 0.375rem)` }}
+              style={{ flex: `0 1 calc(${tabIds().length + diffs().length} * 13.375rem - 0.375rem)` }}
               role="tablist"
               onWheel={wheelTabs}
             >
-              <For each={w().windows}>
-                {(win, i) => {
-                  const a = () => agentOf(win);
-                  const active = () => win.id === p.window;
-                  const lifted = () => drag()?.id === win.id;
+              <For each={tabIds()}>
+                {(rep, i) => {
+                  const wins = () => tabWins(rep);
+                  const split = () => wins().length > 1;
+                  // The tab shows its focused window; a lone window is that window.
+                  const win = () => wins().find((x) => x.id === (groupFor(rep)?.focus ?? rep)) ?? wins()[0];
+                  const a = () => (win() ? agentOf(win()) : undefined);
+                  const active = () => wins().some((x) => x.id === p.window);
+                  const lifted = () => drag()?.id === rep;
+                  let below = false;
                   return (
-                    <div
-                      role="tab"
-                      aria-selected={active()}
-                      data-win={win.id}
-                      class={cls(
-                        "group relative flex h-8 min-w-28 max-w-52 flex-[1_1_0%] cursor-pointer select-none items-center gap-2 rounded-lg border pl-2.5 pr-1.5 text-base",
-                        active() || lifted()
-                          ? cls("border-line-strong bg-raised text-fg", lifted() ? "z-10 cursor-grabbing shadow-lg" : "shadow-soft")
-                          : "border-line bg-raised/40 text-fg-2 hover:border-line-strong hover:bg-raised/80 hover:text-fg",
-                        !drag() ? "transition-colors" : cls("will-change-transform", !lifted() && "transition-transform duration-150 ease-out"),
-                        lifted() && settling() && "transition-transform duration-150 ease-out",
-                      )}
-                      style={{ transform: drag() ? `translateX(${shiftOf(win.id)}px)` : undefined }}
-                      onPointerDown={(e) => onTabDown(e, win.id)}
-                      onContextMenu={(e) => drag() && e.preventDefault()}
-                      onClick={() => dragged || go({ view: "workspace", name: p.name, window: win.id })}
-                      onAuxClick={(e) => e.button === 1 && closeWindow(win)}
-                      title={`${win.command} · Alt+${i() + 1}`}
-                    >
-                      <WindowIcon status={a()?.status} icon={kindIcon(win)} size={14} active={active()} />
-                      <span class="min-w-0 flex-1 truncate">{a()?.title ?? win.running ?? win.name}</span>
-                      <Show when={diffs().find((d) => diffId(d) === backTo(p.name, win.id))}>
-                        {(d) => (
-                          <button
-                            class="flex h-5 min-w-0 max-w-[6rem] items-center gap-1 rounded bg-hover px-1.5 text-xs text-fg-3 hover:bg-accent/15 hover:text-accent"
-                            title={`Opened from ${diffLabel(d())}: go back to it. Closing this window goes back too.`}
-                            onPointerDown={(e) => e.stopPropagation()}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              go({ view: "workspace", name: p.name, window: diffId(d()) });
-                            }}
-                          >
-                            <Undo size={11} class="shrink-0" />
-                            <span class="truncate">{diffLabel(d())}</span>
-                          </button>
-                        )}
-                      </Show>
-                      <button
+                    <Show when={win()}>
+                      <div
+                        role="tab"
+                        aria-selected={active()}
+                        data-win={rep}
                         class={cls(
-                          "grid size-5 shrink-0 place-items-center rounded text-fg-3 hover:bg-hover hover:text-fg group-hover:opacity-100",
-                          active() ? "opacity-60" : "opacity-0",
+                          "group relative flex h-8 min-w-28 max-w-52 flex-[1_1_0%] cursor-pointer select-none items-center gap-2 rounded-lg border pl-2.5 pr-1.5 text-base",
+                          active() || lifted()
+                            ? cls("border-line-strong bg-raised text-fg", lifted() ? cls("z-10 cursor-grabbing shadow-lg", carry() && "opacity-50") : "shadow-soft")
+                            : "border-line bg-raised/40 text-fg-2 hover:border-line-strong hover:bg-raised/80 hover:text-fg",
+                          !drag() ? "transition-colors" : cls("will-change-transform", !lifted() && "transition-transform duration-150 ease-out"),
+                          lifted() && settling() && "transition-transform duration-150 ease-out",
                         )}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          closeWindow(win);
-                        }}
-                        aria-label="Close window"
+                        style={{ transform: drag() ? `translateX(${shiftOf(rep)}px)` : undefined }}
+                        onPointerDown={(e) => onTabDown(e, rep)}
+                        onContextMenu={(e) => drag() && e.preventDefault()}
+                        onClick={() => dragged || goTab(rep)}
+                        onAuxClick={(e) => e.button === 1 && closeTab(rep)}
+                        title={`${split() ? wins().map(winTitle).join(" · ") : win()!.command} · Alt+${i() + 1}`}
                       >
-                        <X size={12} />
-                      </button>
-                      <Show when={active()}>
-                        <span class="absolute inset-x-3 -bottom-px h-[2px] rounded-full bg-accent" />
-                      </Show>
-                    </div>
+                        <Show when={split()} fallback={<WindowIcon status={a()?.status} icon={kindIcon(win()!)} size={14} active={active()} />}>
+                          <span class="flex shrink-0 items-center gap-0.5">
+                            <For each={wins()}>{(x) => <WindowIcon status={agentOf(x)?.status} icon={kindIcon(x, 12)} size={12} active={active() && x.id === win()!.id} />}</For>
+                          </span>
+                        </Show>
+                        <span class="min-w-0 flex-1 truncate">{winTitle(win()!)}</span>
+                        <Show when={!split() && diffs().find((d) => diffId(d) === backTo(p.name, rep))}>
+                          {(d) => (
+                            <button
+                              class="flex h-5 min-w-0 max-w-[6rem] items-center gap-1 rounded bg-hover px-1.5 text-xs text-fg-3 hover:bg-accent/15 hover:text-accent"
+                              title={`Opened from ${diffLabel(d())}: go back to it. Closing this window goes back too.`}
+                              onPointerDown={(e) => e.stopPropagation()}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                go({ view: "workspace", name: p.name, window: diffId(d()) });
+                              }}
+                            >
+                              <Undo size={11} class="shrink-0" />
+                              <span class="truncate">{diffLabel(d())}</span>
+                            </button>
+                          )}
+                        </Show>
+                        <Show when={wins().length < MAX_PANES}>
+                          <span class="hidden shrink-0 md:group-hover:block has-[[aria-expanded=true]]:block" onClick={(e) => e.stopPropagation()}>
+                            <MenuButton
+                              label="Split: open next to it. Shift-click: below it"
+                              icon={<Columns size={12} />}
+                              size="sm"
+                              class="size-5! rounded! text-fg-3"
+                              onOpen={(e) => (below = e.shiftKey)}
+                              control={(open) => {
+                                const menu = (b: boolean) => open(new MouseEvent("click", { shiftKey: b }));
+                                splitMenus.set(rep, menu);
+                                onCleanup(() => splitMenus.get(rep) === menu && splitMenus.delete(rep));
+                              }}
+                              items={splitItems(rep, () => below)}
+                            />
+                          </span>
+                        </Show>
+                        <button
+                          class={cls(
+                            "grid size-5 shrink-0 place-items-center rounded text-fg-3 hover:bg-hover hover:text-fg group-hover:opacity-100",
+                            active() ? "opacity-60" : "opacity-0",
+                          )}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            closeTab(rep);
+                          }}
+                          aria-label={split() ? "Close the windows" : "Close window"}
+                        >
+                          <X size={12} />
+                        </button>
+                        <Show when={active()}>
+                          <span class="absolute inset-x-3 -bottom-px h-[2px] rounded-full bg-accent" />
+                        </Show>
+                      </div>
+                    </Show>
                   );
                 }}
               </For>
@@ -1172,36 +1565,141 @@ export function WorkspaceView(p: { name: string; window: string | null }) {
                   </Show>
                 }
               >
-                {(win) => (
+                {(_) => (
                   <div class={cls("flex min-h-0 flex-1 flex-col", onDiff() && "hidden")}>
-                    <Show when={mode() !== "chat" && agentOf(win())?.needs_permission && agentOf(win())}>
-                      {(a) => <PermissionBar agent={a()} />}
+                    <Show when={shownGroup() && !wide()}>
+                      <div class="flex shrink-0 gap-1 overflow-x-auto border-b border-line bg-panel px-2 py-1" role="tablist" aria-label="Panes">
+                        <For each={paneIds()}>
+                          {(id) => {
+                            const pw = () => ws()?.windows.find((x) => x.id === id);
+                            return (
+                              <button
+                                role="tab"
+                                aria-selected={id === shownId()}
+                                class={cls("flex h-6 min-w-0 max-w-40 items-center gap-1.5 rounded-md px-2 text-xs", id === shownId() ? "bg-raised text-fg shadow-soft" : "text-fg-3")}
+                                onClick={() => focusPaneKey(id)}
+                              >
+                                <Show when={pw()}>
+                                  {(x) => (
+                                    <>
+                                      <WindowIcon status={agentOf(x())?.status} icon={kindIcon(x(), 12)} size={12} active={id === shownId()} />
+                                      <span class="truncate">{winTitle(x())}</span>
+                                    </>
+                                  )}
+                                </Show>
+                              </button>
+                            );
+                          }}
+                        </For>
+                      </div>
                     </Show>
-                    <div class="min-h-0 flex-1">
-                      <Show
-                        when={mode() === "chat" && agentOf(win())}
-                        fallback={
-                          // A Claude shows in state once its SessionStart hook reports; until then its chat has nothing to show.
-                          <Show when={mode() === "chat" && state.agent.claude} fallback={<Terminal window={win().id} focus={!onDiff()} />}>
-                            <div class="grid h-full place-items-center">
-                              <div class="flex flex-col items-center gap-3 text-sm text-fg-3">
-                                <Spinner size={18} />
-                                <span>Starting {agentLabel()}…</span>
-                                <Button size="sm" variant="secondary" onClick={() => setMode("terminal")}>
-                                  Show the terminal
-                                </Button>
+                    <div ref={area} class="relative min-h-0 flex-1">
+                      <For each={paneIds()}>
+                        {(id) => {
+                          const rect = () => view().panes.find((r) => r.id === id);
+                          const pw = () => ws()?.windows.find((x) => x.id === id);
+                          const focused = () => id === shownId();
+                          const keys = () => focused() && !onDiff();
+                          const tool = "grid size-5 shrink-0 place-items-center rounded text-fg-3 hover:bg-hover hover:text-fg";
+                          return (
+                            <div
+                              data-pane={id}
+                              tabIndex={-1}
+                              class={cls("absolute flex flex-col outline-none", !rect() && "hidden")}
+                              style={rect() ? box(rect()!) : undefined}
+                              onPointerDown={() => focusPane(id)}
+                            >
+                              <Show when={shownGroup() && wide()}>
+                                <div
+                                  class={cls(
+                                    "flex h-6 shrink-0 cursor-grab select-none items-center gap-1.5 border-b pl-1 pr-0.5 text-xs",
+                                    focused() ? "border-accent/40 bg-accent/10 text-fg" : "border-line bg-panel text-fg-3",
+                                  )}
+                                  onPointerDown={(e) => startPaneDrag(e, id)}
+                                  onDblClick={(e) => !(e.target as Element).closest("button") && toggleMax(id)}
+                                  title="Drag to move it. Drop it on the tab row for its own tab."
+                                >
+                                  <Grip size={12} class="shrink-0 text-fg-3" />
+                                  <Show when={pw()}>
+                                    {(x) => (
+                                      <>
+                                        <WindowIcon status={agentOf(x())?.status} icon={kindIcon(x(), 12)} size={12} active={focused()} />
+                                        <span class="min-w-0 flex-1 truncate">{winTitle(x())}</span>
+                                      </>
+                                    )}
+                                  </Show>
+                                  <button class={cls(tool, "ml-auto")} onClick={() => toggleMax(id)} aria-label={shownGroup()?.max ? "Restore (Ctrl . M)" : "Maximize (Ctrl . M)"} title={shownGroup()?.max ? "Restore (Ctrl . M)" : "Maximize (Ctrl . M)"}>
+                                    <Show when={shownGroup()?.max} fallback={<Maximize size={11} />}>
+                                      <Minimize size={11} />
+                                    </Show>
+                                  </button>
+                                  <button class={tool} onClick={() => unsplit(p.name, id)} aria-label="Move to its own tab (Ctrl . !)" title="Move to its own tab (Ctrl . !)">
+                                    <PopOut size={11} />
+                                  </button>
+                                  <button class={tool} onClick={() => pw() && closeWindow(pw()!)} aria-label="Close window" title="Close window">
+                                    <X size={11} />
+                                  </button>
+                                </div>
+                              </Show>
+                              <div class="min-h-0 flex-1">
+                                <Show
+                                  when={pw()}
+                                  fallback={
+                                    <div class="grid h-full place-items-center">
+                                      <Spinner size={16} />
+                                    </div>
+                                  }
+                                >
+                                  {(x) => <WindowPane win={x()} focus={keys()} />}
+                                </Show>
                               </div>
                             </div>
-                          </Show>
-                        }
-                      >
-                        {(a) => <Conversation agent={a()} />}
+                          );
+                        }}
+                      </For>
+                      <Index each={view().dividers}>
+                        {(d) => (
+                          <div
+                            role="separator"
+                            aria-orientation={d().dir === "row" ? "vertical" : "horizontal"}
+                            title="Drag to resize. Double-click for equal sizes."
+                            class={cls(
+                              "group/div absolute z-10 flex justify-center",
+                              d().dir === "row" ? "w-[7px] -translate-x-1/2 cursor-col-resize" : "h-[7px] -translate-y-1/2 cursor-row-resize flex-col",
+                            )}
+                            style={
+                              d().dir === "row"
+                                ? { left: pct(d().group.x + d().at * d().group.w), top: pct(d().group.y), height: pct(d().group.h) }
+                                : { top: pct(d().group.y + d().at * d().group.h), left: pct(d().group.x), width: pct(d().group.w) }
+                            }
+                            onPointerDown={(e) => startResize(e, d())}
+                            onDblClick={() => evenSizes(d())}
+                          >
+                            <div class={cls("bg-line transition-colors group-hover/div:bg-accent/60", d().dir === "row" ? "h-full w-px" : "h-px w-full", resizing() && "bg-accent/60")} />
+                          </div>
+                        )}
+                      </Index>
+                      <Show when={carry()}>
+                        <div class="absolute inset-0 z-20">
+                          <Show when={zone()}>{(z) => <div class="absolute rounded-md border-2 border-accent bg-accent/15 transition-all duration-100" style={box(z())} />}</Show>
+                        </div>
                       </Show>
                     </div>
                   </div>
                 )}
               </Show>
             </main>
+            <Show when={carry()}>
+              {(c) => (
+                <div
+                  class="pointer-events-none fixed z-50 flex max-w-56 items-center gap-1.5 rounded-lg border border-line-strong bg-raised px-2 py-1 text-sm text-fg shadow-float"
+                  style={{ left: `${c().x + 14}px`, top: `${c().y + 14}px` }}
+                >
+                  <Columns size={12} class="shrink-0 text-accent" />
+                  <span class="truncate">{((x) => (x ? winTitle(x) : ""))(ws()?.windows.find((x) => x.id === c().id))}</span>
+                </div>
+              )}
+            </Show>
             <Show
               when={showPanel() && atLeastLg()}
               fallback={

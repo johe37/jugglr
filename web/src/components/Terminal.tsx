@@ -29,7 +29,8 @@ function macKey(e: KeyboardEvent): string | undefined {
   return undefined;
 }
 
-export function Terminal(p: { window: string; focus?: boolean }) {
+/** index is the window's tmux index. */
+export function Terminal(p: { window: string; index?: number; focus?: boolean }) {
   let host!: HTMLDivElement;
   const [phase, setPhase] = createSignal<"connecting" | "open" | "closed">("connecting");
   const [attempt, setAttempt] = createSignal(0);
@@ -190,7 +191,8 @@ export function Terminal(p: { window: string; focus?: boolean }) {
     };
   }
 
-  createEffect(on(() => p.window, () => term && connect(), { defer: true }));
+  // The page's grouped session keeps its window by index: when a move or a close shifts the index, the session shows another window.
+  createEffect(on([() => p.window, () => p.index], () => term && connect(), { defer: true }));
   createEffect(on(attempt, () => term && connect(), { defer: true }));
   // A terminal dropped with the hub, or while the device slept, comes back by itself.
   const retry = () => phase() === "closed" && setAttempt((n) => n + 1);

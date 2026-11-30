@@ -1,5 +1,6 @@
-import { createSignal } from "solid-js";
+import { createEffect, createRoot, createSignal, untrack } from "solid-js";
 import { readStored, writeStored } from "./store";
+import { MAX_PANES, insert, leaves, normalize, remove, type Edge, type Node } from "./splits";
 
 export function stored(key: string, fallback: boolean) {
   const v = readStored(key);
@@ -111,3 +112,78 @@ export function resizable(key: string, initial: number, min: number, max: number
 
 export const navWidth = resizable("nav-width", 248, 200, 480);
 export const panelWidth = resizable("panel-width", 300, 240, 640);
+
+/** A tab that shows more than one window. focus is the window shown in the URL when the tab is picked; max fills the tab while set. */
+export type SplitGroup = { tree: Node; focus: string; max?: string };
+
+const [splitTabs, setSplitTabs] = createSignal<Record<string, SplitGroup[]>>(
+  (() => {
+    try {
+      return JSON.parse(readStored("split-tabs") ?? "{}");
+    } catch {
+      return {};
+    }
+  })(),
+);
+createRoot(() => createEffect(() => writeStored("split-tabs", JSON.stringify(splitTabs()))));
+
+export const groupsOf = (workspace: string) => splitTabs()[workspace] ?? [];
+export const groupOf = (workspace: string, window: string) => groupsOf(workspace).find((g) => leaves(g.tree).includes(window));
+
+/** A window opened into a split is in the tree before the hub lists it; prune must not drop it then. Once listed it is not fresh. */
+const fresh = new Map<string, number>();
+const FRESH_MS = 10_000;
+const recheck = new Map<string, number>();
+
+function setGroups(workspace: string, f: (gs: SplitGroup[]) => SplitGroup[]) {
+  setSplitTabs((all) => {
+    const gs = f(all[workspace] ?? []).flatMap((g): SplitGroup[] => {
+      const ids = leaves(g.tree);
+      if (ids.length < 2) return [];
+      return [{ tree: g.tree, focus: ids.includes(g.focus) ? g.focus : ids[0], ...(g.max && ids.includes(g.max) ? { max: g.max } : {}) }];
+    });
+    const { [workspace]: _, ...rest } = all;
+    return gs.length ? { ...rest, [workspace]: gs } : rest;
+  });
+}
+
+const without = (gs: SplitGroup[], window: string) => gs.map((g) => ({ ...g, tree: remove(g.tree, window) ?? g.tree }));
+
+/** Put window on an edge of target. Both leave other groups; window joins target's group or makes one with it. */
+export function splitWith(workspace: string, target: string, window: string, edge: Edge): boolean {
+  if (target === window) return false;
+  const g = groupOf(workspace, target);
+  if (g && leaves(g.tree).length >= MAX_PANES && !leaves(g.tree).includes(window)) return false;
+  fresh.set(window, Date.now());
+  setGroups(workspace, (gs) => {
+    const rest = without(gs, window);
+    const at = rest.findIndex((x) => leaves(x.tree).includes(target));
+    if (at < 0) return [...rest, { tree: insert({ leaf: target }, target, window, edge), focus: window }];
+    return rest.map((x, i) => (i === at ? { ...x, tree: insert(x.tree, target, window, edge), focus: window, max: undefined } : x));
+  });
+  return true;
+}
+
+/** Give the window its own tab again. */
+export const unsplit = (workspace: string, window: string) => setGroups(workspace, (gs) => without(gs, window));
+
+export function updateGroup(workspace: string, window: string, f: (g: SplitGroup) => SplitGroup) {
+  setGroups(workspace, (gs) => gs.map((g) => (leaves(g.tree).includes(window) ? f(g) : g)));
+}
+
+/** Drop the windows that closed. */
+export function pruneGroups(workspace: string, open: Set<string>) {
+  const now = Date.now();
+  for (const [id, t] of fresh) if (open.has(id) || now - t > FRESH_MS) fresh.delete(id);
+  // A window the hub never lists must go when its time is up, even if nothing else changes then.
+  clearTimeout(recheck.get(workspace));
+  const waits = untrack(() => groupsOf(workspace)).flatMap((g) => leaves(g.tree)).flatMap((id) => (fresh.has(id) ? [fresh.get(id)!] : []));
+  if (waits.length) recheck.set(workspace, window.setTimeout(() => pruneGroups(workspace, open), Math.min(...waits) + FRESH_MS - now + 50));
+  const keep = (id: string) => open.has(id) || fresh.has(id);
+  if (untrack(() => groupsOf(workspace)).every((g) => leaves(g.tree).every(keep))) return;
+  setGroups(workspace, (gs) => gs.flatMap((g) => ((t) => (t ? [{ ...g, tree: t }] : []))(normalize(g.tree, keep))));
+}
+
+/** What Ctrl . and the palette can do with the split tab on screen, by prefix key. Null when no split tab shows. */
+export type PaneCommand = { label: string; keys: string; run: () => void };
+export const [paneCommands, setPaneCommands] = createSignal<Record<string, PaneCommand> | null>(null);

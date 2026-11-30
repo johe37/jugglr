@@ -264,7 +264,10 @@ export interface MenuItem {
   icon?: JSX.Element;
   hint?: string;
   danger?: boolean;
-  run: () => void;
+  /** A heading above the item, to start a group of items. */
+  section?: string;
+  /** The click, for its modifier keys. */
+  run: (e?: MouseEvent) => void;
 }
 
 /** A button that opens a small menu. The menu is fixed to the screen, so a scrolling parent never cuts it off. */
@@ -279,15 +282,23 @@ export function MenuButton(p: {
   text?: JSX.Element;
   variant?: "primary" | "secondary";
   disabled?: boolean;
+  /** The click that opens the menu, for its modifier keys. */
+  onOpen?: (e: MouseEvent) => void;
+  /** Gets a function that opens the menu from a shortcut key. Escape then gives the focus back to where it was. */
+  control?: (open: (e: MouseEvent) => void) => void;
 }) {
   const [pos, setPos] = createSignal<{ top: number; left?: number; right?: number } | null>(null);
   let btn!: HTMLButtonElement;
   let menu: HTMLDivElement | undefined;
-  const close = () => setPos(null);
+  let back: HTMLElement | null = null;
+  const close = () => ((back = null), setPos(null));
+  const place = (r: DOMRect) => setPos(p.align === "right" ? { top: r.bottom + 4, right: window.innerWidth - r.right } : { top: r.bottom + 4, left: r.left });
   const open = () => {
-    const r = btn.getBoundingClientRect();
-    setPos(p.align === "right" ? { top: r.bottom + 4, right: window.innerWidth - r.right } : { top: r.bottom + 4, left: r.left });
+    place(btn.getBoundingClientRect());
     queueMicrotask(() => {
+      // A button that shows only while its menu is open had no place before.
+      const r = btn.getBoundingClientRect();
+      place(r);
       // A left-aligned menu near the right edge would run off the screen.
       if (menu && p.align !== "right" && menu.getBoundingClientRect().right > window.innerWidth - 8)
         setPos({ top: r.bottom + 4, right: Math.max(8, window.innerWidth - r.right) });
@@ -297,6 +308,12 @@ export function MenuButton(p: {
       menu?.querySelector<HTMLButtonElement>("button")?.focus({ focusVisible: false } as FocusOptions);
     });
   };
+  p.control?.((e) => {
+    if (pos()) return;
+    p.onOpen?.(e);
+    open();
+    back = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  });
   const outside = (e: MouseEvent) => {
     const t = e.target as Node;
     if (pos() && !menu?.contains(t) && !btn.contains(t)) close();
@@ -313,8 +330,9 @@ export function MenuButton(p: {
     if (e.key === "ArrowDown") items[(i + 1) % items.length]?.focus();
     else if (e.key === "ArrowUp") items[(i - 1 + items.length) % items.length]?.focus();
     else if (e.key === "Escape" || e.key === "Tab") {
+      const to = back ?? btn;
       close();
-      btn.focus();
+      to.focus();
     } else return;
     e.preventDefault();
     e.stopPropagation();
@@ -328,7 +346,7 @@ export function MenuButton(p: {
         aria-haspopup="menu"
         aria-expanded={!!pos()}
         disabled={p.disabled}
-        onClick={() => (pos() ? close() : open())}
+        onClick={(e) => (pos() ? close() : (p.onOpen?.(e), open()))}
         class={cls(
           "shrink-0 rounded-lg transition-[background,color,filter] disabled:pointer-events-none disabled:opacity-50",
           p.text !== undefined
@@ -357,15 +375,19 @@ export function MenuButton(p: {
             >
               <For each={p.items}>
                 {(it) => (
+                  <>
+                  <Show when={it.section}>
+                    <div class="px-2.5 pb-1 pt-2 text-xs font-medium text-fg-3">{it.section}</div>
+                  </Show>
                   <button
                     role="menuitem"
                     class={cls(
                       "flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-base outline-none hover:bg-hover focus:bg-hover",
                       it.danger ? "text-danger" : "text-fg",
                     )}
-                    onClick={() => {
+                    onClick={(e) => {
                       close();
-                      it.run();
+                      it.run(e);
                     }}
                   >
                     <Show when={it.icon}>
@@ -376,6 +398,7 @@ export function MenuButton(p: {
                       <Kbd>{it.hint!}</Kbd>
                     </Show>
                   </button>
+                  </>
                 )}
               </For>
             </div>

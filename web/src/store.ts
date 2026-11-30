@@ -678,7 +678,8 @@ export function closeChat(ws: Workspace, w: Win) {
     run,
   });
 }
-export function closeWindow(ws: Workspace, w: Win) {
+/** next is the window to show when w is on screen; by default the one it was opened from, else the first. */
+export function closeWindow(ws: Workspace, w: Win, next?: string) {
   const run = () => {
     const rest = ws.windows.filter((x) => x.id !== w.id);
     const what = { window: w.id };
@@ -686,7 +687,7 @@ export function closeWindow(ws: Workspace, w: Win) {
       const here = route();
       if (here.view !== "workspace" || here.name !== ws.name) return;
       if (!rest.length) go({ view: "workspace", name: ws.name, window: null }, true);
-      else if (here.window === w.id) go({ view: "workspace", name: ws.name, window: backTo(ws.name, w.id) ?? rest[0].id }, true);
+      else if (here.window === w.id) go({ view: "workspace", name: ws.name, window: next ?? backTo(ws.name, w.id) ?? rest[0].id }, true);
     };
     void actHiding({ type: "close_window", window: w.id }, what, { quiet: true, before });
   };
@@ -699,6 +700,23 @@ export function closeWindow(ws: Workspace, w: Win) {
     confirm: "Close",
     danger: true,
     run,
+  });
+}
+/** Close the windows of a split tab together. Always ask first. */
+export function closeWindows(ws: Workspace, wins: Win[]) {
+  const running = wins.map(stops).filter((x): x is string => x !== null);
+  const ids = new Set(wins.map((w) => w.id));
+  ask({
+    title: `Close the ${wins.length} windows in this tab?`,
+    body: running.length ? `${running.join(". ")}. That stops.` : "Nothing runs in them.",
+    confirm: "Close all",
+    danger: running.length > 0,
+    run: () => {
+      const here = route();
+      const next = ws.windows.find((w) => !ids.has(w.id));
+      if (here.view === "workspace" && here.name === ws.name && here.window && ids.has(here.window)) go({ view: "workspace", name: ws.name, window: next?.id ?? null }, true);
+      for (const w of wins) void actHiding({ type: "close_window", window: w.id }, { window: w.id }, { quiet: true });
+    },
   });
 }
 /** Close every window and diff tab of the workspace, but keep the workspace. Always ask first. */
@@ -781,7 +799,9 @@ export const [diffView, setDiffView] = createSignal<DiffTarget | null>(null);
 /** A diff tab's window id in the URL. tmux window ids start with @, so it never clashes. */
 /** A file tab is diff:file:<path>; "file" is never a commit or a stage. */
 export const diffId = (d: DiffTarget) => (d.kind === "session" ? `diff:session:${d.session}` : d.kind === "file" ? `diff:file:${d.file}` : `diff:${d.commit?.sha ?? d.stage ?? "HEAD"}${d.file ? ":" + d.file : ""}`);
-export const isDiff = (window: string | null) => !!window?.startsWith("diff:");
+export function isDiff(window: string | null) {
+  return !!window?.startsWith("diff:");
+}
 /** The diff tabs of each workspace, after its windows. */
 export const [diffTabs, setDiffTabs] = createSignal<Record<string, DiffTarget[]>>(
   (() => {
