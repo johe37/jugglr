@@ -127,7 +127,7 @@ function AccentPicker() {
         )}
         style={{ background: accentColor() && !ACCENTS.includes(accentColor().toLowerCase()) ? accentColor() : "conic-gradient(red, yellow, lime, cyan, blue, magenta, red)" }}
       >
-        <input type="color" class="absolute inset-0 opacity-0" value={accentColor() || "#e07b53"} onInput={(e) => setAccentColor(e.currentTarget.value)} />
+        <input type="color" class="absolute inset-0 opacity-0" value={accentColor() || "#e07b53"} onInput={(e) => setAccentColor(e.currentTarget.value, 300)} />
       </label>
       <Show when={accentColor()}>
         <Button size="sm" variant="ghost" onClick={() => setAccentColor("")}>

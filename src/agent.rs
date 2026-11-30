@@ -98,13 +98,13 @@ pub fn set(command: &str) -> Result<(), String> {
     if program(command).is_none() {
         return Err("Give a command to start the agent".into());
     }
-    let path = crate::config::config_path();
-    let text = std::fs::read_to_string(&path).unwrap_or_default();
-    let new = with_agent(&text, command);
-    if from_config(&new).as_deref() != Some(command) {
-        return Err(format!("Could not set the agent in {}", path.display()));
-    }
-    crate::config::write(&new)
+    crate::config::update(|text| {
+        let new = with_agent(text, command);
+        if from_config(&new).as_deref() != Some(command) {
+            return Err(format!("Could not set the agent in {}", crate::config::config_path().display()));
+        }
+        Ok(new)
+    })
 }
 
 fn with_agent(text: &str, command: &str) -> String {

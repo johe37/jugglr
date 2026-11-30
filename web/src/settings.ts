@@ -1,4 +1,4 @@
-import { createSignal } from "solid-js";
+import { createSignal, untrack } from "solid-js";
 import type { ActionResult } from "./api";
 
 // The store imports this module, so it hands over the hub's side here instead of an import back.
@@ -26,6 +26,35 @@ function writeLocal(key: string, v: unknown) {
   } catch {
     /* ignore */
   }
+}
+
+/** Saves one setting at a time: a value picked while a save runs waits, and only the latest one goes. */
+export function saver<T>(send: (v: T) => Promise<ActionResult>, done: (ok: boolean) => void) {
+  let running = false;
+  let next: { v: T } | null = null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const flush = async () => {
+    timer = undefined;
+    if (running || !next) return;
+    running = true;
+    let ok = true;
+    while (next) {
+      const { v } = next;
+      next = null;
+      ok = await send(v).then((r) => r.ok, () => false);
+    }
+    running = false;
+    done(ok);
+  };
+  return {
+    save(v: T, delay = 0) {
+      next = { v };
+      clearTimeout(timer);
+      if (delay) timer = setTimeout(flush, delay);
+      else void flush();
+    },
+    busy: () => running || timer !== undefined,
+  };
 }
 
 /** A choice kept in this browser only, not a setting. */
@@ -66,7 +95,13 @@ function setting<T extends string | number | boolean>(key: string, configKey: st
     return ok(v) ? v : null;
   };
   const get = (): T => browser() ?? pending() ?? shared() ?? fallback;
-  const put = (v: T) => {
+  const landed = (): boolean => untrack(pending) === (untrack(shared) ?? fallback);
+  const save = saver<T>(
+    (v) => hub.save(configKey, v === fallback ? null : v),
+    (ok) => (!ok || landed()) && setPending(null),
+  );
+  /** delay waits that long for a later value before it saves, for a control that changes many times a second. */
+  const put = (v: T, delay = 0) => {
     if (saveScope() === "browser") {
       setBrowser(() => v);
       writeLocal(key, v);
@@ -75,7 +110,7 @@ function setting<T extends string | number | boolean>(key: string, configKey: st
     setBrowser(null);
     writeLocal(key, null);
     setPending(() => v);
-    void hub.save(configKey, v === fallback ? null : v).then((r) => r.ok || setPending(null));
+    save.save(v, delay);
   };
   const meta: SettingMeta = {
     source: () => (browser() !== null ? "browser" : pending() !== null || shared() !== null ? "config" : "default"),
@@ -84,11 +119,12 @@ function setting<T extends string | number | boolean>(key: string, configKey: st
       writeLocal(key, null);
     },
   };
-  registry.push({ configKey, valid: ok, hint, settle: () => setPending(null) });
+  // Another change to [web] can arrive while this one is on its way, so only a value the hub has, or one no save waits for, ends.
+  registry.push({ configKey, valid: ok, hint, settle: () => untrack(pending) !== null && (landed() || !save.busy()) && setPending(null) });
   return [get, put, meta] as const;
 }
 
-/** The hub sent new settings: they replace the values sent to it. */
+/** The hub sent new settings: they replace the values sent to it that it has, or that no save waits for. */
 export function settingsArrived() {
   for (const s of registry) s.settle();
 }

@@ -2,7 +2,7 @@ import { batch, createEffect, createMemo, createRoot, createSignal, untrack } fr
 import { createStore, reconcile } from "solid-js/store";
 import { post, wsURL, type Action, type ActionResult, type Agent, type Commit, type State, type Win, type Workspace } from "./api";
 import { apply, choiceLabel, isChoice, resolve, withAccent } from "./themes";
-import { accentColor, agentView, connectSettings, lastAgentView, notifyFinished, notifyInFocus, notifySound, notifyWaiting, saveScope, settingProblems, settingsArrived } from "./settings";
+import { accentColor, agentView, connectSettings, lastAgentView, notifyFinished, notifyInFocus, notifySound, notifyWaiting, saveScope, saver, settingProblems, settingsArrived } from "./settings";
 import { STATUS, alive } from "./util";
 import { voiceTurn } from "./voice";
 
@@ -362,7 +362,7 @@ function connect() {
       batch(() => {
         show(Object.keys(data) as (keyof State)[]);
         if (data.web) settingsArrived();
-        if (data.web_theme !== undefined) setPendingTheme(null);
+        if (data.web_theme !== undefined) themeArrived();
       });
       setLoaded(true);
     } else if (msg.type === "notice") {
@@ -494,7 +494,8 @@ export const [themeChoice, setThemeChoice] = createSignal<string | null>(readCho
 export const [themePreview, setThemePreview] = createSignal<string | null>(null);
 /** A theme sent to the hub for config.toml, shown until the hub's state has it. */
 const [pendingTheme, setPendingTheme] = createSignal<string | null>(null);
-export const configTheme = () => pendingTheme() ?? (isChoice(state.web_theme) ? state.web_theme : "jugglr");
+const sharedTheme = () => (isChoice(state.web_theme) ? state.web_theme : "jugglr");
+export const configTheme = () => pendingTheme() ?? sharedTheme();
 export const theme = createRoot(() => {
   const t = createMemo(() => withAccent(resolve(themePreview() ?? themeChoice() ?? configTheme(), systemDark()), accentColor()));
   createEffect(() => apply(t()));
@@ -502,6 +503,15 @@ export const theme = createRoot(() => {
   createEffect(() => writeStored("config-web", JSON.stringify(state.web)));
   return t;
 });
+
+const themeLanded = () => untrack(pendingTheme) === untrack(sharedTheme);
+const themeSaver = saver<string>(
+  (choice) => act({ type: "set_web_setting", key: "theme", value: choice === "jugglr" ? null : choice }, { key: "setting:theme", quiet: true }),
+  (ok) => (!ok || themeLanded()) && setPendingTheme(null),
+);
+function themeArrived() {
+  if (untrack(pendingTheme) !== null && (themeLanded() || !themeSaver.busy())) setPendingTheme(null);
+}
 
 /** Pick a theme where the settings save changes; null drops this browser's pick. */
 export function pickTheme(choice: string | null) {
@@ -514,7 +524,7 @@ export function pickTheme(choice: string | null) {
     return toast(`Theme: ${choiceLabel(choice)}, in this browser only`);
   }
   setPendingTheme(choice);
-  void act({ type: "set_web_setting", key: "theme", value: choice === "jugglr" ? null : choice }, { key: "setting:theme", quiet: true }).then((r) => r.ok || setPendingTheme(null));
+  themeSaver.save(choice);
   toast(`Theme: ${choiceLabel(choice)}, for every browser`);
 }
 

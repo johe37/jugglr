@@ -198,24 +198,35 @@ pub fn set_web(key: &str, value: Option<toml::Value>) -> Result<(), String> {
     if let Some(theme) = value.as_ref().and_then(|v| v.as_str()).filter(|t| table.is_none() && !WEB_THEMES.contains(t)) {
         return Err(format!("Unknown theme {theme}"));
     }
-    let path = config_path();
-    let text = std::fs::read_to_string(&path).unwrap_or_default();
-    let new = with_key(&text, table, key, value.as_ref());
-    let saved = new.parse::<toml::Table>().ok().and_then(|t| match table {
-        None => t.get(key).cloned(),
-        Some(name) => t.get(name).and_then(|w| w.get(key)).cloned(),
-    });
-    if saved != value {
-        return Err(format!("Could not set {key} in {}", path.display()));
-    }
-    write(&new)
+    update(|text| {
+        let new = with_key(text, table, key, value.as_ref());
+        let saved = new.parse::<toml::Table>().ok().and_then(|t| match table {
+            None => t.get(key).cloned(),
+            Some(name) => t.get(name).and_then(|w| w.get(key)).cloned(),
+        });
+        if saved != value {
+            return Err(format!("Could not set {key} in {}", config_path().display()));
+        }
+        Ok(new)
+    })
+}
+
+static UPDATE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Change config.toml's text with f. Web actions run in parallel, and two changes at once must not drop one.
+pub fn update(f: impl FnOnce(&str) -> Result<String, String>) -> Result<(), String> {
+    let _lock = UPDATE.lock().unwrap_or_else(|e| e.into_inner());
+    let text = std::fs::read_to_string(config_path()).unwrap_or_default();
+    write(&f(&text)?)
 }
 
 /// Write config.toml through a temporary file, so a reader never sees half of it.
 pub fn write(text: &str) -> Result<(), String> {
+    static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let (dir, path) = (config_dir(), config_path());
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let tmp = dir.join(format!(".config.toml.{}", std::process::id()));
+    let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp = dir.join(format!(".config.toml.{}.{n}", std::process::id()));
     std::fs::write(&tmp, text).and_then(|_| std::fs::rename(&tmp, &path)).map_err(|e| format!("Could not write {}: {e}", path.display()))
 }
 
