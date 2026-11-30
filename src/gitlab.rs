@@ -360,27 +360,35 @@ fn parse_threads(v: &Value) -> Vec<Thread> {
         .collect()
 }
 
-fn fetch(cwd: &str, branch: &str) -> Option<Mr> {
-    let v: Value = serde_json::from_str(&glab(cwd, &["mr", "view", branch, "-F", "json"]).ok()?).ok()?;
-    let mut mr = parse_mr(&v)?;
+/// The branch's MR, None when it has none; Err when glab could not tell.
+fn fetch(cwd: &str, branch: &str) -> Result<Option<Mr>, String> {
+    let text = match glab(cwd, &["mr", "view", branch, "-F", "json"]) {
+        Ok(text) => text,
+        Err(e) if e.to_lowercase().contains("no open merge request") || e.to_lowercase().contains("no merge request") => return Ok(None),
+        Err(e) => return Err(e),
+    };
+    let v: Value = serde_json::from_str(&text).map_err(|_| "glab gave an unexpected answer".to_string())?;
+    let Some(mut mr) = parse_mr(&v) else { return Ok(None) };
     fill(cwd, &mut mr, &v);
-    Some(mr)
+    Ok(Some(mr))
 }
 
 /// Add the unresolved threads and the pipeline's jobs to an MR fetched as v.
 fn fill(cwd: &str, mr: &mut Mr, v: &Value) {
     // The MR's own project id, so MRs from forks resolve to the right project.
-    let path = format!("projects/{}/merge_requests/{}/discussions?per_page=100", mr.project_id, mr.iid);
-    if let Ok(text) = glab(cwd, &["api", &path]) {
-        mr.threads = serde_json::from_str(&text).map(|v| parse_threads(&v)).unwrap_or_default();
-    }
+    mr.threads = threads(cwd, mr);
     // A fork's pipeline runs in the fork, so ask the pipeline's own project.
     let p = &v["head_pipeline"];
     if let (Some(project), Some(id)) = (p["project_id"].as_u64(), p["id"].as_u64()) {
-        if let Ok(text) = glab(cwd, &["api", &format!("projects/{project}/pipelines/{id}/jobs?per_page=100")]) {
-            mr.jobs = serde_json::from_str(&text).map(|v| parse_jobs(&v)).unwrap_or_default();
+        if let Ok(list) = pages_in(cwd, &format!("projects/{project}/pipelines/{id}/jobs"), 5) {
+            mr.jobs = parse_jobs(&Value::Array(list));
         }
     }
+}
+
+fn threads(cwd: &str, mr: &Mr) -> Vec<Thread> {
+    let path = format!("projects/{}/merge_requests/{}/discussions", mr.project_id, mr.iid);
+    pages_in(cwd, &path, 10).map(|list| parse_threads(&Value::Array(list))).unwrap_or_default()
 }
 
 /// What a list of MRs asks GraphQL for. Thread texts are left out: they take most of the time, so
@@ -405,12 +413,7 @@ fn fetch_mrs(list: &str) -> Result<Vec<Mr>, String> {
     std::thread::scope(|s| {
         for (mr, _) in mrs.iter_mut().filter(|(_, open)| *open > 0) {
             let home = &home;
-            s.spawn(move || {
-                let path = format!("projects/{}/merge_requests/{}/discussions?per_page=100", mr.project_id, mr.iid);
-                if let Ok(text) = glab(home, &["api", &path]) {
-                    mr.threads = serde_json::from_str(&text).map(|v| parse_threads(&v)).unwrap_or_default();
-                }
-            });
+            s.spawn(move || mr.threads = threads(home, mr));
         }
     });
     let mut mrs: Vec<Mr> = mrs.into_iter().map(|(m, _)| m).collect();
@@ -481,14 +484,12 @@ fn lower(v: &Value) -> Option<String> {
 
 /// Open issues assigned to you, newest activity first.
 fn fetch_issues() -> Result<Vec<Issue>, String> {
-    let home = crate::config::home().display().to_string();
-    Ok(api_list(&home, "issues?scope=assigned_to_me&state=opened&order_by=updated_at&per_page=50")?.iter().filter_map(parse_issue).collect())
+    Ok(pages("issues?scope=assigned_to_me&state=opened&order_by=updated_at", 5)?.iter().filter_map(parse_issue).collect())
 }
 
 /// Your pending To-Dos, newest first.
 fn fetch_todos() -> Result<Vec<Todo>, String> {
-    let home = crate::config::home().display().to_string();
-    Ok(api_list(&home, "todos?state=pending&per_page=100")?.iter().filter_map(parse_todo).collect())
+    Ok(pages("todos?state=pending", 5)?.iter().filter_map(parse_todo).collect())
 }
 
 /// Mark one To-Do done, or all of them without an id.
@@ -583,11 +584,15 @@ fn parse_version(v: &[Value]) -> Option<Version> {
 
 /// Every page of a list, up to max pages of 100.
 fn pages(path: &str, max: u32) -> Result<Vec<Value>, String> {
-    let home = crate::config::home().display().to_string();
+    pages_in(&crate::config::home().display().to_string(), path, max)
+}
+
+/// Like pages, with glab run in cwd, so it picks the GitLab host of the repo there.
+fn pages_in(cwd: &str, path: &str, max: u32) -> Result<Vec<Value>, String> {
     let sep = if path.contains('?') { '&' } else { '?' };
     let mut all = vec![];
     for page in 1..=max {
-        let list = api_list(&home, &format!("{path}{sep}per_page=100&page={page}"))?;
+        let list = api_list(cwd, &format!("{path}{sep}per_page=100&page={page}"))?;
         let last = list.len() < 100;
         all.extend(list);
         if last {
@@ -814,8 +819,7 @@ fn parse_pipelines(nodes: &Value, host: &str, project: &str) -> Vec<Pipeline> {
 }
 
 pub fn pipeline_jobs(p: &Pipeline) -> Result<Vec<Job>, String> {
-    let home = crate::config::home().display().to_string();
-    Ok(parse_jobs(&serde_json::from_str(&glab(&home, &["api", &p.api("/jobs?per_page=100")])?).map_err(|_| "glab gave an unexpected answer".to_string())?))
+    Ok(parse_jobs(&Value::Array(pages(&p.api("/jobs"), 5)?)))
 }
 
 pub fn retry_pipeline(p: &Pipeline) -> Result<(), String> {
@@ -1214,8 +1218,14 @@ impl MrCache {
         if refresh && cached.as_ref().is_none_or(stale) && self.busy.lock().unwrap().insert(key.clone()) {
             let me = Arc::clone(self);
             std::thread::spawn(move || {
-                let mr = fetch(&key.0, &key.1);
-                me.items.lock().unwrap().insert(key.clone(), (Instant::now(), mr));
+                let fetched = fetch(&key.0, &key.1);
+                let mut items = me.items.lock().unwrap();
+                // A failed lookup keeps the MR shown so far; it is tried again after the TTL.
+                let mr = match fetched {
+                    Ok(mr) => mr,
+                    Err(_) => items.get(&key).and_then(|(_, mr)| mr.clone()),
+                };
+                items.insert(key.clone(), (Instant::now(), mr));
                 me.busy.lock().unwrap().remove(&key);
             });
         }

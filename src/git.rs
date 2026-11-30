@@ -7,6 +7,8 @@ use std::time::{Duration, Instant};
 use crate::config::cache_dir;
 
 const STATUS_TTL: Duration = Duration::from_secs(5);
+const NO_REPO_TTL: Duration = Duration::from_secs(30);
+const SLOW_TTL: Duration = Duration::from_secs(60);
 
 #[derive(Clone, Default, Debug)]
 pub struct GitStatus {
@@ -135,22 +137,26 @@ impl GitStatus {
 /// Caches for repo-root lookups and rate-limited git status, safe to share between threads.
 #[derive(Default)]
 pub struct GitCache {
-    roots: Mutex<HashMap<String, Option<String>>>,
+    roots: Mutex<HashMap<String, (Instant, Option<String>)>>,
     status: Mutex<HashMap<String, (Instant, GitStatus)>>,
     /// Repos with a status refresh running in the background.
     busy: Mutex<HashSet<String>>,
     /// Bumped by forget, so a refresh that started before it cannot store its older status.
     gens: Mutex<HashMap<String, u64>>,
+    slow: Mutex<HashMap<(String, String), (Instant, Vec<String>)>>,
 }
 
 impl GitCache {
     /// Top level of the checkout holding path; a worktree is its own checkout, with its own branch and changes.
     pub fn repo_root(&self, path: &str) -> Option<String> {
-        if let Some(r) = self.roots.lock().unwrap().get(path) {
+        // A directory that is no repo is asked again now and then: `git init` can make it one.
+        if let Some((at, r)) = self.roots.lock().unwrap().get(path)
+            && (r.is_some() || at.elapsed() < NO_REPO_TTL)
+        {
             return r.clone();
         }
         let root = git(path, &["rev-parse", "--show-toplevel"]).map(|out| out.trim().to_string()).filter(|r| !r.is_empty());
-        self.roots.lock().unwrap().insert(path.to_string(), root.clone());
+        self.roots.lock().unwrap().insert(path.to_string(), (Instant::now(), root.clone()));
         root
     }
 
@@ -172,20 +178,28 @@ impl GitCache {
     pub fn forget(&self, repo: &str) {
         *self.gens.lock().unwrap().entry(repo.to_string()).or_default() += 1;
         self.status.lock().unwrap().remove(repo);
+        self.slow.lock().unwrap().retain(|(r, _), _| r != repo);
     }
 
     fn refresh(&self, repo: &str) -> GitStatus {
         let generation = self.gens.lock().unwrap().get(repo).copied();
-        let mut st = git(repo, &["status", "--porcelain=v2", "--branch"]).map(|o| parse_status(&o)).unwrap_or_default();
-        st.remotes = git(repo, &["remote"]).unwrap_or_default().lines().map(String::from).collect();
-        for line in git(repo, &["diff", "--numstat", "HEAD"]).unwrap_or_default().lines() {
+        let Some(mut st) = git(repo, &["status", "--porcelain=v2", "--branch"]).map(|o| parse_status(&o)) else {
+            // A failed or timed-out git status says nothing about the repo: keep what is known, and try again later.
+            let st = self.status.lock().unwrap().get(repo).map(|(_, st)| st.clone()).unwrap_or_default();
+            self.store(repo, generation, &st);
+            return st;
+        };
+        st.remotes = self.slow(repo, "", || git(repo, &["remote"]).unwrap_or_default().lines().map(String::from).collect());
+        let numstat = if st.dirty > 0 { git(repo, &["diff", "--numstat", "HEAD"]).unwrap_or_default() } else { String::new() };
+        for line in numstat.lines() {
             let mut f = line.split('\t');
             if let (Some(Ok(a)), Some(Ok(r))) = (f.next().map(str::parse::<u32>), f.next().map(str::parse::<u32>)) {
                 st.added += a;
                 st.removed += r;
             }
         }
-        if let Some(base) = st.branch.as_deref().and_then(|b| base_of(repo, b)) {
+        let base = st.branch.clone().and_then(|b| self.slow(repo, &b, || base_of(repo, &b).into_iter().collect()).pop());
+        if let Some(base) = base {
             let counts = git(repo, &["rev-list", "--left-right", "--count", &format!("HEAD...{base}")]).unwrap_or_default();
             let mut it = counts.split_whitespace().map(|n| n.parse().unwrap_or(0));
             st.base_ahead = it.next().unwrap_or(0);
@@ -193,10 +207,27 @@ impl GitCache {
             st.base_dir = checked_out(repo, &base).map(|d| crate::tmux::canonical(&d));
             st.base = Some(base);
         }
+        self.store(repo, generation, &st);
+        st
+    }
+
+    /// What rarely changes, the remotes (key "") or a branch's base, cached for a minute to spare git calls.
+    fn slow(&self, repo: &str, key: &str, get: impl FnOnce() -> Vec<String>) -> Vec<String> {
+        let id = (repo.to_string(), key.to_string());
+        if let Some((at, v)) = self.slow.lock().unwrap().get(&id)
+            && at.elapsed() < SLOW_TTL
+        {
+            return v.clone();
+        }
+        let v = get();
+        self.slow.lock().unwrap().insert(id, (Instant::now(), v.clone()));
+        v
+    }
+
+    fn store(&self, repo: &str, generation: Option<u64>, st: &GitStatus) {
         if self.gens.lock().unwrap().get(repo).copied() == generation {
             self.status.lock().unwrap().insert(repo.to_string(), (Instant::now(), st.clone()));
         }
-        st
     }
 }
 
