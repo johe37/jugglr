@@ -13,6 +13,7 @@ import { Edge, IconButton, Resizer } from "./components/ui";
 import { WorkspaceView } from "./components/WorkspaceView";
 import {
   agentRoute,
+  configProblems,
   connection,
   go,
   newChat,
@@ -210,12 +211,12 @@ export function App() {
             <span class="ml-auto mr-2 rounded-full bg-waiting px-2 text-xs font-semibold leading-5 text-waiting-fg">{store.waiting().length} waiting</span>
           </Show>
         </div>
-        <Show when={state.warnings.length && state.warnings.join("\n") !== hiddenWarnings()}>
+        <Show when={configProblems().length && configProblems().join("\n") !== hiddenWarnings()}>
           <div class="flex items-start gap-2 border-b border-waiting/30 bg-waiting-soft px-4 py-1.5 text-sm text-fg animate-fade-in">
             <div class="min-w-0 flex-1">
-              <For each={state.warnings}>{(w) => <div>{w}</div>}</For>
+              <For each={configProblems()}>{(w) => <div>{w}</div>}</For>
             </div>
-            <IconButton label="Hide until the page loads again" class="size-6 shrink-0" onClick={() => setHiddenWarnings(state.warnings.join("\n"))}>
+            <IconButton label="Hide until the page loads again" class="size-6 shrink-0" onClick={() => setHiddenWarnings(configProblems().join("\n"))}>
               <X size={14} />
             </IconButton>
           </div>

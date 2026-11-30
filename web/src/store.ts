@@ -2,7 +2,7 @@ import { batch, createEffect, createMemo, createRoot, createSignal, untrack } fr
 import { createStore, reconcile } from "solid-js/store";
 import { post, wsURL, type Action, type ActionResult, type Agent, type Commit, type State, type Win, type Workspace } from "./api";
 import { apply, choiceLabel, isChoice, resolve, withAccent } from "./themes";
-import { accentColor, agentView, lastAgentView, notifyFinished, notifyInFocus, notifySound, notifyWaiting } from "./settings";
+import { accentColor, agentView, connectSettings, lastAgentView, notifyFinished, notifyInFocus, notifySound, notifyWaiting, saveScope, settingProblems, settingsArrived } from "./settings";
 import { STATUS, alive } from "./util";
 import { voiceTurn } from "./voice";
 
@@ -15,6 +15,13 @@ const EMPTY: State = {
   closed: [],
   chat_dir: "~/chats",
   web_theme: readStored("config-theme") ?? "jugglr",
+  web: (() => {
+    try {
+      return JSON.parse(readStored("config-web") ?? "{}");
+    } catch {
+      return {};
+    }
+  })(),
   home: "",
   warnings: [],
   version: "",
@@ -352,7 +359,11 @@ function connect() {
       raw = { ...(raw ?? EMPTY), ...data };
       prune(raw);
       if (data.agents) notifyChanges(raw);
-      show(Object.keys(data) as (keyof State)[]);
+      batch(() => {
+        show(Object.keys(data) as (keyof State)[]);
+        if (data.web) settingsArrived();
+        if (data.web_theme !== undefined) setPendingTheme(null);
+      });
       setLoaded(true);
     } else if (msg.type === "notice") {
       toast(msg.text, msg.error);
@@ -481,19 +492,39 @@ media.addEventListener("change", (e) => setSystemDark(e.matches));
 export const [themeChoice, setThemeChoice] = createSignal<string | null>(readChoice());
 /** The theme under the cursor in the theme picker, shown before you pick it. */
 export const [themePreview, setThemePreview] = createSignal<string | null>(null);
-export const configTheme = () => (isChoice(state.web_theme) ? state.web_theme : "jugglr");
+/** A theme sent to the hub for config.toml, shown until the hub's state has it. */
+const [pendingTheme, setPendingTheme] = createSignal<string | null>(null);
+export const configTheme = () => pendingTheme() ?? (isChoice(state.web_theme) ? state.web_theme : "jugglr");
 export const theme = createRoot(() => {
   const t = createMemo(() => withAccent(resolve(themePreview() ?? themeChoice() ?? configTheme(), systemDark()), accentColor()));
   createEffect(() => apply(t()));
   createEffect(() => writeStored("config-theme", state.web_theme));
+  createEffect(() => writeStored("config-web", JSON.stringify(state.web)));
   return t;
 });
 
+/** Pick a theme where the settings save changes; null drops this browser's pick. */
 export function pickTheme(choice: string | null) {
-  setThemeChoice(choice);
-  writeStored("theme", choice);
-  toast(`Theme: ${choiceLabel(choice ?? configTheme())}${choice ? "" : " (from config)"}`);
+  setThemeChoice(null);
+  writeStored("theme", null);
+  if (choice === null) return toast(`Theme: ${choiceLabel(configTheme())}, from config.toml`);
+  if (saveScope() === "browser") {
+    setThemeChoice(choice);
+    writeStored("theme", choice);
+    return toast(`Theme: ${choiceLabel(choice)}, in this browser only`);
+  }
+  setPendingTheme(choice);
+  void act({ type: "set_web_setting", key: "theme", value: choice === "jugglr" ? null : choice }, { key: "setting:theme", quiet: true }).then((r) => r.ok || setPendingTheme(null));
+  toast(`Theme: ${choiceLabel(choice)}, for every browser`);
 }
+
+/** Problems in config.toml: the hub's, and values in [web] that the web app cannot use. */
+export const configProblems = () => [...state.warnings, ...settingProblems()];
+
+connectSettings({
+  web: () => state.web,
+  save: (key, value) => act({ type: "set_web_setting", key, value }, { key: `setting:${key}`, quiet: true }),
+});
 
 /** Go to the workspace for path, or to the page that opens one with what you pick. */
 export async function openDir(path: string) {

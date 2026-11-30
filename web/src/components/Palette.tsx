@@ -24,6 +24,7 @@ import {
   state,
   themeChoice,
 } from "../store";
+import { saveScope } from "../settings";
 import { CHOICES, choiceLabel } from "../themes";
 import { allMrs } from "../gitlab";
 import { CTRL, MOD, STATUS, alive, basename, cls, fuzzy, fuzzyWords } from "../util";
@@ -124,20 +125,24 @@ export function Palette() {
   });
 
   const themeItems = (): Item[] => [
-    {
-      id: "theme:config",
-      group: "Theme",
-      title: `Use the config theme (${choiceLabel(configTheme())})`,
-      hint: themeChoice() === null ? "Current" : "web_theme in config.toml",
-      icon: <Sun size={15} />,
-      preview: configTheme(),
-      run: () => (close(), pickTheme(null)),
-    },
+    ...(themeChoice() === null
+      ? []
+      : [
+          {
+            id: "theme:config",
+            group: "Theme",
+            title: `Use the config theme (${choiceLabel(configTheme())})`,
+            hint: "Drop this browser's theme",
+            icon: <Sun size={15} />,
+            preview: configTheme(),
+            run: () => (close(), pickTheme(null)),
+          },
+        ]),
     ...CHOICES.map((c) => ({
       id: `theme:${c}`,
       group: "Theme",
       title: choiceLabel(c),
-      hint: themeChoice() === c ? "Current" : undefined,
+      hint: (themeChoice() ?? configTheme()) === c ? "Current" : saveScope() === "all" ? "For every browser" : "This browser only",
       icon: <Sun size={15} />,
       preview: c,
       run: () => (close(), pickTheme(c)),

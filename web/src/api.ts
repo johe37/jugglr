@@ -296,6 +296,8 @@ export interface State {
   chat_dir: string;
   /** The theme from config.toml, used when this browser has not picked one. */
   web_theme: string;
+  /** The [web] table of config.toml: settings for every browser. */
+  web: Record<string, unknown>;
   home: string;
   warnings: string[];
   version: string;
@@ -331,6 +333,7 @@ export type Action =
   | { type: "new_window"; workspace: string; kind: "agent" | "shell" | "nvim" }
   | { type: "open_file"; workspace: string; file: string; line?: number }
   | { type: "set_agent"; command: string }
+  | { type: "set_web_setting"; key: string; value: unknown }
   | { type: "set_prompt"; kind: PromptKind; name: string; text: string }
   | { type: "new_agent"; path: string; prompt?: string }
   | { type: "open_workspace"; path: string; kind?: "agent" | "shell" | "nvim" }

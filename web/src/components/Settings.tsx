@@ -4,7 +4,7 @@ import { DEFAULT_PROMPT, loadPrompts } from "../prompts";
 import {
   act,
   ask,
-  configTheme,
+  configProblems,
   connection,
   enableNotifications,
   isBusy,
@@ -20,7 +20,21 @@ import {
 } from "../store";
 import {
   TERM_SIZES,
+  type SettingMeta,
   accentColor,
+  accentColorMeta,
+  agentViewMeta,
+  notifyFinishedMeta,
+  notifyInFocusMeta,
+  notifySoundMeta,
+  notifyWaitingMeta,
+  saveScope,
+  setSaveScope,
+  showFiveHourMeta,
+  showTokensMeta,
+  showWeeklyMeta,
+  tabsModeMeta,
+  termFontSizeMeta,
   agentView,
   notifyFinished,
   notifyInFocus,
@@ -44,7 +58,6 @@ import {
   tabsMode,
   termFontSize,
 } from "../settings";
-import { choiceLabel } from "../themes";
 import { cls } from "../util";
 import { X } from "./icons";
 import { Button, IconButton, SectionTitle } from "./ui";
@@ -58,7 +71,7 @@ function Section(p: { title: string; children: JSX.Element }) {
   );
 }
 
-function Row(p: { label: string; hint?: JSX.Element; children: JSX.Element }) {
+function Row(p: { label: string; hint?: JSX.Element; meta?: SettingMeta; children: JSX.Element }) {
   return (
     <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5">
       <div class="min-w-0">
@@ -66,8 +79,22 @@ function Row(p: { label: string; hint?: JSX.Element; children: JSX.Element }) {
         <Show when={p.hint}>
           <div class="text-sm text-fg-3">{p.hint}</div>
         </Show>
+        <Show when={p.meta?.source() === "browser"}>
+          <BrowserOnly useShared={p.meta!.useShared} />
+        </Show>
       </div>
       <div class="flex shrink-0 items-center gap-2">{p.children}</div>
+    </div>
+  );
+}
+
+function BrowserOnly(p: { useShared: () => void }) {
+  return (
+    <div class="text-sm text-fg-3">
+      This browser only.{" "}
+      <button class="text-accent hover:underline" onClick={() => p.useShared()}>
+        Use config.toml
+      </button>
     </div>
   );
 }
@@ -324,7 +351,26 @@ export function Settings() {
             </IconButton>
           </div>
           <div class="min-h-0 flex-1 overflow-y-auto px-6 pb-6">
-            <p class="mb-4 text-sm text-fg-3">These settings apply to this browser. Where config.toml has the same setting, this browser's choice wins.</p>
+            <div class="mb-4">
+              <Row
+                label="Save changes for"
+                hint={
+                  <Show when={saveScope() === "all"} fallback={<>Only here. A value saved in this browser wins over config.toml.</>}>
+                    Every browser: in the [web] table of config.toml
+                  </Show>
+                }
+              >
+                <Segmented
+                  label="Save changes for"
+                  value={saveScope()}
+                  onChange={setSaveScope}
+                  options={[
+                    ["all", "Every browser"],
+                    ["browser", "This browser"],
+                  ]}
+                />
+              </Row>
+            </div>
 
             <AgentSetting />
             <PromptSettings />
@@ -333,28 +379,23 @@ export function Settings() {
               <Row
                 label="Theme"
                 hint={
-                  <Show when={themeChoice()} fallback={<>From config.toml</>}>
-                    Overrides config.toml ({choiceLabel(configTheme())})
+                  <Show when={themeChoice()} fallback={<>web_theme in config.toml</>}>
+                    <BrowserOnly useShared={() => pickTheme(null)} />
                   </Show>
                 }
               >
                 <span class="text-sm text-fg-2">{theme().label}</span>
-                <Show when={themeChoice()}>
-                  <Button size="sm" variant="ghost" onClick={() => pickTheme(null)}>
-                    Use config
-                  </Button>
-                </Show>
                 <Button size="sm" onClick={() => (close(), openPalette("theme"))}>
                   Change…
                 </Button>
               </Row>
-              <Row label="Accent color" hint="Overrides the theme's accent">
+              <Row label="Accent color" hint="Overrides the theme's accent" meta={accentColorMeta}>
                 <AccentPicker />
               </Row>
             </Section>
 
             <Section title="Layout">
-              <Row label="Windows in a workspace" hint="Tabs above the content, a tree in the sidebar, or both">
+              <Row label="Windows in a workspace" hint="Tabs above the content, a tree in the sidebar, or both" meta={tabsModeMeta}>
                 <Segmented
                   label="Windows in a workspace"
                   value={tabsMode()}
@@ -366,19 +407,19 @@ export function Settings() {
                   ]}
                 />
               </Row>
-              <Row label="5-hour limit" hint="Meter in the sidebar">
+              <Row label="5-hour limit" hint="Meter in the sidebar" meta={showFiveHourMeta}>
                 <Toggle label="5-hour limit" on={showFiveHour()} onChange={setShowFiveHour} />
               </Row>
-              <Row label="Weekly limit" hint="Meter in the sidebar">
+              <Row label="Weekly limit" hint="Meter in the sidebar" meta={showWeeklyMeta}>
                 <Toggle label="Weekly limit" on={showWeekly()} onChange={setShowWeekly} />
               </Row>
-              <Row label="Tokens spent" hint="Under each limit meter">
+              <Row label="Tokens spent" hint="Under each limit meter" meta={showTokensMeta}>
                 <Toggle label="Tokens spent" on={showTokens()} onChange={setShowTokens} />
               </Row>
             </Section>
 
             <Section title="Agents">
-              <Row label="Open agents in" hint="Press V in a workspace to switch">
+              <Row label="Open agents in" hint="Press V in a workspace to switch" meta={agentViewMeta}>
                 <Segmented
                   label="Open agents in"
                   value={agentView()}
@@ -393,7 +434,7 @@ export function Settings() {
             </Section>
 
             <Section title="Terminal">
-              <Row label="Font size">
+              <Row label="Font size" meta={termFontSizeMeta}>
                 <select
                   class="rounded-md border border-line bg-bg px-2 py-1 text-sm text-fg"
                   value={termFontSize()}
@@ -412,16 +453,16 @@ export function Settings() {
                   </Button>
                 </Show>
               </Row>
-              <Row label="An agent waits for you">
+              <Row label="An agent waits for you" meta={notifyWaitingMeta}>
                 <Toggle label="An agent waits for you" on={notifyWaiting()} onChange={setNotifyWaiting} disabled={!granted()} />
               </Row>
-              <Row label="An agent finishes its turn">
+              <Row label="An agent finishes its turn" meta={notifyFinishedMeta}>
                 <Toggle label="An agent finishes its turn" on={notifyFinished()} onChange={setNotifyFinished} disabled={!granted()} />
               </Row>
-              <Row label="Sound" hint="Only for agents that wait for you">
+              <Row label="Sound" hint="Only for agents that wait for you" meta={notifySoundMeta}>
                 <Toggle label="Sound" on={notifySound()} onChange={setNotifySound} disabled={!granted()} />
               </Row>
-              <Row label="Notify while jugglr is in view" hint="Also when the tab is visible and focused">
+              <Row label="Notify while jugglr is in view" hint="Also when the tab is visible and focused" meta={notifyInFocusMeta}>
                 <Toggle label="Notify while jugglr is in view" on={notifyInFocus()} onChange={setNotifyInFocus} disabled={!granted()} />
               </Row>
             </Section>
@@ -440,10 +481,10 @@ export function Settings() {
                 <dd class="text-fg-2">{connection() === "live" ? "Live" : connection() === "connecting" ? "Connecting" : "Offline"}</dd>
                 <dt class="text-fg-3">Config</dt>
                 <dd class="truncate font-mono text-fg-2">~/.config/jugglr/config.toml</dd>
-                <Show when={state.warnings.length}>
+                <Show when={configProblems().length}>
                   <dt class="text-fg-3">Problems</dt>
                   <dd class="text-danger">
-                    <For each={state.warnings}>{(w) => <div>{w}</div>}</For>
+                    <For each={configProblems()}>{(w) => <div>{w}</div>}</For>
                   </dd>
                 </Show>
                 <dt class="text-fg-3">Chats</dt>
@@ -460,7 +501,7 @@ export function Settings() {
                   onClick={() =>
                     ask({
                       title: "Reset settings?",
-                      body: "It forgets all settings, the theme, the layout and the last shown windows. Claude's review findings and the files you marked as viewed stay. The page then loads again.",
+                      body: "It forgets this browser's settings, the theme, the layout and the last shown windows. Claude's review findings and the files you marked as viewed stay. The page then loads again.",
                       confirm: "Reset",
                       danger: true,
                       run: resetBrowserSettings,

@@ -104,23 +104,11 @@ pub fn set(command: &str) -> Result<(), String> {
     if from_config(&new).as_deref() != Some(command) {
         return Err(format!("Could not set the agent in {}", path.display()));
     }
-    let dir = crate::config::config_dir();
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let tmp = dir.join(format!(".config.toml.{}", std::process::id()));
-    std::fs::write(&tmp, new).and_then(|_| std::fs::rename(&tmp, &path)).map_err(|e| format!("Could not write {}: {e}", path.display()))
+    crate::config::write(&new)
 }
 
 fn with_agent(text: &str, command: &str) -> String {
-    let line = format!("agent = {}", toml::Value::String(command.into()));
-    let mut lines: Vec<String> = text.lines().map(String::from).collect();
-    // Only top-level keys come before the first table header.
-    let top = lines.iter().position(|l| l.trim_start().starts_with('[')).unwrap_or(lines.len());
-    let is_agent = |l: &String| l.trim_start().strip_prefix("agent").is_some_and(|r| r.trim_start().starts_with('='));
-    match lines[..top].iter().position(is_agent) {
-        Some(i) => lines[i] = line,
-        None => lines.insert(0, line),
-    }
-    lines.join("\n") + "\n"
+    crate::config::with_key(text, None, "agent", Some(&toml::Value::String(command.into())))
 }
 
 #[cfg(test)]

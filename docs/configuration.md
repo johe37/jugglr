@@ -32,6 +32,31 @@ worktrees do not show up as repos of their own. Worktrees made before a change s
 
 The hub reads the file when it starts. Run `jugglr restart` after a change.
 
+## The web app's settings
+
+The `[web]` table holds the web app's settings for every browser. Settings in the web app writes
+it when "Save changes for" is set to **Every browser**, and a picked theme goes to `web_theme`.
+The web app uses a change at once, also one you make by hand.
+
+```toml
+[web]
+tabs_mode = "both"           # windows in a workspace: both, tabs or tree
+agent_view = "terminal"      # open agents in: terminal, chat or last
+term_font_size = 13          # 11, 12, 13, 14, 15, 16 or 18
+accent_color = "#e07b53"     # leave it out for the theme's own accent
+show_five_hour = true        # limit meters in the sidebar
+show_weekly = true
+show_tokens = true
+notify_waiting = true        # browser notifications
+notify_finished = true
+notify_sound = true
+notify_in_focus = false
+```
+
+With **This browser**, a change stays in the browser and wins over the file. Settings marks such
+a value "This browser only"; click **Use config.toml** to drop it. The web app shows a warning for
+an unknown key or a bad value, and uses the default for it.
+
 ## Other agents than Claude Code
 
 `agent` is the command that `c`, `C`, new agents, reviews and issues start. Change it with `A` in

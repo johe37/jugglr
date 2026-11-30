@@ -105,9 +105,12 @@ Safari cut them to a rounded square.
 - **Notifications.** Click the bell. The browser then tells you when an agent needs you or
   finishes, while the page is in the background. The tab title and icon show how many wait.
 - **Themes.** Click the sun or moon in the sidebar, or run "Change theme…" in the palette.
-  The theme under the cursor shows at once; `Enter` keeps it. The pick holds for this
-  browser. Without a pick, the page uses `web_theme` from the config file; see
-  [configuration.md](configuration.md).
+  The theme under the cursor shows at once; `Enter` keeps it. The pick goes where the settings
+  save changes.
+- **Settings** (`,`). They are saved in `config.toml` for every browser, or in this browser only;
+  pick which at the top. A value saved in a browser wins over the file. See
+  [configuration.md](configuration.md#the-web-apps-settings). Problems in `config.toml` show in a
+  bar at the top of the page.
 
 `?` in the page lists every key.
 

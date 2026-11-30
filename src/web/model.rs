@@ -247,6 +247,8 @@ fn agent(a: &Agent) -> Value {
 }
 
 pub fn state(snap: &Snapshot, cfg: &Config) -> Value {
+    // The web settings and the problems follow the file, so a change shows without a restart.
+    let live = crate::config::current();
     // A window starts its length before it resets.
     let window = |w: Option<crate::usage::Window>, len: u64| {
         w.map(|w| json!({"used": w.used, "resets_at": w.resets_at, "tokens": crate::insights::since(w.resets_at.saturating_sub(len))}))
@@ -286,9 +288,10 @@ pub fn state(snap: &Snapshot, cfg: &Config) -> Value {
             "windows": c.windows.iter().map(|w| json!({"kind": w.kind, "name": w.name, "resume": w.session_id.is_some()})).collect::<Vec<_>>(),
         })).collect::<Vec<_>>(),
         "chat_dir": crate::tmux::canonical(&cfg.chat_dir),
-        "web_theme": cfg.web_theme,
+        "web_theme": live.web_theme,
+        "web": live.web,
         "home": crate::config::home(),
-        "warnings": cfg.warnings,
+        "warnings": live.warnings,
         "version": env!("CARGO_PKG_VERSION"),
         "commit": env!("JUGGLR_COMMIT"),
     })

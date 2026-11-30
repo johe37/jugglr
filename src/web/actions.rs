@@ -1,6 +1,7 @@
 //! What the page can ask the hub to do. Each action runs on a blocking thread.
 
 use serde::Deserialize;
+use serde_json::Value;
 
 use super::Hub;
 use super::model::{issue_key, mr_key, mr_workspace};
@@ -35,6 +36,12 @@ pub enum Action {
     /// Open file, relative to the workspace's repo root, in $EDITOR at line.
     OpenFile { workspace: String, file: String, line: Option<u32> },
     SetAgent { command: String },
+    /// A web app setting for every browser; no value removes it from config.toml.
+    SetWebSetting {
+        key: String,
+        #[serde(default)]
+        value: Option<Value>,
+    },
     /// Save the review prompt variant name of this kind. Empty text removes it, or resets the default.
     SetPrompt { kind: String, name: String, text: String },
     /// Start an agent in path that reviews the commit, with the named commit review prompt or the default.
@@ -469,6 +476,17 @@ pub fn run(hub: &Hub, action: Action) -> Result<Done, String> {
         Action::SetAgent { command } => {
             crate::agent::set(&command)?;
             Ok(said(format!("New agents start with {}", command.trim())))
+        }
+        Action::SetWebSetting { key, value } => {
+            let value = match value {
+                None | Some(Value::Null) => None,
+                Some(Value::Bool(b)) => Some(toml::Value::Boolean(b)),
+                Some(Value::Number(n)) => Some(toml::Value::Integer(n.as_i64().ok_or(format!("Bad value for {key}"))?)),
+                Some(Value::String(s)) => Some(toml::Value::String(s)),
+                Some(_) => return Err(format!("Bad value for {key}")),
+            };
+            crate::config::set_web(&key, value)?;
+            Ok(Done::default())
         }
         Action::SetPrompt { kind, name, text } => {
             let kind = crate::prompts::Kind::from_id(&kind).ok_or(format!("Unknown prompt kind {kind}"))?;
