@@ -235,12 +235,20 @@ pub enum Cmd {
     StartIssue { issue: Box<crate::gitlab::Issue> },
     /// Make branch from the one checked out at path, in its own worktree, and open the agent there.
     StartBranch { path: String, branch: String },
+    /// Whether any page of the web hub is open. Without one, the web hub counts as unseen.
+    Viewed(bool),
 }
 
+/// At most 8 threads, each taking a run of the items.
 fn par_map<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    if items.len() < 2 {
+        return items.iter().map(f).collect();
+    }
+    let chunk = items.len().div_ceil(8);
     std::thread::scope(|s| {
-        let handles: Vec<_> = items.iter().map(|it| s.spawn(|| f(it))).collect();
-        handles.into_iter().map(|h| h.join().unwrap()).collect()
+        let f = &f;
+        let handles: Vec<_> = items.chunks(chunk).map(|c| s.spawn(move || c.iter().map(f).collect::<Vec<_>>())).collect();
+        handles.into_iter().flat_map(|h| h.join().unwrap()).collect()
     })
 }
 
@@ -263,6 +271,8 @@ struct Collector {
     claude_pause: HashMap<String, Instant>,
     /// Last time a client was attached to the hub.
     hub_seen: Instant,
+    /// A web page is open; see Cmd::Viewed.
+    viewed: bool,
     /// Whether the Claudes a previous hub left in the pool were taken over.
     adopted: bool,
     dirs: Arc<Vec<(String, bool)>>,
@@ -290,6 +300,7 @@ pub fn spawn(cfg: Config, screens: Arc<Mutex<ScreenCache>>) -> (Sender<Cmd>, Rec
             claude_spares: vec![],
             claude_pause: HashMap::new(),
             hub_seen: Instant::now(),
+            viewed: false,
             adopted: false,
             git: Default::default(),
             mrs: Default::default(),
@@ -306,6 +317,11 @@ pub fn spawn(cfg: Config, screens: Arc<Mutex<ScreenCache>>) -> (Sender<Cmd>, Rec
 
 /// How often transcript writes alone may start a round.
 const REPLY_EVERY: Duration = Duration::from_millis(500);
+/// The longest a burst of hook events delays its round, and how often the events directory is checked meanwhile.
+const EVENT_WAIT: Duration = Duration::from_millis(150);
+const EVENT_TICK: Duration = Duration::from_millis(30);
+/// How often the web hub collects while no page is open.
+const IDLE_EVERY: Duration = Duration::from_secs(10);
 
 fn mtime(path: &std::path::Path) -> Option<SystemTime> {
     std::fs::metadata(path).and_then(|m| m.modified()).ok()
@@ -318,18 +334,29 @@ impl Collector {
         let mut events_mtime = mtime(&events);
         let mut last = Instant::now() - interval;
         let mut replies = vec![];
+        let mut force = true;
+        // When the events directory first changed since the last round.
+        let mut event_at: Option<Instant> = None;
         loop {
-            let mut due = last.elapsed() >= interval;
+            // Nobody looks at the web hub's state: keep it only roughly fresh. Hook events still count, for the tmux status bar.
+            let idle = self.cfg.passive && !self.viewed;
+            let mut due = force || last.elapsed() >= if idle { IDLE_EVERY.max(interval) } else { interval };
             let r: Vec<_> = self.watched.iter().map(|p| mtime(p.as_ref())).collect();
             // A working agent writes its transcript many times a second; a full round for each would keep the collector busy.
-            if r != replies && last.elapsed() >= REPLY_EVERY {
+            if !idle && r != replies && last.elapsed() >= REPLY_EVERY {
                 replies = r;
                 due = true;
             }
             // Hooks write by rename, so the directory mtime changes on every event: status shows up at once.
+            // A burst of events gets one round, once the directory is still for a tick or EVENT_WAIT passed.
             let m = mtime(&events);
             if m != events_mtime {
                 events_mtime = m;
+                event_at.get_or_insert_with(Instant::now);
+            } else if event_at.is_some() {
+                due = true;
+            }
+            if event_at.is_some_and(|t| t.elapsed() >= EVENT_WAIT) {
                 due = true;
             }
             if due {
@@ -337,121 +364,134 @@ impl Collector {
                     return;
                 }
                 last = Instant::now();
+                force = false;
+                event_at = None;
             }
-            match rx.recv_timeout(Duration::from_millis(150)) {
-                Ok(Cmd::Refresh) => last = Instant::now() - interval,
-                Ok(Cmd::RefreshFor(n)) => {
-                    self.asked = self.asked.max(n);
-                    last = Instant::now() - interval;
-                }
-                Ok(Cmd::Rescan) => {
-                    self.rescan();
-                    last = Instant::now() - interval;
-                }
-                Ok(Cmd::Prewarm(path)) => self.prewarm(path),
-                Ok(Cmd::PrewarmClaude(path)) => {
-                    self.claude_targets.retain(|p| *p != path);
-                    self.claude_dropped.retain(|(p, _)| *p != path);
-                    self.claude_targets.insert(0, path);
-                    if self.claude_targets.len() > CLAUDE_TARGETS {
-                        let dropped = self.claude_targets.split_off(CLAUDE_TARGETS);
-                        self.claude_dropped.splice(0..0, dropped.into_iter().map(|p| (p, Instant::now())));
-                        self.claude_dropped.truncate(CLAUDE_TARGETS);
-                    }
-                    last = Instant::now() - interval;
-                }
-                Ok(Cmd::ForgetMr(path)) => {
-                    self.mrs.forget(&path);
-                    last = Instant::now() - interval;
-                }
-                Ok(Cmd::ForgetGit(path)) => {
-                    if let Some(root) = self.git.repo_root(&path) {
-                        self.git.forget(&root);
-                    }
-                    last = Instant::now() - interval;
-                }
-                Ok(Cmd::ForgetInbox(section)) => {
-                    self.inbox.forget(section);
-                    last = Instant::now() - interval;
-                }
-                Ok(Cmd::StartReview { mr, kind }) => {
-                    let (notices, dirs) = (Arc::clone(&self.notices), Arc::clone(&self.dirs));
-                    std::thread::spawn(move || {
-                        let name = format!("review-{}-{}", mr.repo(), mr.iid);
-                        let r = crate::gitlab::ensure_clone(&dirs, &mr.project, &mr.url)
-                            .and_then(|repo| crate::gitlab::checkout(&repo, &mr)).and_then(|dir| tmux::open_checkout(&dir, &name, &crate::app::window_name(kind), crate::app::window_command(kind).as_deref(), Some(&mr.review_prompt())));
-                        notices.lock().unwrap().push(r.map_or_else(|e| (format!("Review of !{} failed: {e}", mr.iid), true), |m| (m, false)));
-                    });
-                }
-                Ok(Cmd::StartMine { mr, kind }) => {
-                    let (notices, dirs) = (Arc::clone(&self.notices), Arc::clone(&self.dirs));
-                    std::thread::spawn(move || {
-                        let r = crate::gitlab::ensure_clone(&dirs, &mr.project, &mr.url)
-                            .and_then(|repo| crate::gitlab::checkout_branch(&repo, &mr, &mr.branch_dir())).and_then(|dir| tmux::open_checkout(&dir, &basename(&dir), &crate::app::window_name(kind), crate::app::window_command(kind).as_deref(), None));
-                        notices.lock().unwrap().push(r.map_or_else(|e| (format!("Could not check out !{}: {e}", mr.iid), true), |m| (m, false)));
-                    });
-                }
-                Ok(Cmd::StartIssue { issue }) => {
-                    let (notices, dirs) = (Arc::clone(&self.notices), Arc::clone(&self.dirs));
-                    std::thread::spawn(move || {
-                        let r = crate::gitlab::ensure_clone(&dirs, &issue.project, &issue.url)
-                            .and_then(|repo| crate::gitlab::issue_worktree(&repo, &issue, &issue.dir()))
-                            .and_then(|dir| tmux::open_issue(&dir, &issue.prompt()));
-                        notices.lock().unwrap().push(r.map_or_else(|e| (format!("Could not open #{}: {e}", issue.iid), true), |m| (m, false)));
-                    });
-                }
-                Ok(Cmd::StartBranch { path, branch }) => {
-                    let notices = Arc::clone(&self.notices);
-                    std::thread::spawn(move || {
-                        let (window, command) = (crate::app::window_name("agent"), crate::app::window_command("agent"));
-                        let r = crate::git::start_branch(&path, &branch, &crate::config::worktree_dir()).and_then(|(dir, base)| {
-                            tmux::open_checkout(&dir, &basename(&dir), &window, command.as_deref(), None).map(|_| format!("Started {branch} from {base} in {}", crate::config::shorten(&dir)))
-                        });
-                        notices.lock().unwrap().push(r.map_or_else(|e| (format!("Could not start {branch}: {e}"), true), |m| (m, false)));
-                    });
-                }
-                // Its own thread: a push can take a while, and status updates must keep flowing meanwhile.
-                Ok(Cmd::Push { path, remote }) => {
-                    let (git, mrs, notices) = (Arc::clone(&self.git), Arc::clone(&self.mrs), Arc::clone(&self.notices));
-                    std::thread::spawn(move || {
-                        let r = crate::git::push(&path, &remote);
-                        if let Some(root) = git.repo_root(&path) {
-                            git.forget(&root);
-                        }
-                        mrs.forget(&path);
-                        notices.lock().unwrap().push(r.map_or_else(|e| (format!("Push failed: {e}"), true), |m| (m, false)));
-                    });
-                }
-                // Its own thread: a rebase can take a while.
-                Ok(Cmd::MergeBack(path)) => {
-                    let (git, notices) = (Arc::clone(&self.git), Arc::clone(&self.notices));
-                    std::thread::spawn(move || {
-                        let r = crate::git::merge_back(&path);
-                        if let Some(root) = git.repo_root(&path) {
-                            git.forget(&root);
-                        }
-                        notices.lock().unwrap().push(r.map_or_else(|e| (format!("Merge failed: {e}"), true), |m| (format!("{m}. x removes the worktree."), false)));
-                    });
-                }
-                Ok(Cmd::OpenMr(path)) => {
-                    let (mrs, notices) = (Arc::clone(&self.mrs), Arc::clone(&self.notices));
-                    std::thread::spawn(move || {
-                        let r = crate::gitlab::open_draft(&path);
-                        mrs.forget(&path);
-                        notices.lock().unwrap().push(r.map_or_else(|e| (format!("Could not open a merge request: {e}"), true), |m| (m, false)));
-                    });
-                }
-                Ok(Cmd::ThreadNote { path, mr, thread, text, resolve, done }) => {
-                    let (mrs, notices) = (Arc::clone(&self.mrs), Arc::clone(&self.notices));
-                    std::thread::spawn(move || {
-                        let r = (if text.is_empty() { Ok(()) } else { crate::gitlab::reply(&path, &mr, &thread, &text) })
-                            .and_then(|()| if resolve { crate::gitlab::resolve(&path, &mr, &thread) } else { Ok(()) });
-                        mrs.forget(&path);
-                        notices.lock().unwrap().push(r.map_or_else(|e| (format!("GitLab: {e}"), true), |()| (done, false)));
-                    });
-                }
-                Err(RecvTimeoutError::Timeout) => {}
+            let tick = if event_at.is_some() { EVENT_TICK } else { Duration::from_millis(150) };
+            let first = match rx.recv_timeout(tick) {
+                Ok(cmd) => Some(cmd),
+                Err(RecvTimeoutError::Timeout) => None,
                 Err(RecvTimeoutError::Disconnected) => return,
+            };
+            // Commands sent together, such as an action's Forget and RefreshFor, get one round.
+            for cmd in first.into_iter().chain(std::iter::from_fn(|| rx.try_recv().ok())) {
+                match cmd {
+                    Cmd::Refresh => force = true,
+                    Cmd::RefreshFor(n) => {
+                        self.asked = self.asked.max(n);
+                        force = true;
+                    }
+                    Cmd::Rescan => {
+                        self.rescan();
+                        force = true;
+                    }
+                    Cmd::Prewarm(path) => self.prewarm(path),
+                    Cmd::PrewarmClaude(path) => {
+                        self.claude_targets.retain(|p| *p != path);
+                        self.claude_dropped.retain(|(p, _)| *p != path);
+                        self.claude_targets.insert(0, path);
+                        if self.claude_targets.len() > CLAUDE_TARGETS {
+                            let dropped = self.claude_targets.split_off(CLAUDE_TARGETS);
+                            self.claude_dropped.splice(0..0, dropped.into_iter().map(|p| (p, Instant::now())));
+                            self.claude_dropped.truncate(CLAUDE_TARGETS);
+                        }
+                        force = true;
+                    }
+                    Cmd::ForgetMr(path) => {
+                        self.mrs.forget(&path);
+                        force = true;
+                    }
+                    Cmd::ForgetGit(path) => {
+                        if let Some(root) = self.git.repo_root(&path) {
+                            self.git.forget(&root);
+                        }
+                        force = true;
+                    }
+                    Cmd::ForgetInbox(section) => {
+                        self.inbox.forget(section);
+                        force = true;
+                    }
+                    Cmd::StartReview { mr, kind } => {
+                        let (notices, dirs) = (Arc::clone(&self.notices), Arc::clone(&self.dirs));
+                        std::thread::spawn(move || {
+                            let name = format!("review-{}-{}", mr.repo(), mr.iid);
+                            let r = crate::gitlab::ensure_clone(&dirs, &mr.project, &mr.url)
+                                .and_then(|repo| crate::gitlab::checkout(&repo, &mr)).and_then(|dir| tmux::open_checkout(&dir, &name, &crate::app::window_name(kind), crate::app::window_command(kind).as_deref(), Some(&mr.review_prompt())));
+                            notices.lock().unwrap().push(r.map_or_else(|e| (format!("Review of !{} failed: {e}", mr.iid), true), |m| (m, false)));
+                        });
+                    }
+                    Cmd::StartMine { mr, kind } => {
+                        let (notices, dirs) = (Arc::clone(&self.notices), Arc::clone(&self.dirs));
+                        std::thread::spawn(move || {
+                            let r = crate::gitlab::ensure_clone(&dirs, &mr.project, &mr.url)
+                                .and_then(|repo| crate::gitlab::checkout_branch(&repo, &mr, &mr.branch_dir())).and_then(|dir| tmux::open_checkout(&dir, &basename(&dir), &crate::app::window_name(kind), crate::app::window_command(kind).as_deref(), None));
+                            notices.lock().unwrap().push(r.map_or_else(|e| (format!("Could not check out !{}: {e}", mr.iid), true), |m| (m, false)));
+                        });
+                    }
+                    Cmd::StartIssue { issue } => {
+                        let (notices, dirs) = (Arc::clone(&self.notices), Arc::clone(&self.dirs));
+                        std::thread::spawn(move || {
+                            let r = crate::gitlab::ensure_clone(&dirs, &issue.project, &issue.url)
+                                .and_then(|repo| crate::gitlab::issue_worktree(&repo, &issue, &issue.dir()))
+                                .and_then(|dir| tmux::open_issue(&dir, &issue.prompt()));
+                            notices.lock().unwrap().push(r.map_or_else(|e| (format!("Could not open #{}: {e}", issue.iid), true), |m| (m, false)));
+                        });
+                    }
+                    Cmd::StartBranch { path, branch } => {
+                        let notices = Arc::clone(&self.notices);
+                        std::thread::spawn(move || {
+                            let (window, command) = (crate::app::window_name("agent"), crate::app::window_command("agent"));
+                            let r = crate::git::start_branch(&path, &branch, &crate::config::worktree_dir()).and_then(|(dir, base)| {
+                                tmux::open_checkout(&dir, &basename(&dir), &window, command.as_deref(), None).map(|_| format!("Started {branch} from {base} in {}", crate::config::shorten(&dir)))
+                            });
+                            notices.lock().unwrap().push(r.map_or_else(|e| (format!("Could not start {branch}: {e}"), true), |m| (m, false)));
+                        });
+                    }
+                    // Its own thread: a push can take a while, and status updates must keep flowing meanwhile.
+                    Cmd::Push { path, remote } => {
+                        let (git, mrs, notices) = (Arc::clone(&self.git), Arc::clone(&self.mrs), Arc::clone(&self.notices));
+                        std::thread::spawn(move || {
+                            let r = crate::git::push(&path, &remote);
+                            if let Some(root) = git.repo_root(&path) {
+                                git.forget(&root);
+                            }
+                            mrs.forget(&path);
+                            notices.lock().unwrap().push(r.map_or_else(|e| (format!("Push failed: {e}"), true), |m| (m, false)));
+                        });
+                    }
+                    // Its own thread: a rebase can take a while.
+                    Cmd::MergeBack(path) => {
+                        let (git, notices) = (Arc::clone(&self.git), Arc::clone(&self.notices));
+                        std::thread::spawn(move || {
+                            let r = crate::git::merge_back(&path);
+                            if let Some(root) = git.repo_root(&path) {
+                                git.forget(&root);
+                            }
+                            notices.lock().unwrap().push(r.map_or_else(|e| (format!("Merge failed: {e}"), true), |m| (format!("{m}. x removes the worktree."), false)));
+                        });
+                    }
+                    Cmd::OpenMr(path) => {
+                        let (mrs, notices) = (Arc::clone(&self.mrs), Arc::clone(&self.notices));
+                        std::thread::spawn(move || {
+                            let r = crate::gitlab::open_draft(&path);
+                            mrs.forget(&path);
+                            notices.lock().unwrap().push(r.map_or_else(|e| (format!("Could not open a merge request: {e}"), true), |m| (m, false)));
+                        });
+                    }
+                    Cmd::ThreadNote { path, mr, thread, text, resolve, done } => {
+                        let (mrs, notices) = (Arc::clone(&self.mrs), Arc::clone(&self.notices));
+                        std::thread::spawn(move || {
+                            let r = (if text.is_empty() { Ok(()) } else { crate::gitlab::reply(&path, &mr, &thread, &text) })
+                                .and_then(|()| if resolve { crate::gitlab::resolve(&path, &mr, &thread) } else { Ok(()) });
+                            mrs.forget(&path);
+                            notices.lock().unwrap().push(r.map_or_else(|e| (format!("GitLab: {e}"), true), |()| (done, false)));
+                        });
+                    }
+                    Cmd::Viewed(on) => {
+                        self.viewed = on;
+                        force |= on;
+                    }
+                }
             }
         }
     }
@@ -463,7 +503,7 @@ impl Collector {
     }
 
     fn collect(&mut self) -> Snapshot {
-        if self.cfg.passive || tmux::hub_in_use() {
+        if (self.cfg.passive && self.viewed) || tmux::hub_in_use() {
             self.hub_seen = Instant::now();
         }
         let seen = self.hub_seen.elapsed() < UNSEEN;
@@ -724,6 +764,7 @@ impl Collector {
         for (a, t) in agents.iter_mut().zip(transcripts) {
             a.transcript = t;
         }
+        tc.prune();
         // Fixed order so rows never jump: workspace agents keep their window order, the rest go by path.
         agents.sort_by_cached_key(|a| a.workspace.is_none().then(|| (a.path.clone(), a.key.clone())));
         agents

@@ -50,6 +50,8 @@ pub struct Hub {
     asked: AtomicU64,
     /// The RefreshFor number the published state answers.
     served: watch::Sender<u64>,
+    /// Open /api/events sockets: the collector slows down without any.
+    viewers: Mutex<usize>,
 }
 
 impl Hub {
@@ -72,6 +74,28 @@ impl Hub {
 
     fn snapshot(&self) -> std::sync::RwLockReadGuard<'_, Snapshot> {
         self.snap.read().unwrap()
+    }
+
+    fn viewer(self: &Arc<Self>) -> Viewer {
+        let mut n = self.viewers.lock().unwrap();
+        *n += 1;
+        if *n == 1 {
+            let _ = self.cmd.lock().unwrap().send(Cmd::Viewed(true));
+        }
+        Viewer(Arc::clone(self))
+    }
+}
+
+/// One open page; dropped when its socket closes.
+struct Viewer(Arc<Hub>);
+
+impl Drop for Viewer {
+    fn drop(&mut self) {
+        let mut n = self.0.viewers.lock().unwrap();
+        *n -= 1;
+        if *n == 0 {
+            let _ = self.0.cmd.lock().unwrap().send(Cmd::Viewed(false));
+        }
     }
 }
 
@@ -123,7 +147,7 @@ pub fn run(mut cfg: Config, port: u16, open: bool) -> ExitCode {
             }
         };
         let port = listener.local_addr().map(|a| a.port()).unwrap_or(port);
-        let hub = Arc::new(Hub { snap: RwLock::default(), cmd: Mutex::new(cmd), token: token(), port, state: state_tx, events, asked: AtomicU64::new(0), served: watch::channel(0).0 });
+        let hub = Arc::new(Hub { snap: RwLock::default(), cmd: Mutex::new(cmd), token: token(), port, state: state_tx, events, asked: AtomicU64::new(0), served: watch::channel(0).0, viewers: Mutex::new(0) });
 
         let bridge = Arc::clone(&hub);
         std::thread::spawn(move || {
@@ -308,6 +332,7 @@ async fn events_ws(ws: WebSocketUpgrade, State(hub): State<Arc<Hub>>) -> Respons
 }
 
 async fn stream_events(socket: WebSocket, hub: Arc<Hub>) {
+    let _viewer = hub.viewer();
     let (mut tx, mut rx) = socket.split();
     let mut state = hub.state.subscribe();
     let mut events = hub.events.subscribe();
@@ -413,7 +438,7 @@ async fn conversation(State(hub): State<Arc<Hub>>, Query(q): Query<HashMap<Strin
             Ok(p) => p,
             Err(r) => return r,
         };
-        let r = tokio::task::spawn_blocking(move || crate::past::find(&dir, &id).map(|p| conversation::read(&p.file))).await.ok().flatten();
+        let r = tokio::task::spawn_blocking(move || crate::past::find(&dir, &id).map(|p| conversation::read(&p.file, None))).await.ok().flatten();
         return Json(r.unwrap_or_else(|| json!({"items": [], "missing": true}))).into_response();
     }
     let path = {
@@ -421,7 +446,8 @@ async fn conversation(State(hub): State<Arc<Hub>>, Query(q): Query<HashMap<Strin
         q.get("agent").and_then(|k| snap.agents.iter().find(|a| &a.key == k)).and_then(|a| a.transcript_file().map(String::from))
     };
     let Some(path) = path else { return Json(json!({"items": [], "missing": true})).into_response() };
-    let r = tokio::task::spawn_blocking(move || conversation::read(&path)).await.unwrap_or_default();
+    let after = q.get("after").and_then(|a| a.parse().ok());
+    let r = tokio::task::spawn_blocking(move || conversation::read(&path, after)).await.unwrap_or_default();
     Json(r).into_response()
 }
 

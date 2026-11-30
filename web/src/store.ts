@@ -9,6 +9,8 @@ import { voiceTurn } from "./voice";
 const EMPTY: State = {
   workspaces: [],
   agents: [],
+  activity: {},
+  ws_tokens: {},
   usage: null,
   agent: { command: "claude", name: "claude", label: "Claude", claude: true, installed: true, known: [] },
   gitlab: { enabled: false, loading: false, errors: [], reviews: [], authored: [], assigned: [], issues: [], todos: [] },
@@ -362,11 +364,15 @@ function connect() {
     if (msg.type === "state" && msg.data) {
       // The hub sends only the fields that changed since its last message on this socket.
       const data = msg.data as Partial<State>;
-      raw = { ...(raw ?? EMPTY), ...data };
+      const next: State = { ...(raw ?? EMPTY), ...data };
+      if (data.agents || data.activity) next.agents = next.agents.map((a) => ({ ...a, activity: next.activity[a.key] ?? 0 }));
+      if (data.workspaces || data.ws_tokens) next.workspaces = next.workspaces.map((w) => ({ ...w, tokens: next.ws_tokens[w.name] ?? null }));
+      raw = next;
       prune(raw);
       if (data.agents) notifyChanges(raw);
+      const parts = new Set(Object.keys(data).map((k) => (k === "activity" ? "agents" : k === "ws_tokens" ? "workspaces" : k)) as (keyof State)[]);
       batch(() => {
-        show(Object.keys(data) as (keyof State)[]);
+        show([...parts]);
         if (data.web) settingsArrived();
         if (data.web_theme !== undefined) themeArrived();
       });

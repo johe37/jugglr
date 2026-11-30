@@ -50,11 +50,19 @@ pub fn issue_key(i: &Issue) -> String {
 
 /// The workspace that works on the MR: it has the MR's branch, or is its review or branch checkout.
 pub fn mr_workspace<'a>(m: &Mr, snap: &'a Snapshot) -> Option<&'a Workspace> {
-    let dirs = [m.review_dir(), m.branch_dir()].map(|d| crate::tmux::canonical(&d.display().to_string()));
-    snap.workspaces
-        .iter()
-        .find(|w| w.mr.as_ref().is_some_and(|wm| wm.project_id == m.project_id && wm.iid == m.iid))
-        .or_else(|| snap.workspaces.iter().find(|w| dirs.contains(&crate::tmux::canonical(&w.path))))
+    mr_workspace_in(m, snap, &canonical_dirs(snap))
+}
+
+/// The workspaces by their canonical path.
+fn canonical_dirs(snap: &Snapshot) -> HashMap<String, &str> {
+    snap.workspaces.iter().map(|w| (crate::tmux::canonical(&w.path), w.name.as_str())).collect()
+}
+
+fn mr_workspace_in<'a>(m: &Mr, snap: &'a Snapshot, by_dir: &HashMap<String, &str>) -> Option<&'a Workspace> {
+    snap.workspaces.iter().find(|w| w.mr.as_ref().is_some_and(|wm| wm.project_id == m.project_id && wm.iid == m.iid)).or_else(|| {
+        let name = [m.review_dir(), m.branch_dir()].iter().find_map(|d| by_dir.get(&crate::tmux::canonical(&d.display().to_string())))?;
+        snap.workspaces.iter().find(|w| w.name == *name)
+    })
 }
 
 fn mr(m: &Mr, ws: Option<&Workspace>) -> Value {
@@ -101,8 +109,8 @@ fn mr(m: &Mr, ws: Option<&Workspace>) -> Value {
 }
 
 /// A list's MR, with the fresher copy a workspace keeps of it when there is one. Only the list has approvals.
-fn listed_mr(m: &Mr, snap: &Snapshot) -> Value {
-    let ws = mr_workspace(m, snap);
+fn listed_mr(m: &Mr, snap: &Snapshot, by_dir: &HashMap<String, &str>) -> Value {
+    let ws = mr_workspace_in(m, snap, by_dir);
     match ws.and_then(|w| w.mr.as_ref()).filter(|wm| wm.iid == m.iid && wm.project_id == m.project_id) {
         Some(fresh) => mr(&Mr { approved_by: m.approved_by.clone(), approved: m.approved, ..fresh.clone() }, ws),
         None => mr(m, ws),
@@ -196,7 +204,6 @@ fn workspace(ws: &Workspace, snap: &Snapshot, by_dir: &HashMap<String, &str>) ->
         "git": ws.git.as_ref().map(git),
         "mr": ws.mr.as_ref().map(|m| mr(m, Some(ws))),
         "windows": windows,
-        "tokens": crate::insights::in_dir(&ws.path, ws.created),
     })
 }
 
@@ -242,7 +249,6 @@ fn agent(a: &Agent) -> Value {
         "background": a.background,
         "reachable": a.target.is_some(),
         "adoptable": a.workspace.is_none() && a.status.alive() && a.pid.is_some() && !a.background,
-        "activity": activity(a),
     })
 }
 
@@ -255,10 +261,13 @@ pub fn state(snap: &Snapshot, cfg: &Config) -> Value {
     };
     let usage = snap.usage.as_ref().map(|u| json!({"five_hour": window(u.five_hour, 5 * 3600), "seven_day": window(u.seven_day, 7 * 24 * 3600)}));
     // Canonical, like base_dir, since a session's path can go through a symlink such as /home.
-    let by_dir: HashMap<String, &str> = snap.workspaces.iter().map(|w| (crate::tmux::canonical(&w.path), w.name.as_str())).collect();
+    let by_dir = canonical_dirs(snap);
     json!({
         "workspaces": snap.workspaces.iter().map(|w| workspace(w, snap, &by_dir)).collect::<Vec<_>>(),
         "agents": snap.agents.iter().map(agent).collect::<Vec<_>>(),
+        // Apart from the lists above, since they change often and the page gets a whole field again on any change.
+        "activity": snap.agents.iter().map(|a| (a.key.clone(), json!(activity(a)))).collect::<serde_json::Map<_, _>>(),
+        "ws_tokens": snap.workspaces.iter().map(|w| (w.name.clone(), json!(crate::insights::in_dir(&w.path, w.created)))).collect::<serde_json::Map<_, _>>(),
         "usage": usage,
         "agent": {
             "command": crate::agent::command(),
@@ -272,9 +281,9 @@ pub fn state(snap: &Snapshot, cfg: &Config) -> Value {
             "enabled": cfg.gitlab(),
             "loading": snap.inbox_loading,
             "errors": snap.inbox_errors.iter().map(|(s, e)| json!([s.title(), e])).collect::<Vec<_>>(),
-            "reviews": snap.reviews.iter().map(|m| listed_mr(m, snap)).collect::<Vec<_>>(),
-            "authored": snap.authored.iter().map(|m| listed_mr(m, snap)).collect::<Vec<_>>(),
-            "assigned": snap.assigned.iter().map(|m| listed_mr(m, snap)).collect::<Vec<_>>(),
+            "reviews": snap.reviews.iter().map(|m| listed_mr(m, snap, &by_dir)).collect::<Vec<_>>(),
+            "authored": snap.authored.iter().map(|m| listed_mr(m, snap, &by_dir)).collect::<Vec<_>>(),
+            "assigned": snap.assigned.iter().map(|m| listed_mr(m, snap, &by_dir)).collect::<Vec<_>>(),
             "issues": snap.issues.iter().map(issue).collect::<Vec<_>>(),
             "todos": snap.todos.iter().map(todo).collect::<Vec<_>>(),
         },

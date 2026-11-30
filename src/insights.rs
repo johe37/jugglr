@@ -84,6 +84,8 @@ struct Sums {
     version: u32,
     loaded: bool,
     scanned: bool,
+    /// in_dir's answers by (dir, hour) since the sums last changed: the web hub asks for every workspace in every snapshot.
+    in_dir: HashMap<(String, u64), Tokens>,
 }
 
 static SUMS: LazyLock<Mutex<Sums>> = LazyLock::new(Default::default);
@@ -124,17 +126,22 @@ pub fn since(start_at: u64) -> Option<Tokens> {
 /// Tokens spent in the checkout at `dir` from the hour of `start_at` on, or None while the first scan runs.
 pub fn in_dir(dir: &str, start_at: u64) -> Option<Tokens> {
     start();
-    let dir = top_of(dir);
-    let s = SUMS.lock().unwrap();
+    let key = (dir.to_string(), start_at / 3600);
+    if let Some(t) = SUMS.lock().unwrap().in_dir.get(&key) {
+        return Some(*t);
+    }
+    let top = top_of(dir);
+    let mut s = SUMS.lock().unwrap();
     if !s.scanned {
         return None;
     }
     let mut sum = Tokens::default();
     for ((hour, d), t) in &s.dirs {
-        if *hour >= start_at / 3600 && *d == dir {
+        if *hour >= key.1 && *d == top {
             sum.add(t);
         }
     }
+    s.in_dir.insert(key, sum);
     Some(sum)
 }
 
@@ -168,8 +175,8 @@ fn load(s: &mut Sums) {
     s.version = saved.version;
 }
 
-fn save(s: &Sums) {
-    let saved = Saved {
+fn to_save(s: &Sums) -> Saved {
+    Saved {
         offsets: s.offsets.iter().map(|(k, v)| (k.clone(), *v)).collect(),
         seen: s.seen.iter().map(|(k, (t, f))| (k.clone(), *t, *f)).collect(),
         tokens: s.tokens.iter().map(|((h, r, m), t)| (*h, r.clone(), m.clone(), *t)).collect(),
@@ -179,11 +186,14 @@ fn save(s: &Sums) {
         dirs: s.dirs.iter().map(|((h, d), t)| (*h, d.clone(), *t)).collect(),
         commands: s.commands.iter().map(|((h, r, c), n)| (*h, r.clone(), c.clone(), *n)).collect(),
         version: s.version,
-    };
+    }
+}
+
+fn save(saved: &Saved) {
     let dir = state_dir();
     let _ = std::fs::create_dir_all(&dir);
     let tmp = dir.join(format!(".insights.{}", std::process::id()));
-    if std::fs::write(&tmp, serde_json::to_string(&saved).unwrap()).is_ok() {
+    if std::fs::write(&tmp, serde_json::to_string(saved).unwrap()).is_ok() {
         let _ = std::fs::rename(&tmp, path());
     }
 }
@@ -232,7 +242,10 @@ fn scan(repos: &mut Places) {
     s.seen.retain(|_, (t, _)| *t >= cutoff);
     s.scanned = true;
     if changed {
-        save(&s);
+        s.in_dir.clear();
+        let saved = to_save(&s);
+        drop(s);
+        save(&saved);
     }
 }
 

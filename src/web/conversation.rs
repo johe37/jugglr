@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 use std::io::{Read, Seek, SeekFrom};
 use std::os::unix::fs::MetadataExt;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{LazyLock, Mutex};
 
 use serde_json::{Value, json};
@@ -92,6 +93,13 @@ struct Tail {
     skip: bool,
     truncated: bool,
     items: Vec<Value>,
+    /// The read each item last changed in, so a page that has read `gen` gets only what changed after.
+    stamps: Vec<u64>,
+    /// How many items were dropped from the front, so an item's place stays the same across reads.
+    base: u64,
+    /// The read this tail was started in: a page that read before it must load everything again.
+    born: u64,
+    read_no: u64,
     tools: HashMap<String, usize>,
     /// Prompts typed while Claude works wait here until Claude reads them.
     queue: Vec<String>,
@@ -99,11 +107,14 @@ struct Tail {
 
 const CACHED: usize = 16;
 static CACHE: LazyLock<Mutex<HashMap<String, Tail>>> = LazyLock::new(Mutex::default);
+/// Global, so a tail made again after its cache entry went still starts above every gen a page has.
+static GEN: AtomicU64 = AtomicU64::new(1);
 
-pub fn read(path: &str) -> Value {
+/// The conversation, or with `after` (the `gen` of an earlier answer) only the items that changed since.
+pub fn read(path: &str, after: Option<u64>) -> Value {
     let cached = CACHE.lock().unwrap().remove(path);
     let Some(tail) = Tail::update(path, cached.unwrap_or_default()) else { return json!({"items": [], "missing": true}) };
-    let out = tail.json();
+    let out = tail.json(after);
     let mut cache = CACHE.lock().unwrap();
     if cache.len() >= CACHED {
         if let Some(k) = cache.keys().next().cloned() {
@@ -121,7 +132,8 @@ impl Tail {
         let size = meta.len();
         if meta.ino() != t.ino || size < t.offset {
             let offset = size.saturating_sub(TAIL);
-            t = Tail { ino: meta.ino(), offset, skip: offset > 0, truncated: offset > 0, ..Tail::default() };
+            let born = GEN.fetch_add(1, Ordering::Relaxed);
+            t = Tail { ino: meta.ino(), offset, skip: offset > 0, truncated: offset > 0, born, read_no: born, ..Tail::default() };
         }
         if size == t.offset {
             return Some(t);
@@ -130,6 +142,7 @@ impl Tail {
         if f.seek(SeekFrom::Start(t.offset)).and_then(|_| f.read_to_end(&mut data)).is_err() {
             return Some(t);
         }
+        t.read_no = GEN.fetch_add(1, Ordering::Relaxed);
         let mut end = 0;
         if t.skip {
             let Some(nl) = data.iter().position(|b| *b == b'\n') else { return Some(t) };
@@ -149,6 +162,8 @@ impl Tail {
         if t.items.len() > 2 * MAX_ITEMS {
             let cut = t.items.len() - MAX_ITEMS;
             t.items.drain(..cut);
+            t.stamps.drain(..cut);
+            t.base += cut as u64;
             t.tools.retain(|_, i| {
                 let keep = *i >= cut;
                 *i = i.saturating_sub(cut);
@@ -159,17 +174,38 @@ impl Tail {
         Some(t)
     }
 
-    fn json(&self) -> Value {
+    fn json(&self, after: Option<u64>) -> Value {
         let cut = self.items.len().saturating_sub(MAX_ITEMS);
         let queued: Vec<String> = self.queue.iter().filter_map(|q| prompt(&json!(q))).collect();
-        json!({"items": &self.items[cut..], "queued": queued, "truncated": self.truncated || cut > 0})
+        let full = after.is_none_or(|a| a < self.born);
+        let items: Vec<Value> = (cut..self.items.len())
+            .filter(|&i| full || self.stamps[i] > after.unwrap_or(0))
+            .map(|i| {
+                let mut it = self.items[i].clone();
+                it["at"] = json!(self.base + i as u64);
+                it
+            })
+            .collect();
+        json!({
+            "items": items,
+            "queued": queued,
+            "truncated": self.truncated || cut > 0,
+            "gen": self.read_no,
+            "full": full,
+            "start": self.base + cut as u64,
+        })
     }
 
     fn record(&mut self, r: &Value) {
         if r["isSidechain"] == true {
             return;
         }
-        let (items, tools, queue) = (&mut self.items, &mut self.tools, &mut self.queue);
+        self.record_items(r);
+        self.stamps.resize(self.items.len(), self.read_no);
+    }
+
+    fn record_items(&mut self, r: &Value) {
+        let (items, tools, queue, stamps, read_no) = (&mut self.items, &mut self.tools, &mut self.queue, &mut self.stamps, self.read_no);
         let ts = r["timestamp"].clone();
         match r["type"].as_str() {
             Some("user") => {
@@ -180,6 +216,7 @@ impl Tail {
                     let patch = if results.len() == 1 { patch(&r) } else { None };
                     for b in results {
                         let Some(&i) = b["tool_use_id"].as_str().and_then(|id| tools.get(id)) else { continue };
+                        stamps[i] = read_no;
                         items[i]["result"] = json!({
                             "text": clip(&result_text(&b["content"]), MAX_RESULT),
                             "error": b["is_error"] == true,
@@ -270,7 +307,7 @@ mod tests {
             }),
         ];
         std::fs::write(&path, lines.iter().map(|l| l.to_string()).collect::<Vec<_>>().join("\n")).unwrap();
-        let out = read(path.to_str().unwrap());
+        let out = read(path.to_str().unwrap(), None);
         let items = out["items"].as_array().unwrap();
         assert_eq!(items.len(), 5);
         assert_eq!(items[0]["text"], "Fix it\nplease");
@@ -300,7 +337,7 @@ mod tests {
             json!({"type": "user", "message": {"content": "Next turn"}}),
         ];
         std::fs::write(&path, lines.iter().map(|l| l.to_string()).collect::<Vec<_>>().join("\n")).unwrap();
-        let out = read(path.to_str().unwrap());
+        let out = read(path.to_str().unwrap(), None);
         let texts: Vec<_> = out["items"].as_array().unwrap().iter().map(|i| i["text"].as_str().unwrap()).collect();
         assert_eq!(texts, ["Start", "Read mid-turn", "Next turn"]);
         assert_eq!(out["queued"], json!(["Still waiting"]));
@@ -317,15 +354,44 @@ mod tests {
         let line = |t: &str| json!({"type": "user", "message": {"content": t}}).to_string();
         std::fs::write(&path, format!("{}\n", line("one"))).unwrap();
         let texts = |v: Value| v["items"].as_array().unwrap().iter().map(|i| i["text"].as_str().unwrap().to_string()).collect::<Vec<_>>();
-        assert_eq!(texts(read(p)), ["one"]);
+        assert_eq!(texts(read(p, None)), ["one"]);
         let two = line("two");
         let mut f = std::fs::OpenOptions::new().append(true).open(&path).unwrap();
         f.write_all(two[..10].as_bytes()).unwrap();
-        assert_eq!(texts(read(p)), ["one"], "a half-written line waits");
+        assert_eq!(texts(read(p, None)), ["one"], "a half-written line waits");
         f.write_all(format!("{}\n", &two[10..]).as_bytes()).unwrap();
-        assert_eq!(texts(read(p)), ["one", "two"]);
+        assert_eq!(texts(read(p, None)), ["one", "two"]);
         std::fs::write(&path, format!("{}\n", line("new"))).unwrap();
-        assert_eq!(texts(read(p)), ["new"], "a rewritten file is read again");
+        assert_eq!(texts(read(p, None)), ["new"], "a rewritten file is read again");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn sends_only_the_items_that_changed() {
+        use std::io::Write;
+        let dir = std::env::temp_dir().join(format!("jugglr-delta-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("t.jsonl");
+        let p = path.to_str().unwrap();
+        let lines = [
+            json!({"type": "user", "message": {"content": "Go"}}),
+            json!({"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": "ls"}}]}}),
+        ];
+        std::fs::write(&path, lines.iter().map(|l| format!("{l}\n")).collect::<String>()).unwrap();
+        let first = read(p, None);
+        assert_eq!(first["full"], true);
+        let seen = first["gen"].as_u64().unwrap();
+        assert_eq!(read(p, Some(seen))["items"], json!([]));
+        let result = json!({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t1", "content": "a"}]}});
+        let reply = json!({"type": "assistant", "message": {"content": [{"type": "text", "text": "Done"}]}});
+        let mut f = std::fs::OpenOptions::new().append(true).open(&path).unwrap();
+        f.write_all(format!("{result}\n{reply}\n").as_bytes()).unwrap();
+        let next = read(p, Some(seen));
+        assert_eq!(next["full"], false);
+        let items = next["items"].as_array().unwrap();
+        assert_eq!(items.iter().map(|i| i["at"].as_u64().unwrap()).collect::<Vec<_>>(), [1, 2]);
+        assert_eq!(items[0]["result"]["text"], "a");
+        assert_eq!(read(p, Some(0))["full"], true, "a page from before the tail was made loads everything");
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

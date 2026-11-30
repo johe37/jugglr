@@ -279,6 +279,10 @@ export interface UsageWindow {
 export interface State {
   workspaces: Workspace[];
   agents: Agent[];
+  /** Agent key → its transcript's last change; the page copies it into each agent's activity. */
+  activity: Record<string, number>;
+  /** Workspace name → its tokens; the page copies it into each workspace's tokens. */
+  ws_tokens: Record<string, Tokens | null>;
   usage: { five_hour: UsageWindow | null; seven_day: UsageWindow | null } | null;
   /** The agent new windows start: Claude Code or another CLI, from config.toml. */
   agent: { command: string; name: string; label: string; claude: boolean; installed: boolean; known: string[] };

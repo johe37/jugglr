@@ -1,6 +1,6 @@
 //! What a Claude Code session is about, read from its transcript (JSONL).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{Read, Seek, SeekFrom};
 use std::sync::Mutex;
 
@@ -152,6 +152,10 @@ fn apply(t: &mut Transcript, r: &Value) {
 #[derive(Default)]
 pub struct TranscriptCache {
     items: Mutex<HashMap<String, Transcript>>,
+    /// Where sibling found the transcript of (path, session id).
+    siblings: Mutex<HashMap<(String, String), String>>,
+    /// The paths read since the last prune.
+    used: Mutex<HashSet<String>>,
 }
 
 /// The transcript of session id: next to path, or in another project dir when the cwd changed.
@@ -173,7 +177,7 @@ impl TranscriptCache {
         let mut path = path.to_string();
         // Bounded, in case transcripts ever point at each other.
         for _ in 0..8 {
-            let Some(next) = t.continued_in.as_deref().and_then(|id| sibling(&path, id)) else { break };
+            let Some(next) = t.continued_in.as_deref().and_then(|id| self.sibling(&path, id)) else { break };
             let Some(n) = self.read(&next) else { break };
             let title = t.title.take();
             (t, path) = (n, next);
@@ -182,7 +186,26 @@ impl TranscriptCache {
         Some(t)
     }
 
+    /// sibling, remembered: it may look through every project dir.
+    fn sibling(&self, path: &str, id: &str) -> Option<String> {
+        let key = (path.to_string(), id.to_string());
+        if let Some(p) = self.siblings.lock().unwrap().get(&key).filter(|p| std::path::Path::new(p).exists()) {
+            return Some(p.clone());
+        }
+        let found = sibling(path, id)?;
+        self.siblings.lock().unwrap().insert(key, found.clone());
+        Some(found)
+    }
+
+    /// Forget the transcripts not read since the last prune.
+    pub fn prune(&self) {
+        let used = std::mem::take(&mut *self.used.lock().unwrap());
+        self.items.lock().unwrap().retain(|p, _| used.contains(p));
+        self.siblings.lock().unwrap().retain(|(p, _), _| used.contains(p));
+    }
+
     fn read(&self, path: &str) -> Option<Transcript> {
+        self.used.lock().unwrap().insert(path.to_string());
         let size = std::fs::metadata(path).ok()?.len();
         let mut t = self.items.lock().unwrap().get(path).cloned().unwrap_or_default();
         if t.offset > size {

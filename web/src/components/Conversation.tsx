@@ -9,7 +9,18 @@ import { Reply } from "./Reply";
 import { ToolDetail } from "./ToolCall";
 import { Button, ContextMeter, MenuButton, Spinner } from "./ui";
 
-type Conv = { items: ConversationItem[]; queued?: string[]; truncated?: boolean; missing?: boolean };
+type Item = ConversationItem & { at?: number };
+/** With `full` false the items are only those that changed after the `gen` asked for; `start` is the first one kept. */
+type Conv = { items: Item[]; queued?: string[]; truncated?: boolean; missing?: boolean; gen?: number; full?: boolean; start?: number };
+
+/** The items before, with the changed ones put in their place, so unchanged items keep their objects. */
+function merge(old: Item[], changed: Item[], start: number): Item[] {
+  const byAt = new Map(changed.map((c) => [c.at, c]));
+  const out = old.filter((o) => (o.at ?? -1) >= start).map((o) => byAt.get(o.at) ?? o);
+  const known = new Set(out.map((o) => o.at));
+  for (const c of changed) if (!known.has(c.at)) out.push(c);
+  return out.sort((x, y) => (x.at ?? 0) - (y.at ?? 0));
+}
 
 const GREETINGS = ["What are we working on?", "Toss me the first ball.", "What should we build?"];
 
@@ -178,9 +189,17 @@ export function Conversation(p: { agent: Agent; action?: (text: string) => JSX.E
     ),
   );
   onCleanup(() => clearTimeout(timer));
+  let last: (Conv & { key: string }) | undefined;
   const [conv] = createResource(
     () => [a().key, tick()] as const,
-    async ([key]) => ({ ...(await getJSON<Conv>(`/api/conversation?agent=${encodeURIComponent(key)}`)), key }),
+    async ([key]) => {
+      const prev = last?.key === key ? last : undefined;
+      const c = await getJSON<Conv>(`/api/conversation?agent=${encodeURIComponent(key)}${prev?.gen !== undefined ? `&after=${prev.gen}` : ""}`);
+      const next = { ...c, key, items: c.full === false && prev ? merge(prev.items, c.items, c.start ?? 0) : c.items };
+      // A slow answer must not replace a newer one as the base for the next request.
+      if (last?.key !== key || (next.gen ?? 0) >= (last.gen ?? 0)) last = next;
+      return next;
+    },
   );
   // After a switch to another agent the last one's transcript stays in conv.latest until the new one loads.
   const current = () => {
