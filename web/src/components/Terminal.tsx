@@ -33,6 +33,13 @@ function macKey(e: KeyboardEvent): string | undefined {
 export function Terminal(p: { window: string; index?: number; focus?: boolean }) {
   let host!: HTMLDivElement;
   const [phase, setPhase] = createSignal<"connecting" | "open" | "closed">("connecting");
+  // A window that closed takes its pane along a moment later; the notice would only flash then.
+  const [detached, setDetached] = createSignal(false);
+  createEffect(() => {
+    if (phase() !== "closed") return setDetached(false);
+    const t = setTimeout(() => setDetached(true), 600);
+    onCleanup(() => clearTimeout(t));
+  });
   const [attempt, setAttempt] = createSignal(0);
   let term: XTerm | null = null;
   let fit: FitAddon | null = null;
@@ -234,7 +241,7 @@ export function Terminal(p: { window: string; index?: number; focus?: boolean })
           <Spinner size={12} /> Attaching…
         </div>
       </Show>
-      <Show when={phase() === "closed"}>
+      <Show when={detached()}>
         <div class="absolute inset-0 grid place-items-center bg-bg/70 backdrop-blur-[2px] animate-fade-in">
           <div class="flex flex-col items-center gap-3 text-center">
             <div class="text-fg-2">This terminal is detached. The window may have closed.</div>

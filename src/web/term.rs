@@ -29,7 +29,7 @@ pub async fn upgrade(ws: WebSocketUpgrade, State(hub): State<Arc<Hub>>, Query(q)
     let session = hub.snapshot().workspaces.iter().find(|w| w.windows.iter().any(|x| x.window_id == window)).map(|w| w.name.clone());
     let Some(session) = session else { return (StatusCode::NOT_FOUND, "This window is gone").into_response() };
     ws.on_upgrade(move |socket| async move {
-        if let Err(e) = serve(socket, &session, &window, cols, rows).await {
+        if let Err(e) = serve(&hub, socket, &session, &window, cols, rows).await {
             eprintln!("jugglr: terminal {window}: {e}");
         }
     })
@@ -68,7 +68,7 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, String> + Sen
     tokio::task::spawn_blocking(f).await.map_err(|e| e.to_string())?
 }
 
-async fn serve(socket: WebSocket, session: &str, window: &str, cols: u16, rows: u16) -> Result<(), String> {
+async fn serve(hub: &Hub, socket: WebSocket, session: &str, window: &str, cols: u16, rows: u16) -> Result<(), String> {
     let name = format!("_web{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
     let (n, s) = (name.clone(), session.to_string());
     blocking(move || tmux::call(&["new-session", "-d", "-s", &n, "-t", &format!("={s}")])).await?;
@@ -77,7 +77,11 @@ async fn serve(socket: WebSocket, session: &str, window: &str, cols: u16, rows: 
     blocking(move || {
         // The page has its own window tabs; tmux's bar would only repeat them.
         tmux::call(&["set-option", "-t", &format!("={n}:"), "status", "off"])?;
-        tmux::call(&["select-window", "-t", &format!("={n}:{w}")])
+        tmux::call(&["select-window", "-t", &format!("={n}:{w}")])?;
+        // When the window closes, tmux would show the next one of the session here; end instead.
+        let gone = format!("if -F '#{{m:*|{w}|*,|#{{W:#{{window_id}}|}}}}' '' 'detach-client -s ={n}'");
+        let _ = tmux::call(&["set-hook", "-t", &format!("={n}:"), "session-window-changed", &gone]);
+        Ok(())
     })
     .await?;
 
@@ -139,8 +143,9 @@ async fn serve(socket: WebSocket, session: &str, window: &str, cols: u16, rows: 
                         break;
                     }
                 }
-                // tmux exited: the window or the workspace closed.
+                // tmux exited: the window or the workspace closed. The page should hear that from the state too, now.
                 None => {
+                    hub.refresh();
                     let _ = ws_tx.send(Message::Close(None)).await;
                     break;
                 }
