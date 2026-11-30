@@ -1247,7 +1247,8 @@ impl App {
                     };
                     (format!("Close workspace '{}' and remove its worktree? {fate} Uncommitted changes stop it.", ws.name), Box::new(close))
                 } else {
-                    (format!("Close workspace '{name}' and all its {} window(s)?", ws.windows.len()), Box::new(move || tmux::kill_session(&name)))
+                    let windows = if ws.windows.is_empty() { String::new() } else { format!(" and all its {} window(s)", ws.windows.len()) };
+                    (format!("Close workspace '{name}'{windows}?"), Box::new(move || tmux::kill_session(&name)))
                 }
             }
             Some(Row::Terminal(wi, ti)) => {
@@ -1586,7 +1587,7 @@ impl App {
                     let (from, new) = (from.clone(), input.text.trim().to_string());
                     self.modal = None;
                     if !new.is_empty() && new != from {
-                        let new = tmux::unique_session_name(&new, &tmux::list_sessions());
+                        let new = tmux::unique_session_name(&new, &tmux::taken_names());
                         if self.folded.remove(&from) {
                             self.folded.insert(new.clone());
                         }

@@ -600,6 +600,12 @@ impl Collector {
         for ws in &mut result {
             ws.windows.sort_by_key(|w| w.index);
         }
+        let live: Vec<(String, String)> = result.iter().map(|ws| (ws.name.clone(), ws.path.clone())).collect();
+        for k in crate::kept::remember(&live) {
+            if !result.iter().any(|ws| ws.name == k.name) {
+                result.push(Workspace { name: k.name, path: k.path, windows: vec![], git: None, mr: None, created: 0 });
+            }
+        }
         result
     }
 

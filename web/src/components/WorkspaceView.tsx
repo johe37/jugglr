@@ -1072,7 +1072,18 @@ export function WorkspaceView(p: { name: string; window: string | null }) {
                   </div>
                 )}
               </Show>
-              <Show when={shown()} fallback={<Show when={!onDiff()}><div class="grid flex-1 place-items-center"><Spinner size={18} /></div></Show>}>
+              <Show
+                when={shown()}
+                fallback={
+                  <Show when={!onDiff()}>
+                    <div class="grid flex-1 place-items-center">
+                      <Show when={w().windows.length} fallback={<div class="text-sm text-fg-3">No windows. Press {hasAgent() ? "c for an agent or " : ""}t for a terminal.</div>}>
+                        <Spinner size={18} />
+                      </Show>
+                    </div>
+                  </Show>
+                }
+              >
                 {(win) => (
                   <div class={cls("flex min-h-0 flex-1 flex-col", onDiff() && "hidden")}>
                     <Show when={mode() !== "chat" && agentOf(win())?.needs_permission && agentOf(win())}>

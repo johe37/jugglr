@@ -9,6 +9,7 @@ mod gitlab;
 mod hooks;
 mod input;
 mod insights;
+mod kept;
 mod migrate;
 mod picker;
 mod screens;

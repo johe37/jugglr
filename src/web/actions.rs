@@ -526,7 +526,7 @@ pub fn run(hub: &Hub, action: Action) -> Result<Done, String> {
             Ok(Done::default())
         }
         Action::RenameWorkspace { workspace, name } => {
-            let taken: Vec<String> = tmux::list_sessions().into_iter().filter(|s| *s != workspace).collect();
+            let taken: Vec<String> = tmux::taken_names().into_iter().filter(|s| *s != workspace).collect();
             let name = tmux::unique_session_name(name.trim(), &taken);
             res(tmux::rename_session(&workspace, &name))?;
             Ok(Done { message: Some(format!("Renamed to {name}")), workspace: Some(name), window: None, path: None })

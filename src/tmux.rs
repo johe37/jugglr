@@ -478,7 +478,28 @@ fn run_chain(commands: &[Cmd]) -> Result<(), String> {
 }
 
 pub fn switch_client(session: &str) -> Res {
+    if let Some(path) = emptied(session) {
+        return create_workspace(session, &path, "shell", None, spare_for(&path, None).as_deref());
+    }
     run_and_switch(session, vec![])
+}
+
+/// The path of a kept workspace whose session went away with its last window.
+fn emptied(session: &str) -> Option<String> {
+    crate::kept::path_of(session).filter(|_| !list_sessions().iter().any(|s| s == session))
+}
+
+/// The kept workspace for path whose session went away, if any.
+fn emptied_at(real: &str) -> Option<String> {
+    let sessions = list_sessions();
+    crate::kept::list().into_iter().find(|k| canonical(&k.path) == real && !sessions.contains(&k.name)).map(|k| k.name)
+}
+
+/// Session names in use, kept workspaces without a session included.
+pub fn taken_names() -> Vec<String> {
+    let mut names = list_sessions();
+    names.extend(crate::kept::list().into_iter().map(|k| k.name));
+    names
 }
 
 pub fn jump_to_window(session: &str, window_id: &str) -> Res {
@@ -538,7 +559,7 @@ pub fn ensure_workspace_with(path: &str, name: &str, window: &str, command: Opti
     if let Some(p) = panes.iter().find(|p| canonical(if p.workspace_path.is_empty() { &p.session_path } else { &p.workspace_path }) == real) {
         return Ok(p.session.clone());
     }
-    let name = unique_session_name(name, &list_sessions());
+    let name = emptied_at(&real).unwrap_or_else(|| unique_session_name(name, &taken_names()));
     let args = chain(&create_commands(&name, path, window, command, None));
     let refs: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
     check(run(&refs))?;
@@ -559,7 +580,7 @@ pub fn open_checkout(dir: &str, name: &str, window: &str, command: Option<&str>,
         let _ = switch_client(&p.session);
         return Ok(format!("Opened {}", p.session));
     }
-    let name = unique_session_name(name, &list_sessions());
+    let name = emptied_at(&real).unwrap_or_else(|| unique_session_name(name, &taken_names()));
     let args = chain(&create_commands(&name, dir, window, command, None));
     let refs: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
     check(run(&refs))?;
@@ -641,6 +662,9 @@ pub fn canonical(path: &str) -> String {
 /// Open a window, taken from the pool when spare is a pre-started window that runs command.
 pub fn new_window(session: &str, cwd: &str, name: &str, command: Option<&str>, spare: Option<&str>) -> Res {
     crate::agent::require(command).map_err(Fail::Error)?;
+    if let Some(path) = emptied(session) {
+        return create_workspace(session, &path, name, command, spare);
+    }
     if let Some(spare) = spare {
         // Switch only after the spare is in, so a failing switch never starts a second window.
         let moved = run_chain(&[
@@ -701,6 +725,10 @@ pub fn call(args: &[&str]) -> Result<String, String> {
 pub fn open_window(session: &str, cwd: &str, name: &str, command: Option<&str>) -> Result<String, String> {
     crate::agent::require(command)?;
     let target = format!("={session}:");
+    if let Some(path) = emptied(session) {
+        run_chain(&create_commands(session, &path, name, command, None))?;
+        return call(&["display-message", "-p", "-t", &target, "#{window_id}"]);
+    }
     let mut args = vec!["new-window", "-d", "-P", "-F", "#{window_id}", "-t", &target, "-c", cwd, "-n", name];
     args.extend(command);
     call(&args)
@@ -715,8 +743,13 @@ pub fn pipe_pane(pane_id: &str, path: &str) {
     run(&["pipe-pane", "-O", "-t", pane_id, &format!("cat >> {}", quote(path))]);
 }
 
+/// Close a workspace on purpose, so it is no longer kept.
 pub fn kill_session(session: &str) -> Res {
-    simple(&["kill-session", "-t", &format!("={session}")])
+    if emptied(session).is_none() {
+        simple(&["kill-session", "-t", &format!("={session}")])?;
+    }
+    crate::kept::forget(session);
+    Ok(())
 }
 
 pub fn kill_window(window_id: &str) -> Res {
@@ -748,7 +781,11 @@ pub fn move_window(session: &str, window_id: &str, before: Option<&str>) -> Resu
 }
 
 pub fn rename_session(session: &str, new: &str) -> Res {
-    simple(&["rename-session", "-t", &format!("={session}"), new])
+    if emptied(session).is_none() {
+        simple(&["rename-session", "-t", &format!("={session}"), new])?;
+    }
+    crate::kept::rename(session, new);
+    Ok(())
 }
 
 pub fn detach() {
