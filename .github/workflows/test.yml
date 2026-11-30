@@ -9,7 +9,14 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+      # npm writes the registry it used into the lock file; only the public one may be there.
+      - name: Check the npm lock file
+        run: |
+          if grep '"resolved": ' web/package-lock.json | grep -v '"https://registry.npmjs.org/'; then
+            echo "::error::web/package-lock.json names another registry than registry.npmjs.org"
+            exit 1
+          fi
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --locked
       - name: Test the desktop app's connection
