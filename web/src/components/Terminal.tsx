@@ -72,7 +72,9 @@ export function Terminal(p: { window: string; index?: number; focus?: boolean })
     term = new XTerm({
       fontFamily: '"JetBrains Mono Variable", ui-monospace, Menlo, monospace',
       fontSize: termFontSize(),
-      lineHeight: 1.2,
+      // The DOM renderer draws block characters from the font, so any extra line
+      // height leaves gaps between rows of box art.
+      lineHeight: 1,
       cursorBlink: true,
       allowProposedApi: true,
       scrollback: 0,
@@ -90,16 +92,9 @@ export function Terminal(p: { window: string; index?: number; focus?: boolean })
       }),
     );
     term.loadAddon(new WebLinksAddon((_, uri) => window.open(uri, "_blank", "noopener")));
+    // The DOM renderer, not WebGL: a canvas gets only grayscale antialiasing and blurs
+    // when a split puts it on a fractional pixel, so its text is never as crisp as the page's.
     term.open(host);
-    try {
-      const { WebglAddon } = await import("@xterm/addon-webgl");
-      const gl = new WebglAddon();
-      gl.onContextLoss(() => gl.dispose());
-      term.loadAddon(gl);
-    } catch {
-      /* The DOM renderer is the fallback. */
-    }
-    if (disposed) return;
     // The palette must stay reachable while the terminal has the keyboard.
     term.attachCustomKeyEventHandler((e) => {
       if (e.type === "keydown" && e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "k") {
