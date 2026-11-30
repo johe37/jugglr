@@ -1,7 +1,7 @@
 import { For, onCleanup, onMount, Show } from "solid-js";
 import { act, agentLabel, go, hasAgent, isBusy, setComposer, state } from "../store";
 import { basename } from "../util";
-import { Folder, Sparkles } from "./icons";
+import { Folder, Juggle } from "./icons";
 import { openChoices as choices, type Kind } from "./OpenButton";
 import { Spinner } from "./ui";
 
@@ -58,7 +58,7 @@ export function OpenWorkspace(p: { path: string; name?: string; start?: (kind: K
       </div>
       <Show when={hasAgent()}>
         <button class="mt-4 inline-flex items-center gap-1.5 self-start text-base text-fg-2 hover:text-fg" onClick={() => setComposer({ path: p.path })}>
-          <Sparkles size={14} /> Or start {agentLabel()} with a task <span class="kbd">n</span>
+          <Juggle size={14} /> Or start {agentLabel()} with a task <span class="kbd">n</span>
         </button>
       </Show>
     </div>

@@ -3,7 +3,7 @@ import { getJSON, type Agent, type ConversationItem } from "../api";
 import { act, ask, forgetSent, isBusy, oneLine, sent, tilde } from "../store";
 import { MODELS, basename, cls, modelName, toolLine } from "../util";
 import { EditView, TurnChanges, change, isEdit, keep, type Change, type Owner, type Tool } from "./ChatEdits";
-import { Check, ChevronDown, Layers, Sparkles, Stop, Trash, Wrench, X } from "./icons";
+import { Check, ChevronDown, Layers, Juggle, Stop, Trash, Wrench, X } from "./icons";
 import { Markdown } from "./Markdown";
 import { Reply } from "./Reply";
 import { ToolDetail } from "./ToolCall";
@@ -479,7 +479,7 @@ function SessionBar(p: { agent: Agent }) {
         <MenuButton
           size="sm"
           label={why() ?? "Change the model"}
-          icon={<Sparkles size={13} />}
+          icon={<Juggle size={13} />}
           text={modelName(a().model) ?? "Model"}
           align="right"
           disabled={!ready()}

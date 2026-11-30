@@ -27,7 +27,7 @@ import {
 import { CHOICES, choiceLabel } from "../themes";
 import { allMrs } from "../gitlab";
 import { STATUS, alive, basename, cls, fuzzyWords } from "../util";
-import { Bell, Bot, Chart, Cog, Chat, Undo, Folder, Git, History, Keyboard, Layers, Maximize, PanelLeft, PanelRight, Refresh, Search, Sparkles, Sun, Terminal } from "./icons";
+import { Bell, Bot, Chart, Cog, Chat, Undo, Folder, Git, History, Keyboard, Layers, Maximize, PanelLeft, PanelRight, Refresh, Search, Juggle, Sun, Terminal } from "./icons";
 import { showAgentHistory } from "./AgentHistory";
 import { Kbd, StatusDot, SectionTitle } from "./ui";
 import { focus, showList, showNav, showPanel, toggleFocus, toggleList, toggleNav, togglePanel } from "../layout";
@@ -131,7 +131,7 @@ export function Palette() {
     const commands: Item[] = [
       ...(hasAgent()
         ? [
-            { id: "new-agent", group: "Actions", title: "New agent…", hint: `Start ${agentLabel()} with a task`, icon: <Sparkles size={15} />, keywords: "claude start task prompt", run: () => (close(), setComposer({ path: ws?.path ?? null })) },
+            { id: "new-agent", group: "Actions", title: "New agent…", hint: `Start ${agentLabel()} with a task`, icon: <Juggle size={15} />, keywords: "claude start task prompt", run: () => (close(), setComposer({ path: ws?.path ?? null })) },
             { id: "new-chat", group: "Actions", title: "New chat…", hint: `${agentLabel()} outside any repo`, icon: <Chat size={15} />, keywords: "claude question ask", run: () => (close(), newChat()) },
           ]
         : []),

@@ -47,7 +47,8 @@ export const BellOff = icon(() => <><path d="M8.7 3A6 6 0 0 1 18 8a21.3 21.3 0 0
 export const Sun = icon(() => <><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2m-7.07-2.93 1.41-1.41M17.66 6.34l1.41-1.41M2 12h2m16 0h2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41" /></>);
 export const Moon = icon(() => <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />);
 export const Monitor = icon(() => <><rect x="2" y="3" width="20" height="14" rx="2" /><path d="M8 21h8M12 17v4" /></>);
-export const Sparkles = icon(() => <><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z" /></>);
+/** jugglr's mark for anything an agent does: three balls in the air. */
+export const Juggle = icon(() => <><circle cx="6" cy="16.5" r="3.5" fill="currentColor" /><circle cx="12.5" cy="6" r="3" /><circle cx="19" cy="14" r="2.5" /></>);
 export const Stop = icon(() => <rect x="6" y="6" width="12" height="12" rx="2" />);
 export const Play = icon(() => <path d="m6 3 14 9-14 9V3z" />);
 export const Trash = icon(() => <><path d="M3 6h18" /><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" /><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" /></>);

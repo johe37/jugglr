@@ -32,7 +32,7 @@ const md = new Marked({
       }
       const n = parseFindings("```" + FINDINGS_LANG + "\n" + text + "\n```")?.length;
       const what = n == null ? "Findings Jugglr could not read" : `${n} ${n === 1 ? "finding" : "findings"}: they show in the diff, on the Changes tab`;
-      return `<div class="my-2 rounded-lg border border-accent/30 bg-accent/10 px-3 py-2 text-sm text-fg-2">✦ ${what}</div>`;
+      return `<div class="my-2 rounded-lg border border-accent/30 bg-accent/10 px-3 py-2 text-sm text-fg-2">${what}</div>`;
     },
   },
 });

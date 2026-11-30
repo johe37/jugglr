@@ -2,7 +2,7 @@ import { For, Show, createEffect, createMemo, createResource, createSignal, on }
 import { getJSON } from "../api";
 import { act, agentLabel, composer, go, goWhenShown, isBusy, route, setComposer, state, toast } from "../store";
 import { basename, cls, fuzzyWords } from "../util";
-import { Chat, Folder, Git, Sparkles } from "./icons";
+import { Chat, Folder, Git, Juggle } from "./icons";
 import { Button, Kbd } from "./ui";
 
 type Dirs = { dirs: [string, boolean][]; recent: string[]; home: string };
@@ -109,7 +109,7 @@ export function NewAgent() {
         >
           <div class="flex items-center gap-2 px-5 pt-4">
             <div class="grid size-7 place-items-center rounded-lg bg-accent-soft text-accent">
-              {chat() ? <Chat size={15} /> : <Sparkles size={15} />}
+              {chat() ? <Chat size={15} /> : <Juggle size={15} />}
             </div>
             <h2 class="text-lg font-semibold text-fg">{chat() ? "New chat" : "New agent"}</h2>
             <Show when={chat()}>
@@ -200,7 +200,7 @@ export function NewAgent() {
                 Cancel
               </Button>
               <Button variant="primary" onClick={start} loading={isBusy("new-agent")}>
-                <Sparkles size={14} /> {prompt().trim() ? (chat() ? "Start chat" : "Start agent") : `Open ${agentLabel()}`}
+                <Juggle size={14} /> {prompt().trim() ? (chat() ? "Start chat" : "Start agent") : `Open ${agentLabel()}`}
               </Button>
             </div>
           </div>

@@ -4,7 +4,7 @@ import type { Issue, Mr, Thread, Todo } from "../api";
 import { allMrs, entries, goWorkspace, isMention, isReview, markDone, openMr, pipelineTone, startIssue, todos, type Entry, type Tab } from "../gitlab";
 import { act, agentLabel, go, isBusy, route, state } from "../store";
 import { chordMod, cls, fuzzyWords } from "../util";
-import { Bell, Branch, Chat, Check, Chevron, Code, Done, External, Git, Layers, PanelLeft, Pipeline, Refresh, Search, Sparkles } from "./icons";
+import { Bell, Branch, Chat, Check, Chevron, Code, Done, External, Git, Layers, PanelLeft, Pipeline, Refresh, Search, Juggle } from "./icons";
 import { Markdown } from "./Markdown";
 import { JobMark, Pipeline as PipelineTab } from "./MrPipeline";
 import { Changes, Commits, ReviewChat, askClaude, chatMr, createReview, detailTab, pairReview, setDetailTab, type DetailTab } from "./MrReview";
@@ -239,7 +239,7 @@ function ThreadBox(p: { mr: Mr; thread: Thread }) {
             <Check size={13} /> {text().trim() ? "Reply and resolve" : "Resolve"}
           </Button>
           <Button size="sm" variant="ghost" class="ml-auto" onClick={() => askClaude(p.mr, p.thread.prompt)} title={`Put the thread in a prompt for ${agentLabel()} in the side panel, to edit before sending`}>
-            <Sparkles size={13} /> Ask {agentLabel()} to fix
+            <Juggle size={13} /> Ask {agentLabel()} to fix
           </Button>
         </div>
       </div>
@@ -303,7 +303,7 @@ function MrDetail(p: { mr: Mr; top?: JSX.Element }) {
           kbd={"\\"}
           title={isReview(m()) ? `Review with ${agentLabel()} next to the diff: it starts with the review prompt` : `${agentLabel()} in the MR's checkout, next to the diff`}
         >
-          <Sparkles size={13} class={cls(chatMr() === m().key && "text-accent")} /> {isReview(m()) ? "Pair review" : agentLabel()}
+          <Juggle size={13} class={cls(chatMr() === m().key && "text-accent")} /> {isReview(m()) ? "Pair review" : agentLabel()}
         </Button>
         <span class="flex-1" />
         <Show when={isReview(m())}>
@@ -342,7 +342,7 @@ function MrDetail(p: { mr: Mr; top?: JSX.Element }) {
               </Show>
               <Show when={t.id === "changes" && found()}>
                 <span class="inline-flex items-center gap-0.5 rounded-full bg-accent/15 px-1.5 text-xs tabular-nums text-accent" title={`${found()} findings from ${agentLabel()} wait for you`}>
-                  <Sparkles size={10} /> {found()}
+                  <Juggle size={10} /> {found()}
                 </span>
               </Show>
             </button>
@@ -418,7 +418,7 @@ function IssueDetail(p: { issue: Issue; top?: JSX.Element }) {
           when={isBusy(`issue:${i().key}`)}
           fallback={
             <Button size="sm" variant="primary" onClick={() => startIssue(i())} kbd="c" title={`Start ${agentLabel()} on a branch for the issue, with a prompt about it to edit first`}>
-              <Sparkles size={13} /> Work on it with {agentLabel()}
+              <Juggle size={13} /> Work on it with {agentLabel()}
             </Button>
           }
         >

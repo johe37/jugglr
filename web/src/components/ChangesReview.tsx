@@ -4,7 +4,7 @@ import { language } from "../highlight";
 import { act, agentRoute, ask as confirm, diffId, diffView, editorsOf, go, isBusy, goWhenShown, pinDiff, returnTo, setDiffView, setDraft, state, viewOf, toast, type DiffTarget } from "../store";
 import { alive, cls } from "../util";
 import { parseUnified, type DiffFile } from "./Diff";
-import { Code, FileDiff, Minus, Plus, Refresh, Sparkles, Undo, X } from "./icons";
+import { Code, FileDiff, Minus, Plus, Refresh, Juggle, Undo, X } from "./icons";
 import { highlightFile, linesLabel, split, toggleSplit, workspaceAgent } from "./MrReview";
 import { ReviewDiff } from "./ReviewDiff";
 import { Ago, Button, IconButton, MenuButton, Spinner } from "./ui";
@@ -168,11 +168,11 @@ function FileSection(p: {
         </Show>
         <MenuButton
           label="Ask Claude about this file"
-          icon={<Sparkles size={13} />}
+          icon={<Juggle size={13} />}
           size="sm"
           align="right"
           items={[
-            ...(p.agent ? [{ label: `Ask ${p.agent.title}`, icon: <Sparkles size={14} />, run: () => p.ask(true, false) }] : []),
+            ...(p.agent ? [{ label: `Ask ${p.agent.title}`, icon: <Juggle size={14} />, run: () => p.ask(true, false) }] : []),
             ...(p.canStart ? [{ label: "Ask a new Claude", icon: <Plus size={14} />, run: () => p.ask(true, true) }] : []),
           ]}
         />
@@ -225,7 +225,7 @@ function FileSection(p: {
               <Show when={p.agent}>
                 {(a) => (
                   <Button size="sm" variant={p.side ? "secondary" : "primary"} onClick={() => p.ask(false, false)} kbd="a" title={`Type these lines in ${a().title}'s input, unsent`}>
-                    <Sparkles size={13} /> Ask Claude
+                    <Juggle size={13} /> Ask Claude
                   </Button>
                 )}
               </Show>
@@ -358,7 +358,7 @@ export function DiffPane(p: { target: DiffTarget; onClose: () => void }) {
           <Show when={!diff.error} fallback={<div class="text-danger">{String(diff.error)}</div>}>
             <Show when={files().length} fallback={<div class="px-4 py-10 text-center text-fg-3">{commit() ? "This commit changes no files" : p.target.stage === "staged" ? "Nothing is staged" : p.target.stage ? "No unstaged changes" : "No changes against HEAD"}</div>}>
               <p class="mb-3 text-sm text-fg-3">
-                {side() === "staged" ? "Select lines to unstage them, or " : side() ? "Select lines to stage them, or " : "Select lines, or use ✦ on a file, "}
+                {side() === "staged" ? "Select lines to unstage them, or " : side() ? "Select lines to stage them, or " : <>Select lines, or use <Juggle size={12} class="inline align-[-1px]" /> on a file, </>}
                 to ask Claude about them: the one already here, or a new one. The question is typed in Claude's input; you finish and send it.
               </p>
               <div class="flex flex-col gap-4">

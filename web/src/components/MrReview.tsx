@@ -8,7 +8,7 @@ import { act, agentLabel, isBusy, setDraft, state, toast } from "../store";
 import { alive, chordMod, cls } from "../util";
 import { Conversation } from "./Conversation";
 import { parseHunks, type DiffLine } from "./Diff";
-import { Chat, Check, ChevronDown, Rename, Sparkles, Trash, X } from "./icons";
+import { Chat, Check, ChevronDown, Rename, Juggle, Trash, X } from "./icons";
 import { Markdown } from "./Markdown";
 import { Steps } from "./OpenButton";
 import { ReviewDiff } from "./ReviewDiff";
@@ -168,7 +168,7 @@ export function ReviewChat(p: { mr: Mr }) {
   return (
     <aside class="fixed inset-0 z-40 flex min-h-0 flex-col bg-panel lg:static lg:z-auto lg:w-[30rem] lg:shrink-0 lg:border-l lg:border-line xl:w-[34rem]">
       <header class="flex items-center gap-2 border-b border-line px-4 py-2.5">
-        <Sparkles size={14} class="text-accent" />
+        <Juggle size={14} class="text-accent" />
         <span class="truncate text-base font-medium text-fg">{isReview(p.mr) ? "Pair review" : agentLabel()} on !{p.mr.iid}</span>
         <Show when={agent()}>{(a) => <span class="truncate text-sm text-fg-3">{a().workspace}</span>}</Show>
         <IconButton label="Close" class="ml-auto" onClick={() => setChatMr(null)}>
@@ -185,7 +185,7 @@ export function ReviewChat(p: { mr: Mr }) {
                 <div class="flex flex-col items-center gap-3">
                   No {agentLabel()} runs in the MR's checkout.
                   <Button size="sm" variant="primary" onClick={() => (isReview(p.mr) ? startReview(p.mr) : askClaude(p.mr, ""))}>
-                    <Sparkles size={13} /> Start {agentLabel()}
+                    <Juggle size={13} /> Start {agentLabel()}
                   </Button>
                 </div>
               }
@@ -551,7 +551,7 @@ function FindingBox(p: { mr: Mr; finding: Finding; onKeep: () => void; onEdit?: 
   return (
     <article class="max-w-3xl overflow-hidden rounded-xl border border-dashed border-accent/50 bg-accent/[0.04] animate-pop-in">
       <header class="flex flex-wrap items-center gap-2 px-3 pt-2 text-sm">
-        <Sparkles size={13} class="text-accent" />
+        <Juggle size={13} class="text-accent" />
         <span class="font-medium text-fg-2">{agentLabel()} suggests</span>
         <Badge tone={sev().tone}>{sev().label}</Badge>
       </header>
@@ -666,7 +666,7 @@ function FileBox(p: {
         <div class="flex flex-wrap items-center gap-2 animate-pop-in">
           <span class="text-sm text-fg-3">{mine() && label(mine()![0], mine()![1])}</span>
           <Button size="sm" variant="primary" onClick={() => p.ctx.ask(p.f)} kbd="a" title="Put these lines in a prompt for Claude in the MR's checkout">
-            <Sparkles size={13} /> Ask Claude
+            <Juggle size={13} /> Ask Claude
           </Button>
           <Button size="sm" disabled={!!p.ctx.review.mode()} onClick={() => p.ctx.openForm(p.f)} kbd="c" title={p.ctx.review.mode() ? "Comments go on all changes: switch to them first" : "Comment on these lines"}>
             <Chat size={13} /> Comment
@@ -711,12 +711,12 @@ function FileBox(p: {
         </Show>
         <Show when={p.findings.length}>
           <span class="inline-flex shrink-0 items-center gap-1 text-xs text-accent" title={`${agentLabel()}'s findings you have not kept or dismissed`}>
-            <Sparkles size={11} /> {p.findings.length}
+            <Juggle size={11} /> {p.findings.length}
           </span>
         </Show>
         <span class="ml-auto" />
         <button class="grid size-6 shrink-0 place-items-center rounded text-fg-3 hover:bg-hover hover:text-accent" onClick={() => p.ctx.askFile(p.f)} title="Ask Claude about this file">
-          <Sparkles size={13} />
+          <Juggle size={13} />
         </button>
         <button
           class="grid size-6 shrink-0 place-items-center rounded text-fg-3 hover:bg-hover hover:text-fg disabled:pointer-events-none disabled:opacity-40"
@@ -1076,7 +1076,7 @@ export function Changes(p: { mr: Mr; review: Review; thread: (t: Thread) => JSX.
       </div>
       <Show when={findings.all().length && !p.review.mode()}>
         <div class="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-accent/30 bg-accent/[0.06] px-3 py-2 text-sm">
-          <Sparkles size={13} class="text-accent" />
+          <Juggle size={13} class="text-accent" />
           <span class="text-fg">
             {findings.open().length
               ? `${findings.open().length} of ${findings.all().length} findings from ${agentLabel()} wait for you`

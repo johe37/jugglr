@@ -5,7 +5,7 @@ import { diffId, openDiff, route, type DiffTarget } from "../store";
 import { cls, fuzzyWords } from "../util";
 import { ask, askable, canStart, edit } from "./ChangesReview";
 import type { DiffLine } from "./Diff";
-import { ChevronDown, Code, File, FileDiff, Folder, Plus, Refresh, Search, Sparkles, X } from "./icons";
+import { ChevronDown, Code, File, FileDiff, Folder, Plus, Refresh, Search, Juggle, X } from "./icons";
 import { linesLabel } from "./MrReview";
 import { ReviewDiff } from "./ReviewDiff";
 import { Button, IconButton, MenuButton, Spinner } from "./ui";
@@ -308,10 +308,10 @@ export function FilePane(p: { target: DiffTarget; changed: boolean; onClose: () 
         </Show>
         <MenuButton
           label="Ask Claude about this file"
-          icon={<Sparkles size={15} />}
+          icon={<Juggle size={15} />}
           align="right"
           items={[
-            ...(agent() ? [{ label: `Ask ${agent()!.title}`, icon: <Sparkles size={14} />, run: () => askAbout(true, false) }] : []),
+            ...(agent() ? [{ label: `Ask ${agent()!.title}`, icon: <Juggle size={14} />, run: () => askAbout(true, false) }] : []),
             ...(startable() ? [{ label: "Ask a new Claude", icon: <Plus size={14} />, run: () => askAbout(true, true) }] : []),
           ]}
         />
@@ -348,7 +348,7 @@ export function FilePane(p: { target: DiffTarget; changed: boolean; onClose: () 
                         <Show when={agent()}>
                           {(a) => (
                             <Button size="sm" variant="primary" onClick={() => askAbout(false, false)} kbd="a" title={`Type these lines in ${a().title}'s input, unsent`}>
-                              <Sparkles size={13} /> Ask Claude
+                              <Juggle size={13} /> Ask Claude
                             </Button>
                           )}
                         </Show>

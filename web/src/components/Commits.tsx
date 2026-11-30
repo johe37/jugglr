@@ -5,7 +5,7 @@ import { act, agentLabel, ask, copy, hasAgent, openDiff, toast } from "../store"
 import { COLORS, emptyGraph, graph, type GraphRow, type GraphState } from "../graph";
 import { pickPrompt } from "../prompts";
 import { cls } from "../util";
-import { ArrowDown, ArrowUp, Branch, Check, Chevron, ChevronDown, Copy, FileDiff, Menu, Refresh, Rename, Search, Sparkles, Trash, Undo, X } from "./icons";
+import { ArrowDown, ArrowUp, Branch, Check, Chevron, ChevronDown, Copy, FileDiff, Menu, Refresh, Rename, Search, Juggle, Trash, Undo, X } from "./icons";
 import { askNew } from "./ChangesReview";
 import { Ago, SectionTitle, Spinner } from "./ui";
 
@@ -588,7 +588,7 @@ export function Commits(p: { ws: Workspace }) {
               <div role="menu">
                 <MenuItem icon={<FileDiff size={14} />} label="Show changes" run={() => show(m.c, null)} close={close} />
                 <Show when={hasAgent()}>
-                  <MenuItem icon={<Sparkles size={14} />} label={`Review with ${agentLabel()}`} run={() => void review(m.c)} close={close} />
+                  <MenuItem icon={<Juggle size={14} />} label={`Review with ${agentLabel()}`} run={() => void review(m.c)} close={close} />
                 </Show>
                 <MenuItem icon={<Copy size={14} />} label="Copy SHA" run={() => copy(m.c.sha, "SHA")} close={close} />
                 <MenuItem label="Copy short SHA" run={() => copy(m.c.short, "short SHA")} close={close} />

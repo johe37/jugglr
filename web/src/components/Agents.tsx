@@ -4,7 +4,7 @@ import { act, agentRoute, ask, go, hasAgent, isBusy, loaded, newChat, setCompose
 import { STATUS, alive, chordMod, cls, fuzzyWords, modelName, money } from "../util";
 import { AgentCard } from "./AgentCard";
 import { Conversation } from "./Conversation";
-import { Bot, Branch, Chat, Check, Done, Play, Search, Sparkles, Trash } from "./icons";
+import { Bot, Branch, Chat, Check, Done, Play, Search, Juggle, Trash } from "./icons";
 import { Badge, Button, ContextMeter, Empty, Kbd, StatusDot, StatusPill, SectionTitle, Ago } from "./ui";
 
 const GROUPS: { title: string; test: (a: Agent) => boolean; collapsed?: boolean }[] = [
@@ -111,7 +111,7 @@ export function Agents() {
               <Chat size={15} /> New chat
             </Button>
             <Button variant="primary" class="flex-1 sm:flex-none" onClick={() => setComposer({ path: null })} kbd="n">
-              <Sparkles size={15} /> New agent
+              <Juggle size={15} /> New agent
             </Button>
           </Show>
         </div>
