@@ -792,7 +792,8 @@ export const viewOf = (window: string): "chat" | "terminal" => {
 /** A preview tab is replaced by the next preview opened in its workspace, until you pin it. */
 /** stage limits an uncommitted diff to one side of the index; without it the diff is against HEAD. */
 /** kind "file" shows the file as it is in the checkout instead of a diff; kind "session" shows an earlier Claude session. */
-export type DiffTarget = { workspace: string; path: string; file: string | null; title: string; commit?: Commit; agent?: string; preview?: boolean; stage?: "staged" | "unstaged"; kind?: "file" | "session"; session?: string };
+/** after is the tab it follows in the tab row: a window or diff id, null for first, unset for last. */
+export type DiffTarget = { workspace: string; path: string; file: string | null; title: string; commit?: Commit; agent?: string; preview?: boolean; stage?: "staged" | "unstaged"; kind?: "file" | "session"; session?: string; after?: string | null };
 /** A diff for an agent without a workspace: it opens over everything. */
 export const [diffView, setDiffView] = createSignal<DiffTarget | null>(null);
 
@@ -802,7 +803,7 @@ export const diffId = (d: DiffTarget) => (d.kind === "session" ? `diff:session:$
 export function isDiff(window: string | null) {
   return !!window?.startsWith("diff:");
 }
-/** The diff tabs of each workspace, after its windows. */
+/** The diff tabs of each workspace. */
 export const [diffTabs, setDiffTabs] = createSignal<Record<string, DiffTarget[]>>(
   (() => {
     try {
@@ -822,10 +823,10 @@ export function openDiff(d: DiffTarget, preview = false) {
   setDiffTabs((t) => {
     const list = t[d.workspace] ?? [];
     const at = list.findIndex((x) => diffId(x) === id);
-    if (at >= 0) return { ...t, [d.workspace]: list.map((x, i) => (i === at ? { ...d, preview: (preview && x.preview) || undefined } : x)) };
+    if (at >= 0) return { ...t, [d.workspace]: list.map((x, i) => (i === at ? { ...d, preview: (preview && x.preview) || undefined, after: x.after } : x)) };
     const tab = { ...d, preview: preview || undefined };
     const old = preview ? list.findIndex((x) => x.preview) : -1;
-    return { ...t, [d.workspace]: old < 0 ? [...list, tab] : list.map((x, i) => (i === old ? tab : x)) };
+    return { ...t, [d.workspace]: old < 0 ? [...list, tab] : list.map((x, i) => (i === old ? { ...tab, after: x.after } : x)) };
   });
   go({ view: "workspace", name: d.workspace, window: id });
 }
@@ -835,6 +836,15 @@ export function pinDiff(workspace: string, id: string) {
     const list = t[workspace] ?? [];
     if (!list.some((x) => x.preview && diffId(x) === id)) return t;
     return { ...t, [workspace]: list.map((x) => (diffId(x) === id ? { ...x, preview: undefined } : x)) };
+  });
+}
+
+/** Set where diff tabs sit in the tab row, by id. */
+export function placeDiffs(workspace: string, after: Record<string, string | null>) {
+  setDiffTabs((t) => {
+    const list = t[workspace] ?? [];
+    if (list.every((x) => !(diffId(x) in after) || x.after === after[diffId(x)])) return t;
+    return { ...t, [workspace]: list.map((x) => (diffId(x) in after ? { ...x, after: after[diffId(x)] } : x)) };
   });
 }
 

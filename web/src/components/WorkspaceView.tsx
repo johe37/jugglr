@@ -1,7 +1,7 @@
 import { For, Index, Match, Show, Switch, batch, createEffect, createMemo, createSignal, lazy, onCleanup, onMount, untrack } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { getJSON, type Agent, type Branches, type Commit, type GitFile, type Win, type Workspace } from "../api";
-import { act, agentLabel, ask, backTo, closeAllWindows, closeWindow as closeWin, closeWindows, closeWorkspace as closeWs, draft, forgetLastWindow, go, hasAgent, isBusy, modalOpen, lastWindow, moveWindow, noAgent, openDiff, closeDiff, pinDiff, diffId, diffLabel, diffTabs, goWhenShown, isDiff, setModes, startBranch, state, store, tilde, toast, viewOf } from "../store";
+import { act, agentLabel, ask, backTo, closeAllWindows, closeWindow as closeWin, closeWindows, closeWorkspace as closeWs, draft, forgetLastWindow, go, hasAgent, isBusy, modalOpen, lastWindow, moveWindow, noAgent, openDiff, closeDiff, pinDiff, placeDiffs, type DiffTarget, diffId, diffLabel, diffTabs, goWhenShown, isDiff, setModes, startBranch, state, store, tilde, toast, viewOf } from "../store";
 import { pipelineTone } from "../gitlab";
 import { atLeastLg, cls, layoutChar, modelName, tokens } from "../util";
 import { DiffPane } from "./ChangesReview";
@@ -658,54 +658,110 @@ export function WorkspaceView(p: { name: string; window: string | null }) {
   const ws = createMemo(() => state.workspaces.find((w) => w.name === p.name));
   const current = createMemo(() => ws()?.windows.find((w) => w.id === p.window) ?? null);
   const diffs = () => diffTabs()[p.name] ?? [];
-  const diff = createMemo(() => diffs().find((d) => diffId(d) === p.window));
-  const onDiff = () => !!diff();
-  // The diff tab hides the window shown before it, so a terminal stays connected and keeps its screen.
-  const shownId = createMemo<string | null>((prev) => current()?.id ?? (onDiff() ? prev : null), null);
-  const shown = createMemo(() => ws()?.windows.find((w) => w.id === shownId()) ?? null);
-  const agentOf = (w: Win | null) => (w?.agent ? store.agentsByKey().get(w.agent) : undefined);
+  const diffOf = (id: string | null | undefined) => diffs().find((d) => diffId(d) === id);
+  const winOf = (id: string | null | undefined) => ws()?.windows.find((w) => w.id === id);
+  const diff = createMemo(() => diffOf(p.window));
+  const groupFor = (id: string | null | undefined) => (id ? groupOf(p.name, id) : undefined);
+  /** A diff tab of its own. One in a split shows in its pane instead. */
+  const lone = createMemo(() => (diff() && !groupFor(p.window) ? diff() : undefined));
+  const onDiff = () => !!lone();
+  // A lone diff tab hides the window shown before it, so a terminal stays connected and keeps its screen.
+  const shownId = createMemo<string | null>((prev) => current()?.id ?? (diff() && !onDiff() ? p.window : onDiff() ? prev : null), null);
+  const shown = createMemo(() => winOf(shownId()) ?? null);
+  const agentOf = (w: Win | null | undefined) => (w?.agent ? store.agentsByKey().get(w.agent) : undefined);
   const winTitle = (w: Win) => agentOf(w)?.title ?? w.running ?? w.name;
+  const titleOf = (id: string) => ((w) => (w ? winTitle(w) : ((d) => (d ? diffLabel(d) : ""))(diffOf(id))))(winOf(id));
+  const iconOf = (id: string, size: number, active: boolean) => {
+    const w = winOf(id);
+    if (w) return <WindowIcon status={agentOf(w)?.status} icon={kindIcon(w, size)} size={size} active={active} />;
+    const d = diffOf(id);
+    return d ? <Dynamic component={diffIcon(d)} size={size} class={cls("shrink-0", active ? "text-accent" : "text-fg-3")} /> : null;
+  };
   const wide = wideScreen();
 
-  // A split tab shows several windows. It sits in the tab row where its first window would be.
-  const groupFor = (id: string | null | undefined) => (id ? groupOf(p.name, id) : undefined);
-  /** The windows of the tab that starts with rep, in tab order. */
-  const tabWins = (rep: string) => {
-    const g = groupFor(rep);
-    const wins = ws()?.windows ?? [];
-    return g ? wins.filter((w) => leaves(g.tree).includes(w.id)) : wins.filter((w) => w.id === rep);
-  };
+  // Windows keep the order tmux gives them; a diff tab follows the tab it was put after.
+  const flatIds = createMemo(
+    () => {
+      const wins = (ws()?.windows ?? []).map((w) => w.id);
+      const ds = diffs();
+      const open = new Set([...wins, ...ds.map(diffId)]);
+      const anchor = (d: DiffTarget) => (d.after === null ? null : d.after && open.has(d.after) ? d.after : undefined);
+      const out: string[] = [];
+      const done = new Set<string>();
+      const follow = (id: string | null) => {
+        for (const d of ds) {
+          const k = diffId(d);
+          if (done.has(k) || anchor(d) !== id) continue;
+          done.add(k);
+          out.push(k);
+          follow(k);
+        }
+      };
+      const add = (id: string) => {
+        if (done.has(id)) return;
+        done.add(id);
+        out.push(id);
+        follow(id);
+      };
+      follow(null);
+      wins.forEach(add);
+      ds.forEach((d) => add(diffId(d)));
+      return out;
+    },
+    [],
+    { equals: sameIds },
+  );
+  // A split tab sits in the tab row where its first member would be.
   const tabIds = createMemo(
     () => {
       const done = new Set<SplitGroup>();
       const out: string[] = [];
-      for (const w of ws()?.windows ?? []) {
-        const g = groupFor(w.id);
-        if (!g) out.push(w.id);
-        else if (!done.has(g)) (done.add(g), out.push(w.id));
+      for (const id of flatIds()) {
+        const g = groupFor(id);
+        if (!g) out.push(id);
+        else if (!done.has(g)) (done.add(g), out.push(id));
       }
       return out;
     },
     [],
     { equals: sameIds },
   );
+  /** The windows and diffs of the tab that starts with rep, in tab order. */
+  const tabMembers = (rep: string) => {
+    const g = groupFor(rep);
+    return g ? flatIds().filter((id) => leaves(g.tree).includes(id)) : [rep];
+  };
+  const tabWins = (rep: string) => tabMembers(rep).flatMap((id) => winOf(id) ?? []);
   const repOf = (id: string) => {
     const g = groupFor(id);
-    return g ? ((ws()?.windows ?? []).find((w) => leaves(g.tree).includes(w.id))?.id ?? id) : id;
+    return g ? (flatIds().find((x) => leaves(g.tree).includes(x)) ?? id) : id;
   };
   const goTab = (rep: string) => go({ view: "workspace", name: p.name, window: groupFor(rep)?.focus ?? rep });
-  /** Move a tab, all its windows, before another tab, or last. */
+  /** Move a tab, all it holds, before another tab, or last. Diff tabs take their new places at once; windows move in tmux. */
   const moveTab = async (rep: string, before: string | null) => {
-    for (const w of tabWins(rep)) await moveWindow(p.name, w.id, before);
+    const reps = tabIds().filter((r) => r !== rep);
+    const at = before ? reps.indexOf(before) : -1;
+    reps.splice(at < 0 ? reps.length : at, 0, rep);
+    const flat = reps.flatMap(tabMembers);
+    placeDiffs(p.name, Object.fromEntries(flat.flatMap((id, i) => (isDiff(id) ? [[id, i ? flat[i - 1] : null]] : []))));
+    const mine = tabMembers(rep);
+    const next = flat.slice(flat.indexOf(mine[mine.length - 1]) + 1).find((id) => !isDiff(id)) ?? null;
+    for (const w of tabWins(rep)) await moveWindow(p.name, w.id, next);
+  };
+  /** Put id on an edge of target. A preview diff gets pinned, so the next preview does not replace it in the split. */
+  const joinSplit = (target: string, id: string, edge: Side) => {
+    for (const x of [target, id]) if (isDiff(x)) pinDiff(p.name, x);
+    return splitWith(p.name, target, id, edge);
   };
   createEffect(() => {
     const w = ws();
-    if (w) pruneGroups(w.name, new Set(w.windows.map((x) => x.id)));
+    if (w) pruneGroups(w.name, new Set([...w.windows.map((x) => x.id), ...diffs().map(diffId)]));
   });
 
   let tabs: HTMLDivElement | undefined;
   let nav: HTMLElement | undefined;
   let area: HTMLDivElement | undefined;
+  let loneEl: HTMLDivElement | undefined;
   // A plain mouse wheel only scrolls vertically; the tab row only scrolls sideways.
   const wheelTabs = (e: WheelEvent) => {
     if (!tabs || e.deltaX || tabs.scrollWidth <= tabs.clientWidth) return;
@@ -872,7 +928,7 @@ export function WorkspaceView(p: { name: string; window: string | null }) {
     const c = carry();
     if (c && drag()) {
       const at = c.drop;
-      if (at && "target" in at && splitWith(p.name, at.target, c.id, at.edge)) go({ view: "workspace", name: p.name, window: c.id });
+      if (at && "target" in at && joinSplit(at.target, c.id, at.edge)) go({ view: "workspace", name: p.name, window: c.id });
       endPress();
     } else if (drag()) drop(true);
     else endPress();
@@ -908,8 +964,8 @@ export function WorkspaceView(p: { name: string; window: string | null }) {
   createEffect(() => {
     const w = ws();
     const c = current();
-    if (c) (seen.add(c.id), (lastTree = groupFor(c.id)?.tree ?? null));
-    if (!w || c || onDiff()) return;
+    if (c || diff()) (seen.add(p.window!), (lastTree = groupFor(p.window)?.tree ?? null));
+    if (!w || c || diff()) return;
     const pickOne = () => {
       const back = backTo(w.name, p.window);
       if (back) return go({ view: "workspace", name: w.name, window: back }, true);
@@ -1005,14 +1061,16 @@ export function WorkspaceView(p: { name: string; window: string | null }) {
   };
 
   const inside = (r: DOMRect, x: number, y: number) => x >= r.left && x < r.right && y >= r.top && y < r.bottom;
-  /** The pane edge under the pointer, for the window id. Not its own pane, and not a full split it is not in. */
+  /** The panes on screen: a lone diff tab is one pane that fills its area. */
+  const dropPanes = () => (onDiff() ? [{ id: p.window!, x: 0, y: 0, w: 1, h: 1 }] : view().panes);
+  /** The pane edge under the pointer, for the window or diff id. Not its own pane, and not a full split it is not in. */
   const paneDrop = (x: number, y: number, id: string): Drop => {
-    const rect = area?.getBoundingClientRect();
+    const rect = (onDiff() ? loneEl : area)?.getBoundingClientRect();
     if (!rect?.width || !inside(rect, x, y)) return null;
     const fx = (x - rect.left) / rect.width;
     const fy = (y - rect.top) / rect.height;
-    const pane = view().panes.find((r) => fx >= r.x && fx < r.x + r.w && fy >= r.y && fy < r.y + r.h);
-    if (!pane || pane.id === id || !ws()?.windows.some((w) => w.id === pane.id)) return null;
+    const pane = dropPanes().find((r) => fx >= r.x && fx < r.x + r.w && fy >= r.y && fy < r.y + r.h);
+    if (!pane || pane.id === id || !(winOf(pane.id) || diffOf(pane.id))) return null;
     if (!paneIds().includes(id) && paneIds().length >= MAX_PANES) return null;
     return { target: pane.id, edge: edgeAt((fx - pane.x) / pane.w, (fy - pane.y) / pane.h) };
   };
@@ -1029,7 +1087,7 @@ export function WorkspaceView(p: { name: string; window: string | null }) {
   const zone = () => {
     const at = carry()?.drop;
     if (!at || !("target" in at)) return null;
-    const r = view().panes.find((x) => x.id === at.target);
+    const r = dropPanes().find((x) => x.id === at.target);
     return r ? half(r, at.edge) : null;
   };
   /** Drag a pane by its header: onto another pane's edge, or onto the tab row. */
@@ -1058,7 +1116,7 @@ export function WorkspaceView(p: { name: string; window: string | null }) {
       if ("target" in at) updateGroup(p.name, id, (g) => ({ ...g, tree: move(g.tree, id, at.target, at.edge), focus: id }));
       else {
         unsplit(p.name, id);
-        void moveWindow(p.name, id, at.before);
+        void moveTab(id, at.before);
       }
       focusPane(id);
     };
@@ -1118,22 +1176,21 @@ export function WorkspaceView(p: { name: string; window: string | null }) {
   const openIn = async (kind: "agent" | "shell", target: string, edge: Side) => {
     const r = await act({ type: "new_window", workspace: p.name, kind }, { key: `new:${kind}`, quiet: true });
     if (!r.ok || !r.window) return;
-    splitWith(p.name, target, r.window, edge);
+    joinSplit(target, r.window, edge);
     return goWhenShown(p.name, r.window);
   };
   const splitItems = (rep: string, below: () => boolean): MenuItem[] => {
     const target = () => groupFor(rep)?.focus ?? rep;
     const edge = (e?: MouseEvent): Side => (e?.shiftKey || below() ? "bottom" : "right");
-    const mine = new Set(tabWins(rep).map((w) => w.id));
-    const others = (ws()?.windows ?? []).filter((w) => !mine.has(w.id) && !groupFor(w.id));
+    const others = tabIds().filter((id) => id !== rep && !groupFor(id));
     return [
       ...(hasAgent() ? [{ label: agentLabel(), icon: <Bot size={14} />, run: (e?: MouseEvent) => void openIn("agent", target(), edge(e)) }] : []),
       { label: "Terminal", icon: <TermIcon size={14} />, run: (e) => void openIn("shell", target(), edge(e)) },
-      ...others.map((w, i) => ({
-        section: i ? undefined : "Open windows",
-        label: winTitle(w),
-        icon: kindIcon(w),
-        run: (e?: MouseEvent) => splitWith(p.name, target(), w.id, edge(e)) && go({ view: "workspace", name: p.name, window: w.id }),
+      ...others.map((id, i) => ({
+        section: i ? undefined : "Open tabs",
+        label: titleOf(id),
+        icon: iconOf(id, 14, false),
+        run: (e?: MouseEvent) => joinSplit(target(), id, edge(e)) && go({ view: "workspace", name: p.name, window: id }),
       })),
     ];
   };
@@ -1168,10 +1225,20 @@ export function WorkspaceView(p: { name: string; window: string | null }) {
     const next = g && win.id === p.window ? nextPane(g.tree, win.id, () => true) : undefined;
     closeWin(w, win, next);
   };
+  /** A diff pane that closes passes the focus on too. */
+  const closeDiffTab = (id: string) => {
+    const g = groupFor(id);
+    const next = g && id === p.window ? nextPane(g.tree, id, (x) => !!(winOf(x) || diffOf(x))) : undefined;
+    closeDiff(p.name, id);
+    if (next) go({ view: "workspace", name: p.name, window: next }, true);
+  };
   const closeTab = (rep: string) => {
     const w = ws();
     const wins = tabWins(rep);
-    if (!w || !wins.length) return;
+    const ds = tabMembers(rep).filter(isDiff);
+    if (!wins.length) return ds.forEach(closeDiffTab);
+    if (!w) return;
+    ds.forEach((id) => closeDiff(p.name, id));
     if (wins.length === 1) closeWindow(wins[0]);
     else closeWindows(w, wins);
   };
@@ -1253,6 +1320,23 @@ export function WorkspaceView(p: { name: string; window: string | null }) {
     else return;
     e.preventDefault();
   };
+  const diffContent = (d: DiffTarget) => (
+    <Switch fallback={<DiffPane target={d} onClose={() => closeDiffTab(diffId(d))} />}>
+      <Match when={d.kind === "file"}>
+        <FilePane target={d} changed={!!ws()?.git?.files.some((f) => f.path === d.file)} onClose={() => closeDiffTab(diffId(d))} />
+      </Match>
+      <Match when={d.kind === "session"}>
+        <SessionPane target={d} onClose={() => closeDiffTab(diffId(d))} />
+      </Match>
+    </Switch>
+  );
+  const dropZone = () => (
+    <Show when={carry()}>
+      <div class="absolute inset-0 z-20">
+        <Show when={zone()}>{(z) => <div class="absolute rounded-md border-2 border-accent bg-accent/15 transition-all duration-100" style={box(z())} />}</Show>
+      </div>
+    </Show>
+  );
   onMount(() => window.addEventListener("keydown", onKey));
   onCleanup(() => window.removeEventListener("keydown", onKey));
 
@@ -1392,28 +1476,30 @@ export function WorkspaceView(p: { name: string; window: string | null }) {
               ref={tabs}
               class="flex min-w-0 items-center gap-1.5 overflow-x-auto overflow-y-hidden py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
               // Like Chrome: tabs share one width, which only shrinks when the row is full.
-              style={{ flex: `0 1 calc(${tabIds().length + diffs().length} * 13.375rem - 0.375rem)` }}
+              style={{ flex: `0 1 calc(${tabIds().length} * 13.375rem - 0.375rem)` }}
               role="tablist"
               onWheel={wheelTabs}
             >
               <For each={tabIds()}>
                 {(rep, i) => {
-                  const wins = () => tabWins(rep);
-                  const split = () => wins().length > 1;
-                  // The tab shows its focused window; a lone window is that window.
-                  const win = () => wins().find((x) => x.id === (groupFor(rep)?.focus ?? rep)) ?? wins()[0];
-                  const a = () => (win() ? agentOf(win()) : undefined);
-                  const active = () => wins().some((x) => x.id === p.window);
+                  const members = () => tabMembers(rep);
+                  const split = () => members().length > 1;
+                  // The tab shows its focused member; a lone tab is that member.
+                  const top = () => ((f) => (f && members().includes(f) ? f : members()[0]))(groupFor(rep)?.focus);
+                  const win = () => winOf(top());
+                  const d = () => (split() ? undefined : diffOf(rep));
+                  const active = () => members().includes(p.window ?? "");
                   const lifted = () => drag()?.id === rep;
                   let below = false;
                   return (
-                    <Show when={win()}>
+                    <Show when={win() || diffOf(top())}>
                       <div
                         role="tab"
                         aria-selected={active()}
                         data-win={rep}
                         class={cls(
                           "group relative flex h-8 min-w-28 max-w-52 flex-[1_1_0%] cursor-pointer select-none items-center gap-2 rounded-lg border pl-2.5 pr-1.5 text-base",
+                          d() && "border-dashed",
                           active() || lifted()
                             ? cls("border-line-strong bg-raised text-fg", lifted() ? cls("z-10 cursor-grabbing shadow-lg", carry() && "opacity-50") : "shadow-soft")
                             : "border-line bg-raised/40 text-fg-2 hover:border-line-strong hover:bg-raised/80 hover:text-fg",
@@ -1424,32 +1510,33 @@ export function WorkspaceView(p: { name: string; window: string | null }) {
                         onPointerDown={(e) => onTabDown(e, rep)}
                         onContextMenu={(e) => drag() && e.preventDefault()}
                         onClick={() => dragged || goTab(rep)}
+                        onDblClick={() => d() && pinDiff(p.name, rep)}
                         onAuxClick={(e) => e.button === 1 && closeTab(rep)}
-                        title={`${split() ? wins().map(winTitle).join(" · ") : win()!.command} · Alt+${i() + 1}`}
+                        title={`${split() ? members().map(titleOf).join(" · ") : (win()?.command ?? ((x) => (x?.commit ? `${x.commit.short} ${x.commit.title}` : x?.title))(d()))} · Alt+${i() + 1}`}
                       >
-                        <Show when={split()} fallback={<WindowIcon status={a()?.status} icon={kindIcon(win()!)} size={14} active={active()} />}>
+                        <Show when={split()} fallback={iconOf(rep, 14, active())}>
                           <span class="flex shrink-0 items-center gap-0.5">
-                            <For each={wins()}>{(x) => <WindowIcon status={agentOf(x)?.status} icon={kindIcon(x, 12)} size={12} active={active() && x.id === win()!.id} />}</For>
+                            <For each={members()}>{(x) => iconOf(x, 12, active() && x === top())}</For>
                           </span>
                         </Show>
-                        <span class="min-w-0 flex-1 truncate">{winTitle(win()!)}</span>
-                        <Show when={!split() && diffs().find((d) => diffId(d) === backTo(p.name, rep))}>
-                          {(d) => (
+                        <span class={cls("min-w-0 flex-1 truncate", d()?.preview && "italic")}>{titleOf(top())}</span>
+                        <Show when={!split() && win() && diffs().find((x) => diffId(x) === backTo(p.name, rep))}>
+                          {(back) => (
                             <button
                               class="flex h-5 min-w-0 max-w-[6rem] items-center gap-1 rounded bg-hover px-1.5 text-xs text-fg-3 hover:bg-accent/15 hover:text-accent"
-                              title={`Opened from ${diffLabel(d())}: go back to it. Closing this window goes back too.`}
+                              title={`Opened from ${diffLabel(back())}: go back to it. Closing this window goes back too.`}
                               onPointerDown={(e) => e.stopPropagation()}
                               onClick={(e) => {
                                 e.stopPropagation();
-                                go({ view: "workspace", name: p.name, window: diffId(d()) });
+                                go({ view: "workspace", name: p.name, window: diffId(back()) });
                               }}
                             >
                               <Undo size={11} class="shrink-0" />
-                              <span class="truncate">{diffLabel(d())}</span>
+                              <span class="truncate">{diffLabel(back())}</span>
                             </button>
                           )}
                         </Show>
-                        <Show when={wins().length < MAX_PANES}>
+                        <Show when={members().length < MAX_PANES}>
                           <span class="hidden shrink-0 md:group-hover:block has-[[aria-expanded=true]]:block" onClick={(e) => e.stopPropagation()}>
                             <MenuButton
                               label="Split: open next to it. Shift-click: below it"
@@ -1475,7 +1562,7 @@ export function WorkspaceView(p: { name: string; window: string | null }) {
                             e.stopPropagation();
                             closeTab(rep);
                           }}
-                          aria-label={split() ? "Close the windows" : "Close window"}
+                          aria-label={split() ? "Close the tab" : d() ? "Close diff" : "Close window"}
                         >
                           <X size={12} />
                         </button>
@@ -1487,74 +1574,30 @@ export function WorkspaceView(p: { name: string; window: string | null }) {
                   );
                 }}
               </For>
-              <For each={diffs()}>
-                {(d) => {
-                  const id = diffId(d);
-                  const active = () => p.window === id;
-                  return (
-                    <div
-                      role="tab"
-                      aria-selected={active()}
-                      class={cls(
-                        "group relative flex h-8 min-w-28 max-w-52 flex-[1_1_0%] cursor-pointer select-none items-center gap-2 rounded-lg border border-dashed pl-2.5 pr-1.5 text-base transition-colors",
-                        active() ? "border-line-strong bg-raised text-fg shadow-soft" : "border-line bg-raised/40 text-fg-2 hover:border-line-strong hover:bg-raised/80 hover:text-fg",
-                      )}
-                      onClick={() => go({ view: "workspace", name: p.name, window: id })}
-                      onDblClick={() => pinDiff(p.name, id)}
-                      onAuxClick={(e) => e.button === 1 && closeDiff(p.name, id)}
-                      title={d.commit ? `${d.commit.short} ${d.commit.title}` : d.title}
-                    >
-                      <Dynamic component={diffIcon(d)} size={14} class={active() ? "text-accent" : "text-fg-3"} />
-                      <span class={cls("min-w-0 flex-1 truncate", d.preview && "italic")}>{diffLabel(d)}</span>
-                      <button
-                        class={cls(
-                          "grid size-5 shrink-0 place-items-center rounded text-fg-3 hover:bg-hover hover:text-fg group-hover:opacity-100",
-                          active() ? "opacity-60" : "opacity-0",
-                        )}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          closeDiff(p.name, id);
-                        }}
-                        aria-label="Close diff"
-                      >
-                        <X size={12} />
-                      </button>
-                      <Show when={active()}>
-                        <span class="absolute inset-x-3 -bottom-px h-[2px] rounded-full bg-accent" />
-                      </Show>
-                    </div>
-                  );
-                }}
-              </For>
             </div>
             {newWindowMenu("ml-0.5 shrink-0")}
           </nav>
 
           <div class="flex min-h-0 flex-1">
             <main class="flex min-w-0 flex-1 flex-col">
-              <Show when={diff()} keyed>
+              <Show when={lone()} keyed>
                 {(d) => (
                   <div
-                    class="min-h-0 flex-1"
+                    ref={loneEl}
+                    class="relative min-h-0 flex-1"
                     onKeyDown={(e) => {
                       if (e.key !== "Escape" || e.defaultPrevented || (e.target as HTMLElement).closest("input,textarea")) return;
                       e.preventDefault();
                       go({ view: "workspace", name: p.name, window: lastWindow(p.name) ?? null });
                     }}
                   >
-                    <Switch fallback={<DiffPane target={d} onClose={() => closeDiff(p.name, diffId(d))} />}>
-                      <Match when={d.kind === "file"}>
-                        <FilePane target={d} changed={!!ws()?.git?.files.some((f) => f.path === d.file)} onClose={() => closeDiff(p.name, diffId(d))} />
-                      </Match>
-                      <Match when={d.kind === "session"}>
-                        <SessionPane target={d} onClose={() => closeDiff(p.name, diffId(d))} />
-                      </Match>
-                    </Switch>
+                    {diffContent(d)}
+                    {dropZone()}
                   </div>
                 )}
               </Show>
               <Show
-                when={shown()}
+                when={shown() || diffOf(shownId())}
                 fallback={
                   <Show when={!onDiff()}>
                     <Show when={w().windows.length} fallback={<OpenWorkspace path={w().path} name={w().name} start={open} busy={(k) => isBusy(`new:${k}`)} />}>
@@ -1571,7 +1614,6 @@ export function WorkspaceView(p: { name: string; window: string | null }) {
                       <div class="flex shrink-0 gap-1 overflow-x-auto border-b border-line bg-panel px-2 py-1" role="tablist" aria-label="Panes">
                         <For each={paneIds()}>
                           {(id) => {
-                            const pw = () => ws()?.windows.find((x) => x.id === id);
                             return (
                               <button
                                 role="tab"
@@ -1579,14 +1621,8 @@ export function WorkspaceView(p: { name: string; window: string | null }) {
                                 class={cls("flex h-6 min-w-0 max-w-40 items-center gap-1.5 rounded-md px-2 text-xs", id === shownId() ? "bg-raised text-fg shadow-soft" : "text-fg-3")}
                                 onClick={() => focusPaneKey(id)}
                               >
-                                <Show when={pw()}>
-                                  {(x) => (
-                                    <>
-                                      <WindowIcon status={agentOf(x())?.status} icon={kindIcon(x(), 12)} size={12} active={id === shownId()} />
-                                      <span class="truncate">{winTitle(x())}</span>
-                                    </>
-                                  )}
-                                </Show>
+                                {iconOf(id, 12, id === shownId())}
+                                <span class="truncate">{titleOf(id)}</span>
                               </button>
                             );
                           }}
@@ -1620,14 +1656,8 @@ export function WorkspaceView(p: { name: string; window: string | null }) {
                                   title="Drag to move it. Drop it on the tab row for its own tab."
                                 >
                                   <Grip size={12} class="shrink-0 text-fg-3" />
-                                  <Show when={pw()}>
-                                    {(x) => (
-                                      <>
-                                        <WindowIcon status={agentOf(x())?.status} icon={kindIcon(x(), 12)} size={12} active={focused()} />
-                                        <span class="min-w-0 flex-1 truncate">{winTitle(x())}</span>
-                                      </>
-                                    )}
-                                  </Show>
+                                  {iconOf(id, 12, focused())}
+                                  <span class="min-w-0 flex-1 truncate">{titleOf(id)}</span>
                                   <button class={cls(tool, "ml-auto")} onClick={() => toggleMax(id)} aria-label={shownGroup()?.max ? "Restore (Ctrl . M)" : "Maximize (Ctrl . M)"} title={shownGroup()?.max ? "Restore (Ctrl . M)" : "Maximize (Ctrl . M)"}>
                                     <Show when={shownGroup()?.max} fallback={<Maximize size={11} />}>
                                       <Minimize size={11} />
@@ -1636,7 +1666,7 @@ export function WorkspaceView(p: { name: string; window: string | null }) {
                                   <button class={tool} onClick={() => unsplit(p.name, id)} aria-label="Move to its own tab (Ctrl . !)" title="Move to its own tab (Ctrl . !)">
                                     <PopOut size={11} />
                                   </button>
-                                  <button class={tool} onClick={() => pw() && closeWindow(pw()!)} aria-label="Close window" title="Close window">
+                                  <button class={tool} onClick={() => (pw() ? closeWindow(pw()!) : closeDiffTab(id))} aria-label="Close" title="Close">
                                     <X size={11} />
                                   </button>
                                 </div>
@@ -1645,9 +1675,17 @@ export function WorkspaceView(p: { name: string; window: string | null }) {
                                 <Show
                                   when={pw()}
                                   fallback={
-                                    <div class="grid h-full place-items-center">
-                                      <Spinner size={16} />
-                                    </div>
+                                    <Show
+                                      when={diffOf(id)}
+                                      keyed
+                                      fallback={
+                                        <div class="grid h-full place-items-center">
+                                          <Spinner size={16} />
+                                        </div>
+                                      }
+                                    >
+                                      {(d) => diffContent(d)}
+                                    </Show>
                                   }
                                 >
                                   {(x) => <WindowPane win={x()} focus={keys()} />}
@@ -1679,11 +1717,7 @@ export function WorkspaceView(p: { name: string; window: string | null }) {
                           </div>
                         )}
                       </Index>
-                      <Show when={carry()}>
-                        <div class="absolute inset-0 z-20">
-                          <Show when={zone()}>{(z) => <div class="absolute rounded-md border-2 border-accent bg-accent/15 transition-all duration-100" style={box(z())} />}</Show>
-                        </div>
-                      </Show>
+                      {dropZone()}
                     </div>
                   </div>
                 )}
@@ -1696,7 +1730,7 @@ export function WorkspaceView(p: { name: string; window: string | null }) {
                   style={{ left: `${c().x + 14}px`, top: `${c().y + 14}px` }}
                 >
                   <Columns size={12} class="shrink-0 text-accent" />
-                  <span class="truncate">{((x) => (x ? winTitle(x) : ""))(ws()?.windows.find((x) => x.id === c().id))}</span>
+                  <span class="truncate">{titleOf(c().id)}</span>
                 </div>
               )}
             </Show>
