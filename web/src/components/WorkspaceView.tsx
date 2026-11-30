@@ -159,19 +159,20 @@ function SidePanel(p: { ws: Workspace }) {
     });
   };
   const plural = (n: number) => (n === 1 ? "" : "s");
-  const newBranch = () => {
-    const from = g()!.branch!;
-    // Mirrors git::branch_dir: next to the checkout, named after it and the branch.
-    const dir = (name: string) => `${p.ws.short_path.replace(/\/+$/, "")}-${(name || "<name>").replaceAll("/", "-")}`;
+  // Mirrors git::branch_dir: next to the checkout, named after it and the branch.
+  const dir = (name: string) => `${p.ws.short_path.replace(/\/+$/, "")}-${(name || "<name>").replaceAll("/", "-")}`;
+  const workspaceAt = (path: string | null) => (path ? state.workspaces.find((w) => w.path === path) : undefined);
+  /** The branches other than the current one. Local ones first; a remote one only when no local branch has its name, as git then makes one that tracks it. */
+  const otherBranches = () => {
+    const current = g()?.branch;
     const [list, setList] = createSignal<Branches["branches"]>([]);
     getJSON<Branches>(`/api/branches?path=${encodeURIComponent(p.ws.path)}`).then((b) => setList(b.branches), () => {});
-    // Local branches first; a remote one only when no local branch has its name, as git then makes one that tracks it.
     const existing = () => {
       const names = new Set(list().flatMap(([kind, name]) => (kind === "local" ? [name] : [])));
       const out: { name: string; worktree: string | null; remote: string | null }[] = [];
       for (const [kind, name, , worktree] of list()) {
         if (kind === "local") {
-          if (name !== from) out.push({ name, worktree, remote: null });
+          if (name !== current) out.push({ name, worktree, remote: null });
           continue;
         }
         const [remote, short] = [name.slice(0, name.indexOf("/")), name.slice(name.indexOf("/") + 1)];
@@ -183,8 +184,21 @@ function SidePanel(p: { ws: Workspace }) {
       return out;
     };
     const find = (name: string) => existing().find((b) => b.name === name);
-    const workspaceAt = (path: string | null) => (path ? state.workspaces.find((w) => w.path === path) : undefined);
     const detail = (b: ReturnType<typeof find> & {}) => (workspaceAt(b.worktree) ? "open" : b.worktree ? "worktree" : (b.remote ?? "branch"));
+    const suggest = (q: string) =>
+      existing()
+        .filter((b) => b.name.toLowerCase().includes(q.toLowerCase()))
+        .slice(0, 50)
+        .map((b) => ({ value: b.name, label: b.name, detail: detail(b) }));
+    return { find, suggest };
+  };
+  const openBranch = (branch: string) =>
+    act({ type: "open_branch", workspace: p.ws.name, branch }, { key: `start_branch:${p.ws.name}` }).then(
+      (r) => r.ok && (r.workspace ? go({ view: "workspace", name: r.workspace, window: null }) : r.path && go({ view: "open", path: r.path })),
+    );
+  const newBranch = () => {
+    const from = g()!.branch!;
+    const { find, suggest } = otherBranches();
     const note = (name: string) => {
       const b = find(name);
       if (!name) return `Pick a branch, or type a name for a new one from ${from}.`;
@@ -194,26 +208,42 @@ function SidePanel(p: { ws: Workspace }) {
       if (b.worktree) return `Opens a workspace in ${tilde(b.worktree)}.`;
       return `Checks out ${b.remote ? `${b.remote}/${name}` : name} in ${dir(name)}.`;
     };
-    const open = (branch: string) =>
-      act({ type: "open_branch", workspace: p.ws.name, branch }, { key: `start_branch:${p.ws.name}` }).then(
-        (r) => r.ok && (r.workspace ? go({ view: "workspace", name: r.workspace, window: null }) : r.path && go({ view: "open", path: r.path })),
-      );
     ask({
       title: "Worktree branch",
-      input: {
-        placeholder: "Branch name",
-        note,
-        suggest: (q) =>
-          existing()
-            .filter((b) => b.name.toLowerCase().includes(q.toLowerCase()))
-            .slice(0, 50)
-            .map((b) => ({ value: b.name, label: b.name, detail: detail(b) })),
-      },
+      input: { placeholder: "Branch name", note, suggest },
       confirm: (name) => (find(name) ? "Open" : "Start"),
       run: (branch) => {
         if (!branch) return;
-        if (find(branch)) return void open(branch);
+        if (find(branch)) return void openBranch(branch);
         void startBranch(p.ws.name, branch).then((r) => r.ok && r.workspace && go({ view: "workspace", name: r.workspace, window: r.window ?? null }));
+      },
+    });
+  };
+  const switchBranch = () => {
+    const from = g()!.branch ?? g()!.commit ?? "HEAD";
+    const { find, suggest } = otherBranches();
+    const changes = g()!.files.filter((f) => f.code !== "??").length;
+    const busyAgent = state.agents.some((a) => a.workspace === p.ws.name && (a.status === "working" || a.status === "waiting"));
+    const note = (name: string) => {
+      const b = find(name);
+      if (b?.worktree) {
+        const ws = workspaceAt(b.worktree);
+        return ws ? `Checked out in the workspace ${ws.name}. Goes there.` : `Checked out in ${tilde(b.worktree)}. Opens a workspace there.`;
+      }
+      if (busyAgent) return "An agent is busy here. Switch when it is done.";
+      if (changes) return `${changes} uncommitted change${plural(changes)}. Commit or stash them first.`;
+      if (!name) return `Pick a branch, or type a name for a new one from ${from}.`;
+      if (!b) return `New branch from ${from}, checked out here.`;
+      return b.remote ? `Checks out ${name} here, tracking ${b.remote}/${name}.` : `Checks out ${name} here.`;
+    };
+    ask({
+      title: "Switch branch",
+      input: { placeholder: "Branch name", note, suggest },
+      confirm: (name) => (find(name)?.worktree ? "Open" : find(name) || !name ? "Switch" : "Create"),
+      run: (branch) => {
+        if (!branch) return;
+        if (find(branch)?.worktree) return void openBranch(branch);
+        void act({ type: "switch_branch", workspace: p.ws.name, branch }, { key: `switch_branch:${p.ws.name}` });
       },
     });
   };
@@ -348,31 +378,45 @@ function SidePanel(p: { ws: Workspace }) {
             )}
           </Show>
 
-          <Show when={g()?.branch}>
+          <Show when={g()}>
             <section class="border-b border-line p-3">
               <div class="mb-2 px-1">
                 <SectionTitle>Branch</SectionTitle>
               </div>
-              <Show when={g()!.base}>
-                <div class="mb-2 px-1 text-sm">
-                  <div class="flex items-center gap-1.5 font-mono text-fg">
-                    <Branch size={12} /> {g()!.branch} <span class="text-fg-3">← {g()!.base}</span>
-                  </div>
+              <div class="mb-2 px-1 text-sm">
+                <button
+                  class="flex max-w-full items-center gap-1.5 rounded font-mono text-fg hover:text-accent disabled:opacity-60"
+                  disabled={isBusy(`switch_branch:${p.ws.name}`)}
+                  onClick={switchBranch}
+                  title="Switch to another branch in this checkout"
+                >
+                  <Branch size={12} class="shrink-0" />
+                  <span class="truncate">{g()!.branch ?? `HEAD @ ${g()!.commit ?? "?"}`}</span>
+                  <Show when={g()!.base}>
+                    <span class="shrink-0 text-fg-3">← {g()!.base}</span>
+                  </Show>
+                </button>
+                <Show when={g()!.base}>
                   <div class="mt-0.5 text-fg-2">
                     {g()!.base_ahead
                       ? `${g()!.base_ahead} commit${plural(g()!.base_ahead)} to merge into ${g()!.base}` + (g()!.base_behind ? `, which has ${g()!.base_behind} new` : "")
                       : `Started from ${g()!.base}. Nothing to merge yet.`}
                   </div>
-                </div>
-                <Show when={g()!.base_ahead}>
-                  <Button size="sm" class="mb-2 w-full" loading={isBusy(`merge_back:${p.ws.name}`)} onClick={mergeBack}>
-                    <Check size={13} /> Merge back into {g()!.base}
-                  </Button>
                 </Show>
+              </div>
+              <Show when={g()!.base && g()!.base_ahead}>
+                <Button size="sm" class="mb-2 w-full" loading={isBusy(`merge_back:${p.ws.name}`)} onClick={mergeBack}>
+                  <Check size={13} /> Merge back into {g()!.base}
+                </Button>
               </Show>
-              <Button size="sm" variant="secondary" class="w-full" loading={isBusy(`start_branch:${p.ws.name}`)} onClick={newBranch} title={`Opens a branch in its own worktree, or makes a new one from ${g()!.branch} and starts an agent there. This checkout stays as it is.`}>
-                <Plus size={13} /> Worktree branch…
+              <Button size="sm" variant="secondary" class="mb-2 w-full" loading={isBusy(`switch_branch:${p.ws.name}`)} onClick={switchBranch} title="Checks out another branch in this checkout, or makes a new one here.">
+                <Branch size={13} /> Switch branch…
               </Button>
+              <Show when={g()!.branch}>
+                <Button size="sm" variant="secondary" class="w-full" loading={isBusy(`start_branch:${p.ws.name}`)} onClick={newBranch} title={`Opens a branch in its own worktree, or makes a new one from ${g()!.branch} and starts an agent there. This checkout stays as it is.`}>
+                  <Plus size={13} /> Worktree branch…
+                </Button>
+              </Show>
             </section>
           </Show>
 

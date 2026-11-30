@@ -46,6 +46,8 @@ pub enum Action {
     StartBranch { workspace: String, branch: String },
     /// Open the worktree that has branch, checking it out next to the workspace when none has it.
     OpenBranch { workspace: String, branch: String },
+    /// Check out branch in the workspace's own checkout, making it when no branch has that name.
+    SwitchBranch { workspace: String, branch: String },
     /// Put the workspace's branch on top of the branch it was started from, and move that branch to it.
     MergeBack { workspace: String },
     CloseWindow { window: String },
@@ -508,6 +510,17 @@ pub fn run(hub: &Hub, action: Action) -> Result<Done, String> {
             let path = workspace_path(hub, &workspace)?;
             let dir = tmux::canonical(&crate::git::open_branch(&path, branch.trim(), &crate::config::worktree_dir())?);
             Ok(Done { workspace: open_for(hub, &dir), path: Some(dir), ..Done::default() })
+        }
+        Action::SwitchBranch { workspace, branch } => {
+            let path = workspace_path(hub, &workspace)?;
+            // A turn in progress would find its files changed under it.
+            let busy = hub.snapshot().agents.iter().any(|a| a.workspace.as_deref() == Some(&workspace) && matches!(a.status, Status::Working | Status::Waiting));
+            if busy {
+                return Err(format!("An agent is busy in {workspace}. Switch when it is done."));
+            }
+            let r = crate::git::switch_branch(&path, branch.trim());
+            forget_git(hub, &path);
+            Ok(said(r?))
         }
         Action::MergeBack { workspace } => {
             let ws = hub.snapshot().workspaces.iter().find(|w| w.name == workspace).cloned().ok_or("This workspace is gone")?;

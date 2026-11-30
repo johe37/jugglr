@@ -337,6 +337,7 @@ export type Action =
   | { type: "close_workspace"; workspace: string }
   | { type: "start_branch"; workspace: string; branch: string }
   | { type: "open_branch"; workspace: string; branch: string }
+  | { type: "switch_branch"; workspace: string; branch: string }
   | { type: "merge_back"; workspace: string }
   | { type: "close_window"; window: string }
   | { type: "move_window"; window: string; before: string | null }

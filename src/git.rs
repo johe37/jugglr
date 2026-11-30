@@ -405,6 +405,31 @@ pub fn open_branch(cwd: &str, branch: &str, template: &str) -> Result<String, St
     Ok(d)
 }
 
+/// Check out branch in the checkout at cwd itself. A branch only on a remote gets a local branch that tracks it;
+/// a name no remote has either becomes a new branch from HEAD.
+pub fn switch_branch(cwd: &str, branch: &str) -> Result<String, String> {
+    run(cwd, 5, "git", &["check-ref-format", "--branch", branch]).map_err(|_| format!("'{branch}' is not a valid branch name"))?;
+    if let Some(dir) = checked_out(cwd, branch) {
+        let root = run(cwd, 5, "git", &["rev-parse", "--show-toplevel"])?;
+        if dir == root.trim() {
+            return Err(format!("Already on {branch}"));
+        }
+        return Err(format!("{branch} is checked out in {} already", crate::config::shorten(&dir)));
+    }
+    if !run(cwd, 5, "git", &["status", "--porcelain", "--untracked-files=no"])?.trim().is_empty() {
+        return Err("Commit or stash your changes first".into());
+    }
+    let local = run(cwd, 5, "git", &["rev-parse", "--verify", "--quiet", &format!("refs/heads/{branch}")]).is_ok();
+    let remote = !local && !run(cwd, 5, "git", &["for-each-ref", "--format=%(refname)", &format!("refs/remotes/*/{branch}")])?.trim().is_empty();
+    if local || remote {
+        // Without a local branch, switch makes one that tracks the remote's; it refuses when several remotes have it.
+        run(cwd, 30, "git", &["switch", "-q", branch])?;
+        return Ok(format!("Switched to {branch}"));
+    }
+    run(cwd, 30, "git", &["switch", "-q", "-c", branch])?;
+    Ok(format!("Made and switched to {branch}"))
+}
+
 /// The worktree that has branch checked out.
 fn checked_out(cwd: &str, branch: &str) -> Option<String> {
     let want = format!("branch refs/heads/{branch}");
@@ -674,6 +699,41 @@ mod tests {
         assert_eq!(st(None, &["origin"]).push_remote(), Some("origin"));
         assert_eq!(st(None, &["origin", "fork"]).push_remote(), None, "two remotes and no upstream: ask");
         assert_eq!(st(None, &[]).push_remote(), None);
+    }
+
+    #[test]
+    fn switches_branches_in_place() {
+        let dir = std::env::temp_dir().join(format!("jugglr-switch-branch-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (origin, main) = (dir.join("origin"), dir.join("main"));
+        std::fs::create_dir_all(&origin).unwrap();
+        let o = origin.to_str().unwrap();
+        let commit = |cwd: &str| run(cwd, 30, "git", &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "c"]).unwrap();
+        run(o, 30, "git", &["init", "-q", "-b", "main"]).unwrap();
+        commit(o);
+        run(o, 30, "git", &["branch", "remote-only"]).unwrap();
+        run(dir.to_str().unwrap(), 30, "git", &["clone", "-q", o, "main"]).unwrap();
+        let m = main.to_str().unwrap();
+        let current = || run(m, 5, "git", &["branch", "--show-current"]).unwrap().trim().to_string();
+
+        assert_eq!(switch_branch(m, "main").unwrap_err(), "Already on main");
+        switch_branch(m, "remote-only").unwrap();
+        assert_eq!(current(), "remote-only");
+        assert_eq!(run(m, 5, "git", &["rev-parse", "--abbrev-ref", "@{u}"]).unwrap().trim(), "origin/remote-only", "it tracks the remote's");
+        switch_branch(m, "fresh").unwrap();
+        assert_eq!(current(), "fresh");
+
+        std::fs::write(main.join("f"), "x").unwrap();
+        run(m, 5, "git", &["add", "f"]).unwrap();
+        assert!(switch_branch(m, "main").unwrap_err().contains("Commit or stash"));
+        assert_eq!(current(), "fresh", "nothing changed");
+        commit(m);
+
+        let wt = dir.join("wt");
+        run(m, 30, "git", &["worktree", "add", "-q", wt.to_str().unwrap(), "main"]).unwrap();
+        assert!(switch_branch(m, "main").unwrap_err().contains("checked out in"));
+        assert!(switch_branch(m, "bad..name").is_err());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
