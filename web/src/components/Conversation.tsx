@@ -180,14 +180,19 @@ export function Conversation(p: { agent: Agent; action?: (text: string) => JSX.E
   onCleanup(() => clearTimeout(timer));
   const [conv] = createResource(
     () => [a().key, tick()] as const,
-    ([key]) => getJSON<Conv>(`/api/conversation?agent=${encodeURIComponent(key)}`),
+    async ([key]) => ({ ...(await getJSON<Conv>(`/api/conversation?agent=${encodeURIComponent(key)}`)), key }),
   );
+  // After a switch to another agent the last one's transcript stays in conv.latest until the new one loads.
+  const current = () => {
+    const c = conv.latest;
+    return c?.key === a().key ? c : undefined;
+  };
 
-  const plan = createMemo(() => planOf(conv.latest?.items ?? []));
+  const plan = createMemo(() => planOf(current()?.items ?? []));
 
   // A prompt you sent shows at once; it goes when the transcript shows it, queued or read.
   const unseen = createMemo(() => {
-    const c = conv.latest;
+    const c = current();
     const mine = sent()[a().key] ?? [];
     if (!c || !mine.length) return mine;
     const seen = (s: { text: string; at: number }) =>
@@ -200,21 +205,21 @@ export function Conversation(p: { agent: Agent; action?: (text: string) => JSX.E
     const gone = mine.filter((s) => !left.has(s.id)).map((s) => s.id);
     if (gone.length) forgetSent(a().key, gone);
   });
-  const queuedCount = () => (conv.latest?.queued?.length ?? 0) + unseen().length;
+  const queuedCount = () => (current()?.queued?.length ?? 0) + unseen().length;
 
   // A sent prompt makes the agent work a moment before the transcript shows the prompt.
   // Until then the last turn stays finished, so its answer keeps its card.
   let restedAt = -1;
   createEffect(on(() => a().key, () => (restedAt = -1)));
   const finished = createMemo(() => {
-    const n = conv.latest?.items.length ?? 0;
+    const n = current()?.items.length ?? 0;
     if (a().status !== "working") restedAt = n;
     return a().status !== "working" || n === restedAt;
   });
 
   // The turn is over when Claude rests and spoke last.
   const done = createMemo(() => {
-    const items = conv.latest?.items ?? [];
+    const items = current()?.items ?? [];
     const last = items[items.length - 1];
     if (a().status !== "idle" || last?.kind !== "assistant" || unseen().length) return null;
     const asked = [...items].reverse().find((it) => it.kind === "user");
@@ -224,7 +229,7 @@ export function Conversation(p: { agent: Agent; action?: (text: string) => JSX.E
   // The turn started with the last prompt Claude read.
   const since = createMemo(() => {
     if (a().status !== "working") return null;
-    const items = conv.latest?.items ?? [];
+    const items = current()?.items ?? [];
     for (let i = items.length - 1; i >= 0; i--) if (items[i].kind === "user") return items[i].ts;
     return null;
   });
@@ -235,7 +240,7 @@ export function Conversation(p: { agent: Agent; action?: (text: string) => JSX.E
   const toBottom = (smooth = false) => scroller?.scrollTo({ top: scroller.scrollHeight, behavior: smooth ? "smooth" : "auto" });
   createEffect(
     on(
-      () => [conv.latest?.items.length, queuedCount(), !!done(), a().status === "working"],
+      () => [current()?.items.length, queuedCount(), !!done(), a().status === "working"],
       () => {
         if (stuck()) requestAnimationFrame(() => toBottom());
       },
@@ -247,7 +252,7 @@ export function Conversation(p: { agent: Agent; action?: (text: string) => JSX.E
   let focusedFor: string | null = null;
   // Focus the reply box once per agent, when it shows. Not on phones: the keyboard would cover the page.
   createEffect(() => {
-    if (conv.state !== "ready" || focusedFor === a().key) return;
+    if (!current() || focusedFor === a().key) return;
     focusedFor = a().key;
     if (typing(document.activeElement) || !matchMedia("(min-width: 640px)").matches) return;
     requestAnimationFrame(() => replyEl?.focus());
@@ -257,11 +262,11 @@ export function Conversation(p: { agent: Agent; action?: (text: string) => JSX.E
     <div class="relative flex h-full min-h-0 flex-col">
       <div ref={scroller} onScroll={onScroll} class="relative min-h-0 flex-1 overflow-y-auto">
         <div class="mx-auto flex w-full max-w-5xl flex-col gap-4 px-4 py-6 sm:px-8">
-          <Show when={conv.latest} fallback={<div class="flex flex-col gap-3">{[0, 1, 2].map(() => <div class="skeleton h-16" />)}</div>}>
-            <Show when={conv.latest!.truncated}>
+          <Show when={current()} fallback={<div class="flex flex-col gap-3">{[0, 1, 2].map(() => <div class="skeleton h-16" />)}</div>}>
+            <Show when={current()!.truncated}>
               <div class="text-center text-sm text-fg-3">Earlier messages are in the full transcript</div>
             </Show>
-            <Show when={!conv.latest!.items.length}>
+            <Show when={!current()!.items.length}>
               <div class="flex flex-col items-center gap-2 py-16 text-center animate-fade-in">
                 <img src="/logo-juggling.webp" alt="" class="mb-2 size-24" />
                 <div class="text-xl font-semibold text-fg">{greeting(a().key)}</div>
@@ -272,8 +277,8 @@ export function Conversation(p: { agent: Agent; action?: (text: string) => JSX.E
                 <div class="text-sm text-fg-3">Write the first prompt below.</div>
               </div>
             </Show>
-            <Messages items={conv.latest!.items} agent={a()} finished={finished()} plan={plan()} action={p.action} />
-            <Index each={conv.latest!.queued ?? []}>
+            <Messages items={current()!.items} agent={a()} finished={finished()} plan={plan()} action={p.action} />
+            <Index each={current()!.queued ?? []}>
               {(t) => (
                 <div class="ml-auto flex max-w-[min(85%,65ch)] flex-col items-end gap-1 animate-fade-in" title="Claude reads it when it gets to a pause">
                   <div class="whitespace-pre-wrap break-words rounded-2xl rounded-br-md border border-dashed border-accent/50 px-4 py-2.5 text-md text-fg-2">{t()}</div>
