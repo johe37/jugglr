@@ -44,6 +44,15 @@ export function parseHunks(text: string): { lines: DiffLine[]; added: number; re
   return out;
 }
 
+/** The new name on a `diff --git a/x b/y` line; a name may itself hold " b/". */
+function gitName(line: string): string {
+  const rest = line.slice("diff --git a/".length);
+  const half = (rest.length - 3) / 2;
+  if (Number.isInteger(half) && rest.slice(half, half + 3) === " b/" && rest.slice(0, half) === rest.slice(half + 3)) return rest.slice(half + 3);
+  const m = / b\/(.*)$/.exec(line);
+  return m ? m[1] : line;
+}
+
 export function parseUnified(text: string): DiffFile[] {
   const files: DiffFile[] = [];
   let f: DiffFile | null = null;
@@ -55,15 +64,17 @@ export function parseUnified(text: string): DiffFile[] {
   for (const line of text.split("\n")) {
     if (line.startsWith("diff --git")) {
       close();
-      const m = / b\/(.*)$/.exec(line);
-      f = { name: m ? m[1] : line, lines: [], added: 0, removed: 0, binary: false };
+      f = { name: gitName(line), lines: [], added: 0, removed: 0, binary: false };
       files.push(f);
       continue;
     }
     if (!f) continue;
     if (!body.length && line.startsWith("+++ ")) {
-      const name = line.slice(4).replace(/^b\//, "");
+      // Git ends the name with a tab when it has a space in it.
+      const name = line.slice(4).replace(/^b\//, "").replace(/\t$/, "");
       if (name !== "/dev/null") f.name = name;
+    } else if (!body.length && line.startsWith("rename to ")) {
+      f.name = line.slice(10);
     } else if (!body.length && line.startsWith("Binary files")) {
       f.binary = true;
     } else if (body.length || line.startsWith("@@")) {
