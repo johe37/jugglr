@@ -820,9 +820,16 @@ function FinishPanel(p: { mr: Mr; review: Review; summary: string; onSummary: (t
 }
 
 export function Changes(p: { mr: Mr; review: Review; thread: (t: Thread) => JSX.Element }) {
-  const files = createMemo<ParsedFile[] | undefined>(() =>
-    p.review.files()?.map((f) => ({ ...f, name: f.new_path || f.old_path, ...parseHunks(f.diff), hash: hash(f.diff) })),
-  );
+  // Keep the objects of unchanged files, so a refetch does not build their boxes again.
+  const files = createMemo<ParsedFile[] | undefined>((prev) => {
+    const old = new Map(prev?.map((f) => [f.name, f]));
+    return p.review.files()?.map((f) => {
+      const o = old.get(f.new_path || f.old_path);
+      const same = o && (["old_path", "new_path", "diff", "new_file", "deleted", "renamed", "too_large"] as const).every((k) => o[k] === f[k]);
+      if (same) return o;
+      return { ...f, name: f.new_path || f.old_path, ...parseHunks(f.diff), hash: hash(f.diff) };
+    });
+  });
   const viewed = viewedStore(() => p.mr.key);
   const [open, setOpen] = createSignal<Record<string, boolean>>({});
   const [sel, setSel] = createSignal<{ file: string; a: number; b: number } | null>(null);
