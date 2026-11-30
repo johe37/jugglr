@@ -101,6 +101,7 @@ fn token() -> String {
 
 pub fn run(mut cfg: Config, port: u16, open: bool) -> ExitCode {
     cfg.passive = true;
+    term::sweep();
     let screens = Arc::default();
     let (cmd, snaps) = crate::snapshot::spawn(cfg.clone(), screens);
     let (state_tx, _) = watch::channel::<Arc<Parts>>(Arc::default());
@@ -317,8 +318,16 @@ async fn stream_events(socket: WebSocket, hub: Arc<Hub>) {
             return;
         }
     }
+    // The page reconnects when it hears nothing for a while, e.g. after the laptop slept.
+    let mut ping = tokio::time::interval(Duration::from_secs(20));
+    ping.tick().await;
     loop {
         tokio::select! {
+            _ = ping.tick() => {
+                if tx.send(Message::Text(r#"{"type":"ping"}"#.into())).await.is_err() {
+                    return;
+                }
+            }
             changed = state.changed() => {
                 if changed.is_err() {
                     return;

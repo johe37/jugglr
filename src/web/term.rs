@@ -19,6 +19,8 @@ use super::Hub;
 use crate::tmux;
 
 static NEXT: AtomicU32 = AtomicU32::new(1);
+const PING_EVERY: std::time::Duration = std::time::Duration::from_secs(30);
+const SILENT_MAX: std::time::Duration = std::time::Duration::from_secs(90);
 
 pub async fn upgrade(ws: WebSocketUpgrade, State(hub): State<Arc<Hub>>, Query(q): Query<HashMap<String, String>>) -> Response {
     let Some(window) = q.get("window").cloned() else { return (StatusCode::BAD_REQUEST, "window missing").into_response() };
@@ -37,6 +39,17 @@ pub async fn upgrade(ws: WebSocketUpgrade, State(hub): State<Arc<Hub>>, Query(q)
 struct Control {
     cols: u16,
     rows: u16,
+}
+
+/// Kill the page terminals' sessions a hub left behind when it was killed or crashed.
+pub fn sweep() {
+    let Ok(list) = tmux::call(&["list-sessions", "-F", "#{session_name}"]) else { return };
+    for name in list.lines() {
+        let Some(pid) = name.strip_prefix("_web").and_then(|r| r.split_once('-')).and_then(|(p, _)| p.parse::<u32>().ok()) else { continue };
+        if pid != std::process::id() && !std::path::Path::new(&format!("/proc/{pid}")).exists() {
+            let _ = tmux::call(&["kill-session", "-t", &format!("={name}")]);
+        }
+    }
 }
 
 struct Grouped(String);
@@ -71,7 +84,9 @@ async fn serve(socket: WebSocket, session: &str, window: &str, cols: u16, rows: 
     let pty = native_pty_system();
     let pair = pty.openpty(PtySize { rows, cols, pixel_width: 0, pixel_height: 0 }).map_err(|e| e.to_string())?;
     let mut cmd = CommandBuilder::new("tmux");
-    cmd.args(["-L", tmux::SOCKET_NAME, "attach-session", "-t", &format!("={name}")]);
+    // Set only once attached: tmux destroys an unattached session with it right away.
+    // It closes the session when the hub dies without running Grouped's drop.
+    cmd.args(["-L", tmux::SOCKET_NAME, "attach-session", "-t", &format!("={name}"), ";", "set-option", "-t", &format!("={name}:"), "destroy-unattached", "on"]);
     cmd.env("TERM", "xterm-256color");
     cmd.env("COLORTERM", "truecolor");
     cmd.env_remove("TMUX");
@@ -97,7 +112,7 @@ async fn serve(socket: WebSocket, session: &str, window: &str, cols: u16, rows: 
         }
     });
     // Writes can block while tmux is busy; keep them off the async workers.
-    let (in_tx, in_rx) = std::sync::mpsc::channel::<Vec<u8>>();
+    let (in_tx, in_rx) = std::sync::mpsc::sync_channel::<Vec<u8>>(256);
     std::thread::spawn(move || {
         for data in in_rx {
             if writer.write_all(&data).and_then(|_| writer.flush()).is_err() {
@@ -107,8 +122,17 @@ async fn serve(socket: WebSocket, session: &str, window: &str, cols: u16, rows: 
     });
 
     let (mut ws_tx, mut ws_rx) = socket.split();
+    // A page that went away without closing, e.g. a laptop that slept, would keep the tmux client forever.
+    let mut ping = tokio::time::interval(PING_EVERY);
+    ping.tick().await;
+    let mut heard = tokio::time::Instant::now();
     loop {
         tokio::select! {
+            _ = ping.tick() => {
+                if heard.elapsed() >= SILENT_MAX || ws_tx.send(Message::Ping(Default::default())).await.is_err() {
+                    break;
+                }
+            }
             out = out_rx.recv() => match out {
                 Some(data) => {
                     if ws_tx.send(Message::Binary(data.into())).await.is_err() {
@@ -123,15 +147,18 @@ async fn serve(socket: WebSocket, session: &str, window: &str, cols: u16, rows: 
             },
             msg = ws_rx.next() => match msg {
                 Some(Ok(Message::Binary(data))) => {
-                    let _ = in_tx.send(data.to_vec());
+                    heard = tokio::time::Instant::now();
+                    // Full only while the writer thread is stuck on a hung tmux; the keys are dropped then.
+                    let _ = in_tx.try_send(data.to_vec());
                 }
                 Some(Ok(Message::Text(text))) => {
+                    heard = tokio::time::Instant::now();
                     if let Ok(c) = serde_json::from_str::<Control>(text.as_str()) {
                         let _ = master.resize(PtySize { rows: c.rows.clamp(4, 1000), cols: c.cols.clamp(4, 1000), pixel_width: 0, pixel_height: 0 });
                     }
                 }
                 Some(Ok(Message::Close(_))) | None | Some(Err(_)) => break,
-                _ => {}
+                _ => heard = tokio::time::Instant::now(),
             },
         }
     }

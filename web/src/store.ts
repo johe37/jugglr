@@ -340,6 +340,9 @@ let socket: WebSocket | null = null;
 let retry = 0;
 let retryTimer: number | undefined;
 const seen = new Map<string, string>();
+/** When the events socket last heard from the hub; it pings every 20 s. */
+let heardAt = Date.now();
+const SILENT_MS = 45_000;
 
 function connect() {
   clearTimeout(retryTimer);
@@ -347,11 +350,14 @@ function connect() {
   setConnection(retry === 0 ? "connecting" : "offline");
   const ws = new WebSocket(wsURL("/api/events"));
   socket = ws;
+  heardAt = Date.now();
   ws.onopen = () => {
     retry = 0;
+    heardAt = Date.now();
     setConnection("live");
   };
   ws.onmessage = (ev) => {
+    heardAt = Date.now();
     const msg = JSON.parse(ev.data as string);
     if (msg.type === "state" && msg.data) {
       // The hub sends only the fields that changed since its last message on this socket.
@@ -388,7 +394,17 @@ function reconnectNow() {
   if (!document.hidden && socket?.readyState === WebSocket.CLOSED) connect();
 }
 
+// A socket can stay open on a network that dropped it without a close, such as after sleep.
+function checkSilent() {
+  if (document.hidden || socket?.readyState !== WebSocket.OPEN || Date.now() - heardAt < SILENT_MS) return;
+  const old = socket;
+  connect();
+  old.close();
+}
+setInterval(checkSilent, 5000);
+
 document.addEventListener("visibilitychange", () => {
+  checkSilent();
   if (document.visibilityState === "visible" && socket?.readyState === WebSocket.OPEN) socket.send("refresh");
   reconnectNow();
 });

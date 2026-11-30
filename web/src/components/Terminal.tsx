@@ -6,7 +6,7 @@ import { WebLinksAddon } from "@xterm/addon-web-links";
 import { wsURL } from "../api";
 import { MODIFIERS, forward, isPrefixKey, pressPrefixed } from "./Overlays";
 import { layoutChar } from "../util";
-import { openPalette, prefix, setPrefix, theme } from "../store";
+import { connection, openPalette, prefix, setPrefix, theme } from "../store";
 import { termFontSize } from "../settings";
 import { Refresh } from "./icons";
 import { Button, Spinner } from "./ui";
@@ -52,10 +52,15 @@ export function Terminal(p: { window: string; focus?: boolean }) {
   };
 
   let ro: ResizeObserver | undefined;
-  onCleanup(() => ro?.disconnect());
+  let disposed = false;
+  onCleanup(() => {
+    disposed = true;
+    ro?.disconnect();
+  });
 
   onMount(async () => {
     await document.fonts.load('13px "JetBrains Mono Variable"').catch(() => undefined);
+    if (disposed) return;
     term = new XTerm({
       fontFamily: '"JetBrains Mono Variable", ui-monospace, Menlo, monospace',
       fontSize: termFontSize(),
@@ -86,6 +91,7 @@ export function Terminal(p: { window: string; focus?: boolean }) {
     } catch {
       /* The DOM renderer is the fallback. */
     }
+    if (disposed) return;
     // The palette must stay reachable while the terminal has the keyboard.
     term.attachCustomKeyEventHandler((e) => {
       if (e.type === "keydown" && e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "k") {
@@ -186,6 +192,12 @@ export function Terminal(p: { window: string; focus?: boolean }) {
 
   createEffect(on(() => p.window, () => term && connect(), { defer: true }));
   createEffect(on(attempt, () => term && connect(), { defer: true }));
+  // A terminal dropped with the hub, or while the device slept, comes back by itself.
+  const retry = () => phase() === "closed" && setAttempt((n) => n + 1);
+  createEffect(on(connection, (c, before) => c === "live" && before !== "live" && retry(), { defer: true }));
+  const onVisible = () => document.visibilityState === "visible" && retry();
+  document.addEventListener("visibilitychange", onVisible);
+  onCleanup(() => document.removeEventListener("visibilitychange", onVisible));
   createEffect(() => {
     const t = theme().term;
     if (term) term.options.theme = t;
