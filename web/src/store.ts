@@ -171,8 +171,10 @@ export async function act(action: Action, opts: { key?: string; quiet?: boolean 
   // Untracked, so an effect that acts does not run again each time busy changes.
   if (untrack(busy).has(key)) return { ok: false };
   setBusy((b) => new Set(b).add(key));
+  const shown = answer(action);
   try {
     const r = await post(action);
+    if (shown) settle(shown, r.ok);
     if (!r.ok) toast(r.error ?? "Something went wrong", true);
     else if (r.message && !opts.quiet) toast(r.message);
     return r;
@@ -206,6 +208,26 @@ export async function startBranch(parent: string, branch: string): Promise<Actio
 const hidden = { workspaces: new Map<string, { done: boolean }>(), windows: new Map<string, { done: boolean }>() };
 let raw: State | null = null;
 
+/** Agents answered from here, shown with their next status at once. An entry ends when the hub reports the agent anew, or the answer fails. */
+const answered = new Map<string, { status: Agent["status"]; ts: number }>();
+
+function answer(action: Action): [string, { status: Agent["status"]; ts: number }] | null {
+  if (action.type !== "approve" && action.type !== "deny" && action.type !== "reply" && action.type !== "mark_done") return null;
+  const a = raw?.agents.find((x) => x.key === action.agent);
+  if (!a || (a.status !== "waiting" && !(action.type === "reply" && a.status === "idle"))) return null;
+  const entry = { status: action.type === "mark_done" ? ("idle" as const) : ("working" as const), ts: a.timestamp };
+  answered.set(a.key, entry);
+  show(["agents"]);
+  return [a.key, entry];
+}
+
+function settle([key, entry]: [string, { status: Agent["status"]; ts: number }], ok: boolean) {
+  const drop = () => answered.get(key) === entry && (answered.delete(key), show(["agents"]));
+  // A hub that never reports the agent again would otherwise keep the guess for good.
+  if (ok) setTimeout(drop, 15000);
+  else drop();
+}
+
 /** Window order per workspace after a move, shown at once. An entry stays until the hub's state has that order, or the move fails. */
 const orders = new Map<string, { ids: string[]; done: boolean }>();
 
@@ -220,7 +242,7 @@ function ordered(w: Workspace): Workspace {
 }
 
 function visible(s: State): State {
-  if (!hidden.workspaces.size && !hidden.windows.size && !orders.size) return s;
+  if (!hidden.workspaces.size && !hidden.windows.size && !orders.size && !answered.size) return s;
   const gone = (ws: string | null, win: string | null) => (ws !== null && hidden.workspaces.has(ws)) || (win !== null && hidden.windows.has(win));
   return {
     ...s,
@@ -228,7 +250,12 @@ function visible(s: State): State {
       .filter((w) => !hidden.workspaces.has(w.name))
       .map((w) => (w.windows.some((x) => hidden.windows.has(x.id)) ? { ...w, windows: w.windows.filter((x) => !hidden.windows.has(x.id)) } : w))
       .map(ordered),
-    agents: s.agents.filter((a) => !(alive(a.status) && gone(a.workspace, a.window))),
+    agents: s.agents
+      .filter((a) => !(alive(a.status) && gone(a.workspace, a.window)))
+      .map((a) => {
+        const e = answered.get(a.key);
+        return e && e.ts === a.timestamp ? { ...a, status: e.status, needs_permission: false } : a;
+      }),
   };
 }
 
@@ -236,6 +263,7 @@ function prune(s: State) {
   for (const [parent, c] of Object.entries(creating())) if (c.workspace && s.workspaces.some((w) => w.name === c.workspace)) dropCreating(parent);
   for (const [name, h] of hidden.workspaces) if (h.done && !s.workspaces.some((w) => w.name === name)) hidden.workspaces.delete(name);
   for (const [id, h] of hidden.windows) if (h.done && !s.workspaces.some((w) => w.windows.some((x) => x.id === id))) hidden.windows.delete(id);
+  for (const [key, e] of answered) if (s.agents.find((a) => a.key === key)?.timestamp !== e.ts) answered.delete(key);
   for (const [name, o] of orders) {
     const ids = s.workspaces.find((w) => w.name === name)?.windows.map((x) => x.id) ?? [];
     if (o.done && ids.join() === o.ids.filter((id) => ids.includes(id)).join()) orders.delete(name);
