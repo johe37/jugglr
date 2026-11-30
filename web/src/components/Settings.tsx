@@ -282,7 +282,7 @@ function PromptKindSetting(p: { kind: ReviewPrompts; saved: () => void }) {
   );
 }
 
-function Switch(p: { on: boolean; onChange: (v: boolean) => void; label: string; disabled?: boolean }) {
+function Toggle(p: { on: boolean; onChange: (v: boolean) => void; label: string; disabled?: boolean }) {
   return (
     <button
       role="switch"
@@ -367,13 +367,13 @@ export function Settings() {
                 />
               </Row>
               <Row label="5-hour limit" hint="Meter in the sidebar">
-                <Switch label="5-hour limit" on={showFiveHour()} onChange={setShowFiveHour} />
+                <Toggle label="5-hour limit" on={showFiveHour()} onChange={setShowFiveHour} />
               </Row>
               <Row label="Weekly limit" hint="Meter in the sidebar">
-                <Switch label="Weekly limit" on={showWeekly()} onChange={setShowWeekly} />
+                <Toggle label="Weekly limit" on={showWeekly()} onChange={setShowWeekly} />
               </Row>
               <Row label="Tokens spent" hint="Under each limit meter">
-                <Switch label="Tokens spent" on={showTokens()} onChange={setShowTokens} />
+                <Toggle label="Tokens spent" on={showTokens()} onChange={setShowTokens} />
               </Row>
             </Section>
 
@@ -413,16 +413,16 @@ export function Settings() {
                 </Show>
               </Row>
               <Row label="An agent waits for you">
-                <Switch label="An agent waits for you" on={notifyWaiting()} onChange={setNotifyWaiting} disabled={!granted()} />
+                <Toggle label="An agent waits for you" on={notifyWaiting()} onChange={setNotifyWaiting} disabled={!granted()} />
               </Row>
               <Row label="An agent finishes its turn">
-                <Switch label="An agent finishes its turn" on={notifyFinished()} onChange={setNotifyFinished} disabled={!granted()} />
+                <Toggle label="An agent finishes its turn" on={notifyFinished()} onChange={setNotifyFinished} disabled={!granted()} />
               </Row>
               <Row label="Sound" hint="Only for agents that wait for you">
-                <Switch label="Sound" on={notifySound()} onChange={setNotifySound} disabled={!granted()} />
+                <Toggle label="Sound" on={notifySound()} onChange={setNotifySound} disabled={!granted()} />
               </Row>
               <Row label="Notify while jugglr is in view" hint="Also when the tab is visible and focused">
-                <Switch label="Notify while jugglr is in view" on={notifyInFocus()} onChange={setNotifyInFocus} disabled={!granted()} />
+                <Toggle label="Notify while jugglr is in view" on={notifyInFocus()} onChange={setNotifyInFocus} disabled={!granted()} />
               </Row>
             </Section>
 
