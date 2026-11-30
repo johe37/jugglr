@@ -54,7 +54,8 @@ program is not in `PATH`, the hub hides the agent actions and says why.
 ## Review prompts
 
 A review of a merge request or a commit starts the agent with a review prompt. Each kind has a
-built-in `default` prompt. Add your own under Settings → Review prompts in the web app, or as
+built-in `default` prompt. jugglr also writes the prompts `tldr`, `security` and `thorough` as files,
+once each; edit or remove them like your own. A removed one does not come back. Add your own under Settings → Review prompts in the web app, or as
 Markdown files:
 
 ```
