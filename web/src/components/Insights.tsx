@@ -347,7 +347,7 @@ function Commands(p: { sum: Summary; byModel: boolean }) {
           <For each={all() ? p.sum.commands : p.sum.commands.slice(0, SHOWN)}>
             {(c) => (
               <div class="grid grid-cols-[minmax(0,10rem)_1fr_auto] items-center gap-x-3 text-sm">
-                <span class="truncate font-mono text-[13px] text-fg">{c.name}</span>
+                <span class="truncate font-mono text-base text-fg">{c.name}</span>
                 <ShareBar value={c.runs} max={max()} />
                 <span class="w-14 text-right tabular-nums text-fg-2">{fmt(c.runs)}</span>
                 <Show when={c.subs.length}>

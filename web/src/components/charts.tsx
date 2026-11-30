@@ -86,7 +86,7 @@ export function StackedBars(p: { columns: Column[]; format: (n: number) => strin
             {(t) => (
               <g>
                 <line x1={GUTTER} x2={width()} y1={y(t)} y2={y(t)} stroke="var(--line)" stroke-dasharray={t ? "2 3" : undefined} />
-                <text x={GUTTER - 8} y={y(t)} dy="0.32em" text-anchor="end" class="fill-fg-3 text-[11px] tabular-nums">
+                <text x={GUTTER - 8} y={y(t)} dy="0.32em" text-anchor="end" class="fill-fg-3 text-xs tabular-nums">
                   {p.format(t)}
                 </text>
               </g>
@@ -121,7 +121,7 @@ export function StackedBars(p: { columns: Column[]; format: (n: number) => strin
                     }}
                   </For>
                   <Show when={(p.columns.length - 1 - i()) % labelEvery() === 0}>
-                    <text x={x() + barW() / 2} y={height() - 6} text-anchor="middle" class="fill-fg-3 text-[11px] tabular-nums">
+                    <text x={x() + barW() / 2} y={height() - 6} text-anchor="middle" class="fill-fg-3 text-xs tabular-nums">
                       {c.label}
                     </text>
                   </Show>
@@ -211,7 +211,7 @@ export function StepLines(p: { from: number; until: number; series: StepSeries[]
             {(v) => (
               <g>
                 <line x1={GUTTER} x2={width()} y1={y(v)} y2={y(v)} stroke="var(--line)" stroke-dasharray={v ? "2 3" : undefined} />
-                <text x={GUTTER - 8} y={y(v)} dy="0.32em" text-anchor="end" class="fill-fg-3 text-[11px] tabular-nums">
+                <text x={GUTTER - 8} y={y(v)} dy="0.32em" text-anchor="end" class="fill-fg-3 text-xs tabular-nums">
                   {v}%
                 </text>
               </g>
@@ -219,7 +219,7 @@ export function StepLines(p: { from: number; until: number; series: StepSeries[]
           </For>
           <For each={p.ticks}>
             {(t) => (
-              <text x={x(t.t)} y={height() - 6} text-anchor="middle" class="fill-fg-3 text-[11px] tabular-nums">
+              <text x={x(t.t)} y={height() - 6} text-anchor="middle" class="fill-fg-3 text-xs tabular-nums">
                 {t.label}
               </text>
             )}
@@ -279,12 +279,12 @@ export function Heatmap(p: { cells: number[][]; unit: string; format: (n: number
       <div class="grid min-w-[440px] gap-[3px]" style={{ "grid-template-columns": "2.25rem repeat(24, minmax(0, 1fr))" }}>
         <div />
         <For each={Array.from({ length: 24 }, (_, h) => h)}>
-          {(h) => <div class="pb-1 text-center text-[11px] tabular-nums text-fg-3">{h % 3 === 0 ? String(h).padStart(2, "0") : ""}</div>}
+          {(h) => <div class="pb-1 text-center text-xs tabular-nums text-fg-3">{h % 3 === 0 ? String(h).padStart(2, "0") : ""}</div>}
         </For>
         <For each={p.cells}>
           {(row, d) => (
             <>
-              <div class="flex items-center text-[11px] text-fg-3">{WEEKDAYS[d()]}</div>
+              <div class="flex items-center text-xs text-fg-3">{WEEKDAYS[d()]}</div>
               <For each={row}>
                 {(v, h) => (
                   <div
@@ -298,7 +298,7 @@ export function Heatmap(p: { cells: number[][]; unit: string; format: (n: number
           )}
         </For>
       </div>
-      <div class="mt-2 flex items-center justify-end gap-1.5 text-[11px] text-fg-3">
+      <div class="mt-2 flex items-center justify-end gap-1.5 text-xs text-fg-3">
         Less
         <For each={[0, 0.1, 0.35, 0.65, 1]}>{(f) => <span class="inline-block size-2.5 rounded-[3px]" style={{ background: fill(f * max()) }} />}</For>
         More

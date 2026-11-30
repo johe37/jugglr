@@ -1,7 +1,7 @@
 import { For, Show, createEffect, createMemo, createResource, createSignal } from "solid-js";
 import { getJSON, type Agent, type Commit, type LineOp, type Win } from "../api";
 import { language } from "../highlight";
-import { act, agentRoute, ask as confirm, diffId, diffView, editorsOf, go, isBusy, goWhenShown, pinDiff, returnTo, setDiffView, setDraft, state, viewOf, toast, type DiffTarget } from "../store";
+import { act, agentLabel, agentRoute, ask as confirm, diffId, diffView, editorsOf, go, isBusy, goWhenShown, pinDiff, returnTo, setDiffView, setDraft, state, viewOf, toast, type DiffTarget } from "../store";
 import { alive, cls } from "../util";
 import { parseUnified, type DiffFile } from "./Diff";
 import { Code, FileDiff, Minus, Plus, Refresh, Juggle, Undo, X } from "./icons";
@@ -167,13 +167,13 @@ function FileSection(p: {
           </IconButton>
         </Show>
         <MenuButton
-          label="Ask Claude about this file"
+          label={`Ask ${agentLabel()} about this file`}
           icon={<Juggle size={13} />}
           size="sm"
           align="right"
           items={[
             ...(p.agent ? [{ label: `Ask ${p.agent.title}`, icon: <Juggle size={14} />, run: () => p.ask(true, false) }] : []),
-            ...(p.canStart ? [{ label: "Ask a new Claude", icon: <Plus size={14} />, run: () => p.ask(true, true) }] : []),
+            ...(p.canStart ? [{ label: `Ask a new ${agentLabel()}`, icon: <Plus size={14} />, run: () => p.ask(true, true) }] : []),
           ]}
         />
       </header>
@@ -225,7 +225,7 @@ function FileSection(p: {
               <Show when={p.agent}>
                 {(a) => (
                   <Button size="sm" variant={p.side ? "secondary" : "primary"} onClick={() => p.ask(false, false)} kbd="a" title={`Type these lines in ${a().title}'s input, unsent`}>
-                    <Juggle size={13} /> Ask Claude
+                    <Juggle size={13} /> Ask {agentLabel()}
                   </Button>
                 )}
               </Show>
@@ -302,7 +302,7 @@ export function DiffPane(p: { target: DiffTarget; onClose: () => void }) {
         refresh();
       });
     if (op !== "discard") return run();
-    confirm({ title: `Discard ${n} changed line${n === 1 ? "" : "s"}?`, body: `In ${f.name}. Staged changes stay. This can not be undone.`, confirm: "Discard", danger: true, run });
+    confirm({ title: `Discard ${n} changed line${n === 1 ? "" : "s"}?`, body: `In ${f.name}. Staged changes stay. This cannot be undone.`, confirm: "Discard", danger: true, run });
   };
   const onKey = (e: KeyboardEvent) => {
     const s = sel();

@@ -530,7 +530,7 @@ export function Commits(p: { ws: Workspace }) {
                     <For each={c.refs}>
                       {(r) => (
                         <button
-                          class={cls("max-w-full truncate rounded px-1 font-mono text-[11px] leading-4 hover:brightness-110", REF_TONE[r[0]] ?? REF_TONE.local)}
+                          class={cls("max-w-full truncate rounded px-1 font-mono text-xs leading-4 hover:brightness-110", REF_TONE[r[0]] ?? REF_TONE.local)}
                           title={r[0] === "tag" ? `Tag ${r[1]}: show its history` : `Show ${r[1]}`}
                           onClick={() => browse(r as Ref)}
                         >

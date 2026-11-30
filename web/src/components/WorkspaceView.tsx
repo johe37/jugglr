@@ -65,8 +65,8 @@ function changeFiles(ws: Workspace, type: "stage" | "unstage" | "discard", files
   ask({
     title: one ? (untracked ? `Delete ${baseName(names[0])}?` : `Discard the changes in ${baseName(names[0])}?`) : `Discard ${files.length} changes?`,
     body: untracked
-      ? `${one ? "The file is untracked: it is" : `${untracked} untracked ${untracked === 1 ? "file is" : "files are"}`} deleted for good. This can not be undone.`
-      : "Staged changes stay. This can not be undone.",
+      ? `${one ? "The file is untracked: it is" : `${untracked} untracked ${untracked === 1 ? "file is" : "files are"}`} deleted for good. This cannot be undone.`
+      : "Staged changes stay. This cannot be undone.",
     confirm: untracked && one ? "Delete" : "Discard",
     danger: true,
     run,

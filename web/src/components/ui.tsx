@@ -81,15 +81,19 @@ type BtnProps = JSX.ButtonHTMLAttributes<HTMLButtonElement> & {
 export function Button(props: BtnProps) {
   const [p, rest] = splitProps(props, ["variant", "size", "loading", "kbd", "class", "children", "disabled"]);
   const v = () => p.variant ?? "secondary";
+  // A faded solid color reads as broken; a disabled solid button turns neutral instead.
+  const muted = () => p.disabled && !p.loading && (v() === "primary" || v() === "approve");
   return (
     <button
       {...rest}
       disabled={p.disabled || p.loading}
       class={cls(
-        "relative inline-flex select-none items-center justify-center gap-1.5 whitespace-nowrap rounded-lg font-medium transition-[background,color,box-shadow,transform] duration-100 active:scale-[0.97] disabled:pointer-events-none disabled:opacity-50",
+        "relative inline-flex select-none items-center justify-center gap-1.5 whitespace-nowrap rounded-lg font-medium transition-[background,color,box-shadow,transform] duration-100 active:scale-[0.97] disabled:pointer-events-none",
+        !muted() && "disabled:opacity-50",
         (p.size ?? "md") === "md" ? "h-8 px-3 text-base" : "h-7 px-2.5 text-sm",
-        v() === "primary" && "bg-accent text-accent-fg shadow-soft hover:brightness-110",
-        v() === "approve" && "bg-idle text-white shadow-soft hover:brightness-110 dark:text-[#06140c]",
+        muted() && "bg-hover text-fg-3",
+        !muted() && v() === "primary" && "bg-accent text-accent-fg shadow-soft hover:brightness-110",
+        !muted() && v() === "approve" && "bg-idle text-white shadow-soft hover:brightness-110 dark:text-[#06140c]",
         v() === "secondary" && "border border-line-strong bg-raised text-fg hover:bg-hover",
         v() === "ghost" && "text-fg-2 hover:bg-hover hover:text-fg",
         v() === "danger" && "border border-line-strong bg-raised text-danger hover:bg-danger-soft",

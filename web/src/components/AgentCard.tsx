@@ -1,4 +1,4 @@
-import { Show } from "solid-js";
+import { Show, createSignal } from "solid-js";
 import type { Agent } from "../api";
 import { act, agentRoute, go, isBusy } from "../store";
 import { cls, modelName } from "../util";
@@ -16,6 +16,7 @@ export function AgentCard(p: { agent: Agent; focused?: boolean; onFocus?: () => 
   const a = () => p.agent;
   const approve = () => act({ type: "approve", agent: a().key }, { key: `approve:${a().key}` });
   const deny = () => act({ type: "deny", agent: a().key }, { key: `deny:${a().key}` });
+  const [more, setMore] = createSignal(false);
   return (
     <article
       data-juggle
@@ -66,7 +67,17 @@ export function AgentCard(p: { agent: Agent; focused?: boolean; onFocus?: () => 
         when={a().needs_permission}
         fallback={
           <Show when={a().reply}>
-            <div class="mx-4 mt-2 max-h-56 overflow-y-auto rounded-xl border border-line bg-bg px-3.5 py-2.5 text-base text-fg-2">
+            <div
+              ref={(el) => {
+                const check = () => setMore(el.scrollHeight - el.scrollTop - el.clientHeight > 4);
+                queueMicrotask(() => new ResizeObserver(check).observe(el.firstElementChild ?? el));
+                el.addEventListener("scroll", check, { passive: true });
+              }}
+              class={cls(
+                "mx-4 mt-2 max-h-56 overflow-y-auto rounded-xl border border-line bg-bg px-3.5 py-2.5 text-base text-fg-2",
+                more() && "[mask-image:linear-gradient(to_bottom,black_calc(100%-3rem),transparent)]",
+              )}
+            >
               <Markdown text={a().reply!} />
             </div>
           </Show>

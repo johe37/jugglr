@@ -310,14 +310,16 @@ export function Settings() {
     <Show when={settingsOpen()}>
       <div class="fixed inset-0 z-50 grid place-items-center bg-black/30 px-4 backdrop-blur-[2px] animate-fade-in" onMouseDown={(e) => e.target === e.currentTarget && close()}>
         <div
-          class="flex max-h-[min(44rem,calc(100vh-2rem))] w-full max-w-xl flex-col rounded-xl border border-line-strong bg-raised shadow-float animate-pop-in"
+          class="flex max-h-[min(44rem,calc(100vh-2rem))] w-full max-w-xl flex-col rounded-xl border border-line-strong bg-raised shadow-float outline-none animate-pop-in"
           role="dialog"
           aria-label="Settings"
+          tabIndex={-1}
+          ref={(el) => queueMicrotask(() => el.focus())}
           onKeyDown={(e) => e.key === "Escape" && close()}
         >
           <div class="flex items-center px-6 pb-3 pt-5">
             <h2 class="text-lg font-semibold text-fg">Settings</h2>
-            <IconButton label="Close (Esc)" class="ml-auto" onClick={close} ref={(el) => queueMicrotask(() => el.focus())}>
+            <IconButton label="Close (Esc)" class="ml-auto" onClick={close}>
               <X size={16} />
             </IconButton>
           </div>

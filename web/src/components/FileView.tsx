@@ -1,7 +1,7 @@
 import { For, Show, createEffect, createMemo, createResource, createSignal, on } from "solid-js";
 import { getJSON, type Workspace } from "../api";
 import { highlightLines, language } from "../highlight";
-import { diffId, openDiff, route, type DiffTarget } from "../store";
+import { agentLabel, diffId, openDiff, route, type DiffTarget } from "../store";
 import { cls, fuzzyWords } from "../util";
 import { ask, askable, canStart, edit } from "./ChangesReview";
 import type { DiffLine } from "./Diff";
@@ -307,12 +307,12 @@ export function FilePane(p: { target: DiffTarget; changed: boolean; onClose: () 
           </IconButton>
         </Show>
         <MenuButton
-          label="Ask Claude about this file"
+          label={`Ask ${agentLabel()} about this file`}
           icon={<Juggle size={15} />}
           align="right"
           items={[
             ...(agent() ? [{ label: `Ask ${agent()!.title}`, icon: <Juggle size={14} />, run: () => askAbout(true, false) }] : []),
-            ...(startable() ? [{ label: "Ask a new Claude", icon: <Plus size={14} />, run: () => askAbout(true, true) }] : []),
+            ...(startable() ? [{ label: `Ask a new ${agentLabel()}`, icon: <Plus size={14} />, run: () => askAbout(true, true) }] : []),
           ]}
         />
         <IconButton label="Refresh" onClick={() => refetch()}>
@@ -348,7 +348,7 @@ export function FilePane(p: { target: DiffTarget; changed: boolean; onClose: () 
                         <Show when={agent()}>
                           {(a) => (
                             <Button size="sm" variant="primary" onClick={() => askAbout(false, false)} kbd="a" title={`Type these lines in ${a().title}'s input, unsent`}>
-                              <Juggle size={13} /> Ask Claude
+                              <Juggle size={13} /> Ask {agentLabel()}
                             </Button>
                           )}
                         </Show>

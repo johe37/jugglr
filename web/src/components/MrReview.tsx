@@ -666,7 +666,7 @@ function FileBox(p: {
         <div class="flex flex-wrap items-center gap-2 animate-pop-in">
           <span class="text-sm text-fg-3">{mine() && label(mine()![0], mine()![1])}</span>
           <Button size="sm" variant="primary" onClick={() => p.ctx.ask(p.f)} kbd="a" title="Put these lines in a prompt for Claude in the MR's checkout">
-            <Juggle size={13} /> Ask Claude
+            <Juggle size={13} /> Ask {agentLabel()}
           </Button>
           <Button size="sm" disabled={!!p.ctx.review.mode()} onClick={() => p.ctx.openForm(p.f)} kbd="c" title={p.ctx.review.mode() ? "Comments go on all changes: switch to them first" : "Comment on these lines"}>
             <Chat size={13} /> Comment

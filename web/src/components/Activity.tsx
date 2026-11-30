@@ -231,7 +231,7 @@ export function Activity() {
                   <polygon points={crowd()?.work} fill="var(--working)" fill-opacity="0.35" />
                   <polygon points={crowd()?.wait} fill="var(--waiting)" fill-opacity="0.55" />
                 </svg>
-                <div class="relative h-5 text-[11px] tabular-nums text-fg-3">
+                <div class="relative h-5 text-xs tabular-nums text-fg-3">
                   <For each={ticks()}>
                     {(t) => (
                       <span class="absolute top-0.5 -translate-x-1/2 whitespace-nowrap" style={{ left: `${pct(t)}%` }}>

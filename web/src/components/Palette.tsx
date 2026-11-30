@@ -26,7 +26,7 @@ import {
 } from "../store";
 import { CHOICES, choiceLabel } from "../themes";
 import { allMrs } from "../gitlab";
-import { STATUS, alive, basename, cls, fuzzyWords } from "../util";
+import { CTRL, MOD, STATUS, alive, basename, cls, fuzzyWords } from "../util";
 import { Bell, Bot, Chart, Cog, Chat, Undo, Folder, Git, History, Keyboard, Layers, Maximize, PanelLeft, PanelRight, Refresh, Search, Juggle, Sun, Terminal } from "./icons";
 import { showAgentHistory } from "./AgentHistory";
 import { Kbd, StatusDot, SectionTitle } from "./ui";
@@ -228,7 +228,7 @@ export function Palette() {
         id: "path",
         group: "Open a workspace",
         title: `Open ${q}`,
-        hint: "Ctrl+Enter starts an agent there",
+        hint: `${MOD} ↵ starts an agent there`,
         icon: <Folder size={15} />,
         run: (mod) => {
           close();
@@ -311,8 +311,8 @@ export function Palette() {
           <div class="flex items-center gap-4 border-t border-line px-4 py-2 text-xs text-fg-3">
             <span><Kbd>↑</Kbd> <Kbd>↓</Kbd> move</span>
             <span><Kbd>↵</Kbd> open</span>
-            <span><Kbd>Ctrl ↵</Kbd> agent in folder</span>
-            <span class="ml-auto"><Kbd>Ctrl .</Kbd> shortcuts</span>
+            <span><Kbd>{MOD} ↵</Kbd> agent in folder</span>
+            <span class="ml-auto"><Kbd>{CTRL} .</Kbd> shortcuts</span>
           </div>
         </div>
       </div>

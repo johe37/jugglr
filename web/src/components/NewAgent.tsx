@@ -191,11 +191,11 @@ export function NewAgent() {
             />
           </div>
 
-          <div class="flex items-center gap-3 px-5 pb-4 pt-3">
+          <div class="flex flex-col-reverse gap-3 px-5 pb-4 pt-3 sm:flex-row sm:items-center">
             <span class="text-sm text-fg-3">
               {chat() ? "Outside any repo." : "The workspace opens if it is not open yet."} <Kbd>↵</Kbd> starts, <Kbd>⇧ ↵</Kbd> new line.
             </span>
-            <div class="ml-auto flex gap-2">
+            <div class="flex justify-end gap-2 sm:ml-auto">
               <Button variant="ghost" onClick={close}>
                 Cancel
               </Button>

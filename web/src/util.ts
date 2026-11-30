@@ -80,6 +80,8 @@ export function cls(...parts: (string | false | null | undefined)[]): string {
 
 export const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 export const MOD = isMac ? "⌘" : "Ctrl";
+/** The Control key itself, which the prefix uses on every platform. */
+export const CTRL = isMac ? "⌃" : "Ctrl";
 
 /** Short model name: claude-opus-5-5 → Opus 5.5. */
 export function modelName(m: string | null): string | null {

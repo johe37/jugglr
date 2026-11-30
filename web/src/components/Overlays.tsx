@@ -1,6 +1,6 @@
 import { For, Show, createEffect, createSignal, on } from "solid-js";
 import { confirmBox, dismiss, helpOpen, prefix, setConfirmBox, setHelpOpen, setPrefix, toasts } from "../store";
-import { MOD, cls } from "../util";
+import { CTRL, MOD, cls } from "../util";
 import { Check, X } from "./icons";
 import { Button, IconButton, Kbd, SectionTitle } from "./ui";
 
@@ -146,8 +146,8 @@ const KEYS: [string, [string, string][]][] = [
     "Everywhere",
     [
       [`${MOD} k`, "Search and run anything"],
-      ["Ctrl ⇧ k", "Palette, from inside a terminal"],
-      ["Ctrl .", "Shortcut menu, also from inside a terminal"],
+      [`${CTRL} ⇧ k`, "Palette, from inside a terminal"],
+      [`${CTRL} .`, "Shortcut menu, also from inside a terminal"],
       ["n", "New agent with a task"],
       ["⇧ c", "New chat: Claude outside any repo"],
       ["o", "Open a workspace"],

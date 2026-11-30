@@ -143,7 +143,7 @@ function TodoBanner(p: { todo: Todo; onDone: () => void }) {
   // GitLab repeats the title as the body for actions without a comment.
   const comment = () => (t().body.trim() && t().body.trim() !== t().title.trim() ? t().body : "");
   return (
-    <div class={cls("mb-5 rounded-xl border px-4 py-3", isMention(t()) ? "border-waiting/40 bg-waiting-soft" : "border-line bg-panel")}>
+    <div class={cls("mb-5 rounded-xl border border-line bg-panel px-4 py-3", isMention(t()) && "border-l-[3px] border-l-waiting")}>
       <div class="flex flex-wrap items-center gap-2 text-base">
         <TodoMark todo={t()} />
         <span class="font-medium text-fg">{todoWhat(t())}</span>

@@ -1,6 +1,6 @@
 import { For, Show, createMemo, createSignal, type Signal } from "solid-js";
 import type { Agent, ConversationItem } from "../api";
-import { openDiff, setDraft, state, tilde } from "../store";
+import { agentLabel, openDiff, setDraft, state, tilde } from "../store";
 import { DiffLines, lineDiff, parseHunks, type DiffLine } from "./Diff";
 import { FileDiff, Juggle } from "./icons";
 import { linesLabel } from "./MrReview";
@@ -48,7 +48,7 @@ export function change(t: Tool): Change | null {
   return { file, lines, added: lines.filter((l) => l.type === "add").length, removed: lines.filter((l) => l.type === "del").length, exact: false };
 }
 
-/** Whose edits these are: a live agent, or an earlier session that can not be asked. */
+/** Whose edits these are: a live agent, or an earlier session that cannot be asked. */
 export type Owner = Pick<Agent, "key" | "name" | "path" | "workspace">;
 
 function openFile(a: Owner, file: string) {
@@ -115,7 +115,7 @@ export function EditView(p: { id: string; agent: Owner; change: Change; class?: 
       <Show when={picked().length && state.agents.some((a) => a.key === p.agent.key)}>
         <div class="flex items-center gap-2 animate-fade-in">
           <Button size="sm" variant="primary" onClick={ask} title="Put the lines in the reply box">
-            <Juggle size={13} /> Ask Claude about {picked().length === 1 ? "this line" : `${picked().length} lines`}
+            <Juggle size={13} /> Ask {agentLabel()} about {picked().length === 1 ? "this line" : `${picked().length} lines`}
           </Button>
           <Button size="sm" variant="ghost" onClick={() => sel()[1](null)}>
             Cancel
