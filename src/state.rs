@@ -52,12 +52,12 @@ pub struct Session {
 impl Session {
     /// Store the session as done with its turn, so the hub stops showing it as waiting for you.
     pub fn mark_done(&self) -> std::io::Result<()> {
+        let _lock = crate::hooks::lock(&self.path);
         let mut record: Value = serde_json::from_slice(&std::fs::read(&self.path)?)?;
         record["event"]["hook_event_name"] = "Stop".into();
         let tmp = self.path.with_extension("done");
         std::fs::write(&tmp, record.to_string())?;
         crate::history::append(&self.session_id, now(), Status::Idle);
-        // shortcut: a hook event landing between the read and the rename is lost; the agent's next event fixes the status.
         std::fs::rename(&tmp, &self.path)
     }
 }
@@ -190,6 +190,7 @@ pub fn load_sessions_from(live_panes: impl Fn(&str) -> Option<Vec<LivePane>>, st
     let useless = |s: &Session| !s.transcript_path.as_deref().is_some_and(|p| std::path::Path::new(p).exists());
     for s in sessions.iter().filter(|s| !s.status.alive() && (now.saturating_sub(s.timestamp) > PRUNE_AFTER || useless(s))) {
         let _ = std::fs::remove_file(&s.path);
+        let _ = std::fs::remove_file(s.path.with_extension("lock"));
     }
     sessions.sort_by_key(|s| (s.status, std::cmp::Reverse(s.timestamp)));
     sessions

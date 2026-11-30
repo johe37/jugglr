@@ -41,6 +41,9 @@ pub fn report() {
         "event": event,
     });
     let target = dir.join(format!("{id}.json"));
+    let _ = std::fs::create_dir_all(&dir);
+    // Claude Code can run hooks in parallel; without the lock one of them could undo the other's flags.
+    let _lock = lock(&target);
     let previous = std::fs::read(&target).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok());
     // A permission prompt names no tool; the PreToolUse event before it holds what Claude asks to run.
     if event["hook_event_name"] == "Notification" {
@@ -48,7 +51,6 @@ pub fn report() {
             record["pending_tool"] = json!({"name": prev["event"]["tool_name"], "input": prev["event"]["tool_input"]});
         }
     }
-    let _ = std::fs::create_dir_all(&dir);
     record["polling"] = next_polling(previous.as_ref().is_some_and(|p| p["polling"] == true), &event).into();
     if let Some(status) = status_of(&record).filter(|s| previous.as_ref().and_then(status_of) != Some(*s)) {
         crate::history::append(id, now, status);
@@ -60,17 +62,27 @@ pub fn report() {
     }
 }
 
+/// An exclusive lock for a read-modify-write of path, held until the returned file is dropped.
+/// None when it cannot be had; the caller then goes on without it.
+pub fn lock(path: &std::path::Path) -> Option<std::fs::File> {
+    let file = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(path.with_extension("lock")).ok()?;
+    file.lock().ok()?;
+    Some(file)
+}
+
 /// Session ids end up in file names and shell commands.
 pub fn valid_id(id: &str) -> bool {
     !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
 }
 
 fn is_ours(command: &str) -> bool {
-    command.ends_with("jugglr report") || command.ends_with("claude-hub report") || command.ends_with("claude_hub/hook.sh")
+    ["jugglr report", "jugglr' report", "claude-hub report", "claude_hub/hook.sh"].iter().any(|end| command.ends_with(end))
 }
 
 pub fn install(yes: bool) -> i32 {
     let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_else(|_| "jugglr".into());
+    // Claude Code runs hooks and the status line through sh.
+    let exe = crate::tmux::shell_word(&exe);
     let command = format!("{exe} report");
     let path = home().join(".claude/settings.json");
     let mut settings: Value = match std::fs::read_to_string(&path) {
@@ -114,7 +126,7 @@ pub fn install(yes: bool) -> i32 {
     // The status line is the only place Claude Code passes on plan usage. Keep one the user set up.
     let status_command = format!("{exe} statusline");
     let current = settings["statusLine"]["command"].as_str().unwrap_or("").to_string();
-    let set_status = current != status_command && (current.is_empty() || current.ends_with("jugglr statusline") || current.ends_with("claude-hub statusline"));
+    let set_status = current != status_command && (current.is_empty() || ["jugglr statusline", "jugglr' statusline", "claude-hub statusline"].iter().any(|end| current.ends_with(end)));
     if set_status {
         settings["statusLine"] = json!({"type": "command", "command": status_command});
     } else if current != status_command {

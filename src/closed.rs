@@ -59,7 +59,7 @@ fn write(path: &Path, list: &[ClosedWorkspace]) -> Result<(), String> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
-    let tmp = path.with_extension("json.tmp");
+    let tmp = path.with_extension(format!("json.{}.tmp", std::process::id()));
     std::fs::write(&tmp, serde_json::to_vec_pretty(list).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
     std::fs::rename(&tmp, path).map_err(|e| e.to_string())
 }
@@ -98,6 +98,7 @@ pub fn snapshot(ws: &Workspace) -> ClosedWorkspace {
 
 /// Remember ws before it closes. A newer close of the same directory replaces the older one.
 pub fn record(c: ClosedWorkspace) -> Result<(), String> {
+    let _lock = crate::hooks::lock(&file());
     let mut all = read(&file());
     all.retain(|x| x.path != c.path);
     all.push(c);
@@ -109,6 +110,7 @@ pub fn get(id: &str) -> Option<ClosedWorkspace> {
 }
 
 pub fn forget(id: &str) -> Result<(), String> {
+    let _lock = crate::hooks::lock(&file());
     let mut all = read(&file());
     all.retain(|c| c.id != id);
     write(&file(), &all)

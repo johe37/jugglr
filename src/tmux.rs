@@ -166,8 +166,14 @@ fn quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
 }
 
+/// s as one shell word, quoted only when needed, so commands saved before quoting stay the same.
+pub fn shell_word(s: &str) -> String {
+    let plain = !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || "/._-+:@,=%".contains(c));
+    if plain { s.to_string() } else { quote(s) }
+}
+
 pub fn write_config(exe: &str, hub_key: &str) -> String {
-    let hub_cmd = quote(&format!("{exe} ui"));
+    let hub_cmd = quote(&format!("{} ui", shell_word(exe)));
     let summary = quote(&summary_file().display().to_string());
     let label = key_label(hub_key);
     let key = quote(hub_key);
@@ -251,7 +257,7 @@ fn code_version(exe: &str) -> String {
 /// Start the hub session, or restart its UI when the binary changed since it started.
 pub fn ensure_hub(exe: &str, config: &str) {
     let version = code_version(exe);
-    let hub_cmd = format!("{exe} ui");
+    let hub_cmd = format!("{} ui", shell_word(exe));
     if !list_sessions().iter().any(|s| s == HUB_SESSION) {
         let _ = Command::new("tmux")
             .args(["-L", SOCKET_NAME, "-f", config, "new-session", "-d", "-s", HUB_SESSION, &hub_cmd])
@@ -267,7 +273,7 @@ pub fn ensure_hub(exe: &str, config: &str) {
 
 /// Kill the hub UI and start a new one. Workspaces and agents keep running.
 pub fn restart_hub(exe: &str) -> Result<(), String> {
-    check(run(&["respawn-pane", "-k", "-t", &format!("={HUB_SESSION}:"), &format!("{exe} ui")]))
+    check(run(&["respawn-pane", "-k", "-t", &format!("={HUB_SESSION}:"), &format!("{} ui", shell_word(exe))]))
 }
 
 pub fn kill_server() -> Result<(), String> {
@@ -978,6 +984,12 @@ mod tests {
     fn chain_separates_commands() {
         assert_eq!(chain(&[cmd(&["a", "b"]), cmd(&["c"])]), ["a", "b", ";", "c"]);
         assert_eq!(chain(&[cmd(&["a", "x;"]), cmd(&[";"])]), ["a", "x\\;", ";", "\\;"]);
+    }
+
+    #[test]
+    fn shell_words_are_quoted_only_when_needed() {
+        assert_eq!(shell_word("/home/me/.cargo/bin/jugglr"), "/home/me/.cargo/bin/jugglr");
+        assert_eq!(shell_word("/My Apps/it's"), "'/My Apps/it'\\''s'");
     }
 
     #[test]
