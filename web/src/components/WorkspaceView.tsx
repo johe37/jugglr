@@ -3,7 +3,7 @@ import { Dynamic } from "solid-js/web";
 import { getJSON, type Agent, type Branches, type Commit, type GitFile, type Win, type Workspace } from "../api";
 import { act, agentLabel, ask, backTo, closeAllWindows, closeWindow as closeWin, closeWorkspace as closeWs, draft, forgetLastWindow, go, hasAgent, isBusy, lastWindow, moveWindow, noAgent, openDiff, closeDiff, pinDiff, diffId, diffLabel, diffTabs, goWhenShown, isDiff, setModes, startBranch, state, store, tilde, toast, viewOf } from "../store";
 import { pipelineTone } from "../gitlab";
-import { cls, layoutChar, modelName, tokens, worst } from "../util";
+import { cls, layoutChar, modelName, tokens } from "../util";
 import { DiffPane } from "./ChangesReview";
 import { OpenWorkspace } from "./OpenWorkspace";
 import { FilePane, FileTree, setFindFile, type Mark } from "./FileView";
@@ -11,7 +11,7 @@ import { Commits, amendFor, setAmendFor } from "./Commits";
 import { Conversation } from "./Conversation";
 import { AgentHistory, SessionPane, showAgentHistory } from "./AgentHistory";
 import { ArrowDown, ArrowUp, Bot, Check, Hand, Done, History, More, Branch, Chat, External, File, diffIcon, Layers, Maximize, Minimize, Minus, PanelRight, Pipeline, Plus, Refresh, Rename, Terminal as TermIcon, Trash, Undo, X } from "./icons";
-import { Badge, Button, Edge, Empty, IconButton, MenuButton, Spinner, StatusDot, StatusPill, WindowIcon, kindIcon, SectionTitle, Resizer } from "./ui";
+import { Badge, Button, Edge, Empty, IconButton, MenuButton, Spinner, StatusPill, WindowIcon, kindIcon, SectionTitle, Resizer } from "./ui";
 import { focus, movePanelTab, panelTab, panelTabs, panelWidth, setPanelTab, showNav, type PanelTab, showPanel, toggleFocus, togglePanel } from "../layout";
 import { setLastAgentView, tabsMode } from "../settings";
 
@@ -587,7 +587,6 @@ function SidePanel(p: { ws: Workspace }) {
 
 export function WorkspaceView(p: { name: string; window: string | null }) {
   const ws = createMemo(() => state.workspaces.find((w) => w.name === p.name));
-  const agents = createMemo(() => store.byWorkspace().get(p.name) ?? []);
   const current = createMemo(() => ws()?.windows.find((w) => w.id === p.window) ?? null);
   const diffs = () => diffTabs()[p.name] ?? [];
   const diff = createMemo(() => diffs().find((d) => diffId(d) === p.window));
@@ -904,7 +903,6 @@ export function WorkspaceView(p: { name: string; window: string | null }) {
         <div class="flex h-full min-h-0 flex-col">
           <header class="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line px-4 py-2.5 sm:px-5">
             <div class="flex min-w-0 items-center gap-2">
-              <StatusDot status={worst(agents())} size={9} />
               <Show
                 when={renaming()}
                 fallback={
