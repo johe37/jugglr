@@ -161,7 +161,7 @@ export function SessionPane(p: { target: DiffTarget; onClose: () => void }) {
           <Show
             when={live()}
             fallback={
-              <Button size="sm" variant="primary" loading={isBusy(`resume:${p.target.session}:false`)} onClick={() => resume(false)} title={`Continue it in a new window: claude --resume ${p.target.session}`}>
+              <Button size="sm" variant="primary" loading={isBusy(`resume:${p.target.session}:false`)} onClick={() => resume(false)} title={`Continue this session in a new window. New messages go into this session. Runs claude --resume ${p.target.session}`}>
                 <Play size={12} /> Resume
               </Button>
             }
@@ -172,7 +172,7 @@ export function SessionPane(p: { target: DiffTarget; onClose: () => void }) {
               </Button>
             )}
           </Show>
-          <Button size="sm" variant="ghost" loading={isBusy(`resume:${p.target.session}:true`)} onClick={() => resume(true)} title="Continue from here as a new session; this one stays as it is">
+          <Button size="sm" variant="ghost" loading={isBusy(`resume:${p.target.session}:true`)} onClick={() => resume(true)} title="Start a new session with a copy of this conversation, to try another way. This session stays as it is. Both work in the same files.">
             <Copy size={12} /> Fork
           </Button>
         </Show>

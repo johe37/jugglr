@@ -379,7 +379,7 @@ pub fn run(hub: &Hub, action: Action) -> Result<Done, String> {
                 }
                 None => new_workspace(&p.cwd, "claude", Some(&command))?,
             };
-            Ok(Done { message: Some(format!("{} in {ws}", if fork { "Forked" } else { "Resumed" })), workspace: Some(ws), window: w, path: None })
+            Ok(Done { message: Some(if fork { format!("Forked into a new session in {ws}. The old session stays as it was") } else { format!("Resumed in {ws}") }), workspace: Some(ws), window: w, path: None })
         }
         Action::CloseAgent { agent: key } => {
             let a = agent(hub, &key)?;
