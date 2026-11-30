@@ -24,6 +24,56 @@ When the connection drops, the window stays and the title says so. The app conne
 first after a second, then up to every 30 seconds. Close the window to disconnect. Workspaces
 and agents on the host keep running.
 
+## Keys
+
+In the app, ⌘ shortcuts work everywhere: in the lists, in text boxes and in terminals. A
+browser keeps most of them for itself; the app gives them to the page. ⌘/ shows them all.
+
+| Key | Action |
+|---|---|
+| ⌘K, ⌘⇧P | Search and run anything |
+| ⌘T / ⌘⇧C | New terminal / new Claude in the workspace |
+| ⌘W | Close the window or diff; it asks first when something runs there |
+| ⌘1–9 | Tab by number |
+| ⌘⇧] / ⌘⇧[, ⌃⇥ / ⌃⇧⇥ | Next / previous tab |
+| ⌘⌥⇧← / → | Move the tab left / right |
+| ⌘N / ⌘⇧N | New agent with a task / new chat |
+| ⌘O | Open a workspace |
+| ⌘J | Next agent that needs you |
+| ⌘P | Find a file |
+| ⌘R | Write in the chat's reply box |
+| ⌘⇧V | Chat or terminal for an agent |
+| ⌘B / ⌘⌥B | Sidebar / side panel |
+| ⌘⇧↵ | Focus mode |
+| ⌘⇧A / ⌘⇧I / ⌘⇧L | Go to agents / insights / GitLab |
+| ⌘= / ⌘- / ⌘0 | Terminal text bigger / smaller / default |
+| ⌘, / ⌘/ | Settings / keyboard shortcuts |
+
+The keys that edit text keep their meaning: ⌘A, ⌘C, ⌘V, ⌘X, ⌘Z, ⌘← and ⌘→ and ⌘⌫. The menu
+bar has the rest: ⌘⇧H shows the hosts, ⌘⇧R reloads the page, ⌘⇧W closes the app window and
+⌘Q quits.
+
+### Change them
+
+Pick **jugglr → Keyboard Shortcuts…** (⌘⌥K). It opens `keybindings.json` in the app's config
+directory. Bind a key to a command, or to `null` to remove a default:
+
+```jsonc
+{
+  "cmd+w": null,                      // too easy to hit
+  "cmd+alt+w": "window.close",
+  "cmd+e": "agent.toggleView",
+  "cmd+shift+t": "window.new.agent",
+}
+```
+
+A key is `cmd`, `ctrl`, `alt` and `shift`, then one key: a letter, a digit, a sign such as `]`
+or `=`, `left`, `enter`, `tab`, `space`, `escape`, `backspace` or `f1`–`f12`. A sign means
+the key in that place on a US keyboard, so `cmd+shift+]` also works on layouts that type `]`
+with Option. ⌘/ lists every command with its name. Saved changes apply at once, in every
+host's window. A mistake in the file shows as an error in the page; the other keys still work.
+The menu bar's keys come first: a key that the menu has never reaches the page.
+
 ## What ssh must do
 
 The app uses the `ssh` command with your `~/.ssh/config`, so `ProxyJump`, keys and agents work.

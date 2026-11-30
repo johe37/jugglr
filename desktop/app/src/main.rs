@@ -1,6 +1,11 @@
 //! The jugglr desktop app: a launcher that lists ssh hosts, and one window per connected host
 //! with the hub's web app in it. The connection itself is in jugglr-remote.
 
+mod keys;
+// Built everywhere so a Linux build checks it; only macOS shows it.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+mod menu;
+
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -18,6 +23,7 @@ struct Live {
 }
 
 struct AppState {
+    keys: keys::Keys,
     live: Mutex<HashMap<String, Live>>,
     ports: Ports,
     dist: Dist,
@@ -111,9 +117,16 @@ fn open_window(app: &AppHandle, host: &str, port: u16, url: &str) {
     let Ok(url) = Url::parse(url) else { return };
     let opener = app.clone();
     let links = app.clone();
+    let keys = app.state::<AppState>().keys.init_script();
     let built = WebviewWindowBuilder::new(app, window_label(port), WebviewUrl::External(url))
         .title(format!("{host} — jugglr"))
         .inner_size(1400.0, 900.0)
+        .initialization_script(keys)
+        .on_page_load(|w, load| {
+            if load.event() == tauri::webview::PageLoadEvent::Finished {
+                w.app_handle().state::<AppState>().keys.send(&w);
+            }
+        })
         // The window shows only its hub; links to GitLab and the like go to the browser.
         .on_navigation(move |url| {
             let ours = url.host_str() == Some("127.0.0.1") && url.port() == Some(port);
@@ -242,16 +255,20 @@ fn dist_dir(app: &AppHandle) -> PathBuf {
 }
 
 fn main() {
-    let app = tauri::Builder::default()
-        .plugin(tauri_plugin_opener::init())
+    let builder = tauri::Builder::default().plugin(tauri_plugin_opener::init());
+    #[cfg(target_os = "macos")]
+    let builder = builder.menu(menu::build).on_menu_event(menu::on_event);
+    let app = builder
         .setup(|app| {
             let config = app.path().app_config_dir()?;
             app.manage(AppState {
+                keys: keys::Keys::new(config.clone()),
                 live: Mutex::default(),
                 ports: Ports::new(config.join("ports.json")),
                 dist: Dist { dir: dist_dir(app.handle()) },
                 control_dir: control_dir(),
             });
+            keys::watch(app.handle().clone());
             Ok(())
         })
         .on_window_event(|window, event| {

@@ -4,6 +4,7 @@ import { cls } from "../util";
 import { paneCommands } from "../layout";
 import { Check, X } from "./icons";
 import { Button, IconButton, Kbd, SectionTitle } from "./ui";
+import { COMMANDS, desktop, keyCaps, keysFor } from "../keymap";
 
 export function Toasts() {
   return (
@@ -340,7 +341,7 @@ export function Help() {
   return (
     <Show when={helpOpen()}>
       <div class="fixed inset-0 z-50 grid place-items-center bg-black/30 px-4 backdrop-blur-[2px] animate-fade-in" onMouseDown={(e) => e.target === e.currentTarget && setHelpOpen(false)}>
-        <div class="w-full max-w-2xl rounded-xl border border-line-strong bg-raised p-6 shadow-float animate-pop-in" onKeyDown={(e) => e.key === "Escape" && setHelpOpen(false)}>
+        <div class="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-xl border border-line-strong bg-raised p-6 shadow-float animate-pop-in" onKeyDown={(e) => e.key === "Escape" && setHelpOpen(false)}>
           <div class="mb-4 flex items-center">
             <h2 class="text-lg font-semibold text-fg">Keyboard shortcuts</h2>
             <IconButton label="Close" class="ml-auto" onClick={() => setHelpOpen(false)} ref={(el) => queueMicrotask(() => el.focus())}>
@@ -368,8 +369,51 @@ export function Help() {
               )}
             </For>
           </div>
+          <Show when={desktop}>
+            <DesktopKeys />
+          </Show>
         </div>
       </div>
     </Show>
+  );
+}
+
+/** Every command of the desktop keymap, with the name keybindings.json uses for it. */
+function DesktopKeys() {
+  const groups = [...new Set(Object.values(COMMANDS).map((c) => c.group))];
+  return (
+    <div class="mt-6 border-t border-line pt-5">
+      <h3 class="text-md font-semibold text-fg">In the app</h3>
+      <p class="mb-4 mt-1 text-sm text-fg-3">
+        These work everywhere, also in terminals. To change them, pick <span class="font-mono">jugglr → Keyboard Shortcuts…</span> in the
+        menu bar.
+      </p>
+      <div class="grid gap-6 sm:grid-cols-2">
+        <For each={groups}>
+          {(group) => (
+            <section>
+              <SectionTitle class="mb-2">{group}</SectionTitle>
+              <div class="flex flex-col gap-2">
+                <For each={Object.entries(COMMANDS).filter(([, c]) => c.group === group)}>
+                  {([id, c]) => (
+                    <div class="flex items-center justify-between gap-3 text-sm">
+                      <span class="min-w-0">
+                        <span class="text-fg-2">{c.label}</span>
+                        <span class="ml-2 font-mono text-xs text-fg-3">{id}</span>
+                      </span>
+                      <span class="flex shrink-0 gap-1">
+                        <For each={keysFor(id)} fallback={<span class="text-fg-3">—</span>}>
+                          {(k) => <span class="inline-flex gap-0.5">{keyCaps(k).map((c) => <Kbd>{c}</Kbd>)}</span>}
+                        </For>
+                      </span>
+                    </div>
+                  )}
+                </For>
+              </div>
+            </section>
+          )}
+        </For>
+      </div>
+    </div>
   );
 }
