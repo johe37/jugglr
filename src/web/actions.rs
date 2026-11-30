@@ -323,6 +323,10 @@ pub fn run(hub: &Hub, action: Action) -> Result<Done, String> {
             let a = agent(hub, &key)?;
             let (sock, pane) = target(&a)?;
             tmux::send_key(&sock, &pane, "Escape")?;
+            // Claude Code runs no Stop hook when interrupted, so the session would stay working.
+            if let Some(s) = a.session.as_ref().filter(|s| s.status == Status::Working) {
+                s.mark_done().map_err(|e| e.to_string())?;
+            }
             Ok(said(format!("Interrupted {}", a.title())))
         }
         Action::MarkDone { agent: key } => {
