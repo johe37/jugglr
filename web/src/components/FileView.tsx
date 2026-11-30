@@ -226,6 +226,8 @@ export function FileTree(p: { ws: Workspace; marks: Map<string, Mark> }) {
   );
 }
 
+const HIGHLIGHT_MAX = 3000;
+
 /** Where each file tab was scrolled to. */
 const scrolls = new Map<string, number>();
 
@@ -245,9 +247,11 @@ export function FilePane(p: { target: DiffTarget; changed: boolean; onClose: () 
   const html = createMemo(() => {
     const lang = language(file());
     const text = content.latest?.text;
-    if (!lang || text == null || lines().length > 10_000) return undefined;
+    if (!lang || text == null) return undefined;
     try {
-      return highlightLines(text.replace(/\n$/, ""), lang);
+      // Highlighting runs in one go: past the cap the lines stay plain, so a big file opens fast.
+      const all = text.replace(/\n$/, "");
+      return highlightLines(lines().length > HIGHLIGHT_MAX ? all.split("\n", HIGHLIGHT_MAX).join("\n") : all, lang);
     } catch {
       return undefined;
     }
@@ -330,6 +334,9 @@ export function FilePane(p: { target: DiffTarget; changed: boolean; onClose: () 
             <Show when={content.latest?.text != null} fallback={<div class="px-4 py-10 text-center text-fg-3">{content.latest?.binary ? "Binary file" : "The file is larger than 1 MB. Open it in $EDITOR."}</div>}>
               <Show when={lines().length && content.latest!.text} fallback={<div class="px-4 py-10 text-center text-fg-3">Empty file</div>}>
                 <div class="py-2">
+                  <Show when={html() && lines().length > HIGHLIGHT_MAX}>
+                    <div class="px-4 pb-2 text-sm text-fg-3">Colors stop after line {HIGHLIGHT_MAX.toLocaleString()} to keep the file fast.</div>
+                  </Show>
                   <ReviewDiff
                     plain
                     lines={lines()}
