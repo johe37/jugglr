@@ -2,7 +2,7 @@ import { For, Match, Show, Switch, createEffect, createMemo, createSignal, on, o
 import type { JSX } from "solid-js";
 import type { Issue, Mr, Thread, Todo } from "../api";
 import { allMrs, entries, goWorkspace, isMention, isReview, markDone, openMr, pipelineTone, startIssue, todos, type Entry, type Tab } from "../gitlab";
-import { act, agentLabel, go, isBusy, route, state } from "../store";
+import { act, agentLabel, go, isBusy, modalOpen, route, state } from "../store";
 import { chordMod, cls, fuzzyWords } from "../util";
 import { Bell, Branch, Chat, Check, Chevron, Code, Done, External, Git, Layers, PanelLeft, Pipeline, Refresh, Search, Juggle } from "./icons";
 import { Markdown } from "./Markdown";
@@ -581,7 +581,7 @@ export function Gitlab() {
   });
 
   const onKey = (e: KeyboardEvent) => {
-    if (e.defaultPrevented || e.metaKey || chordMod(e)) return;
+    if (e.defaultPrevented || modalOpen() || e.metaKey || chordMod(e)) return;
     if ((e.target as HTMLElement).closest("input,textarea,[contenteditable],.xterm")) return;
     const l = visible();
     const i = l.findIndex((x) => x.key === selected());

@@ -696,6 +696,8 @@ export const [confirmBox, setConfirmBox] = createSignal<{
   };
   run: (choice?: string) => void;
 } | null>(null);
+/** A dialog or overlay has the keyboard: the views' single-key shortcuts must not act behind it. */
+export const modalOpen = () => !!(paletteOpen() || composer() || confirmBox() || diffView() || helpOpen() || settingsOpen());
 /** Chat or terminal for each agent window you switched; the others follow agentView. */
 export const [modes, setModes] = createSignal<Record<string, "chat" | "terminal">>({});
 export const viewOf = (window: string): "chat" | "terminal" => {

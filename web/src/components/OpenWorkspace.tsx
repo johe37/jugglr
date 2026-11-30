@@ -1,5 +1,5 @@
 import { For, onCleanup, onMount, Show } from "solid-js";
-import { act, agentLabel, go, hasAgent, isBusy, setComposer, state } from "../store";
+import { act, agentLabel, go, hasAgent, isBusy, modalOpen, setComposer, state } from "../store";
 import { basename } from "../util";
 import { Folder, Juggle } from "./icons";
 import { openChoices as choices, type Kind } from "./OpenButton";
@@ -18,7 +18,7 @@ export function OpenWorkspace(p: { path: string; name?: string; start?: (kind: K
     if (r.ok && r.workspace) go({ view: "workspace", name: r.workspace, window: r.window ?? null }, true);
   };
   const onKey = (e: KeyboardEvent) => {
-    if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.defaultPrevented || modalOpen() || e.metaKey || e.ctrlKey || e.altKey) return;
     if ((e.target as HTMLElement).closest("input,textarea,[contenteditable]")) return;
     const c = choices().find((x) => x.key.toLowerCase() === e.key);
     if (!c) return;

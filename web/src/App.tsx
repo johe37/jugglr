@@ -13,22 +13,17 @@ import { Edge, IconButton, Resizer } from "./components/ui";
 import { WorkspaceView } from "./components/WorkspaceView";
 import {
   agentRoute,
-  composer,
-  confirmBox,
   connection,
-  diffView,
   go,
   newChat,
-  helpOpen,
+  modalOpen,
   openPalette,
-  paletteOpen,
   route,
   setComposer,
   setHelpOpen,
   prefix,
   setPrefix,
   setSettingsOpen,
-  settingsOpen,
   state,
   store,
   theme,
@@ -102,7 +97,7 @@ export function App() {
       return;
     }
     if (e.defaultPrevented || e.metaKey || chordMod(e)) return;
-    if (paletteOpen() || composer() || confirmBox() || diffView() || helpOpen() || settingsOpen()) return;
+    if (modalOpen()) return;
     const t = e.target as HTMLElement;
     if (t.closest("input,textarea,select,[contenteditable],.xterm")) return;
     const k = e.key;

@@ -1,7 +1,7 @@
 import { For, Match, Show, Switch, batch, createEffect, createMemo, createSignal, lazy, onCleanup, onMount, untrack } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { getJSON, type Agent, type Branches, type Commit, type GitFile, type Win, type Workspace } from "../api";
-import { act, agentLabel, ask, backTo, closeAllWindows, closeWindow as closeWin, closeWorkspace as closeWs, draft, forgetLastWindow, go, hasAgent, isBusy, lastWindow, moveWindow, noAgent, openDiff, closeDiff, pinDiff, diffId, diffLabel, diffTabs, goWhenShown, isDiff, setModes, startBranch, state, store, tilde, toast, viewOf } from "../store";
+import { act, agentLabel, ask, backTo, closeAllWindows, closeWindow as closeWin, closeWorkspace as closeWs, draft, forgetLastWindow, go, hasAgent, isBusy, modalOpen, lastWindow, moveWindow, noAgent, openDiff, closeDiff, pinDiff, diffId, diffLabel, diffTabs, goWhenShown, isDiff, setModes, startBranch, state, store, tilde, toast, viewOf } from "../store";
 import { pipelineTone } from "../gitlab";
 import { cls, layoutChar, modelName, tokens } from "../util";
 import { DiffPane } from "./ChangesReview";
@@ -843,7 +843,7 @@ export function WorkspaceView(p: { name: string; window: string | null }) {
   };
 
   const onKey = (e: KeyboardEvent) => {
-    if (e.defaultPrevented || e.metaKey) return;
+    if (e.defaultPrevented || modalOpen() || e.metaKey) return;
     const char = layoutChar(e);
     if (e.ctrlKey && !char) return;
     const t = e.target as HTMLElement;

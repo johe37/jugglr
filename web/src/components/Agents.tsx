@@ -1,6 +1,6 @@
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js";
 import type { Agent } from "../api";
-import { act, agentRoute, ask, go, hasAgent, isBusy, loaded, newChat, setComposer, state, store } from "../store";
+import { act, agentRoute, ask, go, hasAgent, isBusy, modalOpen, loaded, newChat, setComposer, state, store } from "../store";
 import { STATUS, alive, chordMod, cls, fuzzyWords, modelName, money } from "../util";
 import { AgentCard } from "./AgentCard";
 import { Conversation } from "./Conversation";
@@ -51,7 +51,7 @@ export function Agents() {
 
   const current = () => waiting()[focus()];
   const onKey = (e: KeyboardEvent) => {
-    if (e.defaultPrevented || e.metaKey || chordMod(e)) return;
+    if (e.defaultPrevented || modalOpen() || e.metaKey || chordMod(e)) return;
     const t = e.target as HTMLElement;
     if (t.closest("input,textarea,[contenteditable],.xterm")) return;
     const a = current();
