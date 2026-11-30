@@ -944,6 +944,8 @@ export function WorkspaceView(p: { name: string; window: string | null }) {
             <div
               ref={tabs}
               class="flex min-w-0 items-center gap-1.5 overflow-x-auto overflow-y-hidden py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+              // Like Chrome: tabs share one width, which only shrinks when the row is full.
+              style={{ flex: `0 1 calc(${w().windows.length + diffs().length} * 13.375rem - 0.375rem)` }}
               role="tablist"
               onWheel={wheelTabs}
             >
@@ -958,7 +960,7 @@ export function WorkspaceView(p: { name: string; window: string | null }) {
                       aria-selected={active()}
                       data-win={win.id}
                       class={cls(
-                        "group relative flex h-8 shrink-0 cursor-pointer select-none items-center gap-2 rounded-lg border pl-2.5 pr-1.5 text-base",
+                        "group relative flex h-8 min-w-28 max-w-52 flex-[1_1_0%] cursor-pointer select-none items-center gap-2 rounded-lg border pl-2.5 pr-1.5 text-base",
                         active() || lifted()
                           ? cls("border-line-strong bg-raised text-fg", lifted() ? "z-10 cursor-grabbing shadow-lg" : "shadow-soft")
                           : "border-line bg-raised/40 text-fg-2 hover:border-line-strong hover:bg-raised/80 hover:text-fg",
@@ -973,11 +975,11 @@ export function WorkspaceView(p: { name: string; window: string | null }) {
                       title={`${win.command} · Alt+${i() + 1}`}
                     >
                       <WindowIcon status={a()?.status} icon={kindIcon(win)} size={14} active={active()} />
-                      <span class="max-w-[16rem] truncate">{a()?.title ?? win.running ?? win.name}</span>
+                      <span class="min-w-0 flex-1 truncate">{a()?.title ?? win.running ?? win.name}</span>
                       <Show when={diffs().find((d) => diffId(d) === backTo(p.name, win.id))}>
                         {(d) => (
                           <button
-                            class="flex h-5 max-w-[10rem] items-center gap-1 rounded bg-hover px-1.5 text-xs text-fg-3 hover:bg-accent/15 hover:text-accent"
+                            class="flex h-5 min-w-0 max-w-[6rem] items-center gap-1 rounded bg-hover px-1.5 text-xs text-fg-3 hover:bg-accent/15 hover:text-accent"
                             title={`Opened from ${diffLabel(d())}: go back to it. Closing this window goes back too.`}
                             onPointerDown={(e) => e.stopPropagation()}
                             onClick={(e) => {
@@ -992,7 +994,7 @@ export function WorkspaceView(p: { name: string; window: string | null }) {
                       </Show>
                       <button
                         class={cls(
-                          "grid size-5 place-items-center rounded text-fg-3 hover:bg-hover hover:text-fg group-hover:opacity-100",
+                          "grid size-5 shrink-0 place-items-center rounded text-fg-3 hover:bg-hover hover:text-fg group-hover:opacity-100",
                           active() ? "opacity-60" : "opacity-0",
                         )}
                         onClick={(e) => {
@@ -1019,7 +1021,7 @@ export function WorkspaceView(p: { name: string; window: string | null }) {
                       role="tab"
                       aria-selected={active()}
                       class={cls(
-                        "group relative flex h-8 shrink-0 cursor-pointer select-none items-center gap-2 rounded-lg border border-dashed pl-2.5 pr-1.5 text-base transition-colors",
+                        "group relative flex h-8 min-w-28 max-w-52 flex-[1_1_0%] cursor-pointer select-none items-center gap-2 rounded-lg border border-dashed pl-2.5 pr-1.5 text-base transition-colors",
                         active() ? "border-line-strong bg-raised text-fg shadow-soft" : "border-line bg-raised/40 text-fg-2 hover:border-line-strong hover:bg-raised/80 hover:text-fg",
                       )}
                       onClick={() => go({ view: "workspace", name: p.name, window: id })}
@@ -1028,10 +1030,10 @@ export function WorkspaceView(p: { name: string; window: string | null }) {
                       title={d.commit ? `${d.commit.short} ${d.commit.title}` : d.title}
                     >
                       <Dynamic component={d.kind === "file" ? File : FileDiff} size={14} class={active() ? "text-accent" : "text-fg-3"} />
-                      <span class={cls("max-w-[16rem] truncate", d.preview && "italic")}>{diffLabel(d)}</span>
+                      <span class={cls("min-w-0 flex-1 truncate", d.preview && "italic")}>{diffLabel(d)}</span>
                       <button
                         class={cls(
-                          "grid size-5 place-items-center rounded text-fg-3 hover:bg-hover hover:text-fg group-hover:opacity-100",
+                          "grid size-5 shrink-0 place-items-center rounded text-fg-3 hover:bg-hover hover:text-fg group-hover:opacity-100",
                           active() ? "opacity-60" : "opacity-0",
                         )}
                         onClick={(e) => {
