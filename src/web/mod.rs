@@ -165,12 +165,15 @@ pub fn run(mut cfg: Config, port: u16, open: bool) -> ExitCode {
             .route("/api/commits", get(commits))
             .route("/api/commits/files", get(commit_files))
             .route("/api/branches", get(branches))
+            .route("/api/prompts", get(prompts))
+            .route("/api/commits/review_prompt", get(commit_review_prompt))
             .route("/api/files", get(files))
             .route("/api/file", get(file))
             .route("/api/timeline", get(timeline))
             .route("/api/insights", get(insights))
             .route("/api/mr/changes", get(review::mr_changes))
             .route("/api/mr/drafts", get(review::mr_drafts))
+            .route("/api/mr/review_prompt", get(review::mr_review_prompt))
             .route("/api/mr/job", get(review::mr_job))
             .route("/api/mr/pipelines", get(review::mr_pipelines))
             .route("/api/mr/pipeline", get(review::mr_pipeline))
@@ -462,6 +465,29 @@ async fn branches(State(hub): State<Arc<Hub>>, Query(q): Query<HashMap<String, S
         Err(r) => return r,
     };
     Json(tokio::task::spawn_blocking(move || model::branches(&path)).await.unwrap_or_default()).into_response()
+}
+
+async fn commit_review_prompt(Query(q): Query<HashMap<String, String>>) -> Response {
+    let var = |k: &str| q.get(k).map(String::as_str).unwrap_or("");
+    let vars = ["sha", "short", "title", "author"].map(|k| (k, var(k)));
+    Json(serde_json::json!({"prompt": crate::prompts::Kind::Commit.render(q.get("prompt").map(String::as_str), &vars)})).into_response()
+}
+
+async fn prompts() -> Response {
+    let list: Vec<serde_json::Value> = crate::prompts::KINDS
+        .into_iter()
+        .map(|k| {
+            serde_json::json!({
+                "kind": k.id(),
+                "label": k.label(),
+                "default": k.default_text(),
+                "placeholders": k.placeholders(),
+                "dir": crate::config::shorten(&k.dir().display().to_string()),
+                "variants": k.variants().into_iter().map(|v| serde_json::json!({"name": v.name, "text": v.text, "custom": v.custom})).collect::<Vec<_>>(),
+            })
+        })
+        .collect();
+    Json(list).into_response()
 }
 
 async fn files(State(hub): State<Arc<Hub>>, Query(q): Query<HashMap<String, String>>) -> Response {

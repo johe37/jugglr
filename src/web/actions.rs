@@ -28,6 +28,9 @@ pub enum Action {
     /// Open file, relative to the workspace's repo root, in $EDITOR at line.
     OpenFile { workspace: String, file: String, line: Option<u32> },
     SetAgent { command: String },
+    /// Save the review prompt variant name of this kind. Empty text removes it, or resets the default.
+    SetPrompt { kind: String, name: String, text: String },
+    /// Start an agent in path that reviews the commit, with the named commit review prompt or the default.
     NewAgent { path: String, prompt: Option<String> },
     /// Without kind, only finds the open workspace for path; with it, opens one with a window of that kind.
     OpenWorkspace { path: String, kind: Option<String> },
@@ -441,6 +444,16 @@ pub fn run(hub: &Hub, action: Action) -> Result<Done, String> {
         Action::SetAgent { command } => {
             crate::agent::set(&command)?;
             Ok(said(format!("New agents start with {}", command.trim())))
+        }
+        Action::SetPrompt { kind, name, text } => {
+            let kind = crate::prompts::Kind::from_id(&kind).ok_or(format!("Unknown prompt kind {kind}"))?;
+            kind.set(&name, &text)?;
+            let name = name.trim();
+            Ok(said(match (text.trim().is_empty(), name == crate::prompts::DEFAULT) {
+                (true, true) => format!("Reset the default {} prompt", kind.label().to_lowercase()),
+                (true, false) => format!("Removed the prompt {name}"),
+                _ => format!("Saved the prompt {name}"),
+            }))
         }
         Action::OpenWorkspace { path, kind } => {
             let path = crate::config::expand(path.trim());

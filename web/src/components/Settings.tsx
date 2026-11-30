@@ -1,4 +1,6 @@
-import { For, Show, createSignal, type JSX } from "solid-js";
+import { For, Show, createResource, createSignal, type JSX } from "solid-js";
+import type { ReviewPrompts } from "../api";
+import { DEFAULT_PROMPT, loadPrompts } from "../prompts";
 import {
   act,
   ask,
@@ -168,6 +170,118 @@ function AgentSetting() {
   );
 }
 
+/** Saved as files next to config.toml, so the hub and every browser use the same prompts. */
+function PromptSettings() {
+  const [prompts, { refetch }] = createResource(loadPrompts);
+  return (
+    <Section title="Review prompts">
+      <p class="text-sm text-fg-3">With more than one prompt of a kind, a review asks which one to start with. The hub's c key uses the default.</p>
+      <Show when={prompts()} fallback={<p class="text-sm text-fg-3">{prompts.error ? `Could not load the prompts: ${(prompts.error as Error).message}` : "Loading…"}</p>}>
+        <For each={prompts()}>{(kind) => <PromptKindSetting kind={kind} saved={refetch} />}</For>
+      </Show>
+    </Section>
+  );
+}
+
+function PromptKindSetting(p: { kind: ReviewPrompts; saved: () => void }) {
+  const [selected, setSelected] = createSignal(DEFAULT_PROMPT);
+  /** A name typed for a new variant, not saved yet. */
+  const [adding, setAdding] = createSignal<string | null>(null);
+  const [draft, setDraft] = createSignal<string | null>(null);
+  const variant = () => p.kind.variants.find((v) => v.name === selected());
+  const saved = () => (adding() !== null ? "" : (variant()?.text ?? ""));
+  const value = () => draft() ?? (adding() !== null ? p.kind.default : saved());
+  const busy = () => isBusy(`set-prompt:${p.kind.kind}`);
+  const pick = (name: string) => {
+    setSelected(name);
+    setAdding(null);
+    setDraft(null);
+  };
+  const save = async (name: string, text: string) => {
+    const r = await act({ type: "set_prompt", kind: p.kind.kind, name, text }, { key: `set-prompt:${p.kind.kind}` });
+    if (!r.ok) return;
+    pick(text.trim() || name === DEFAULT_PROMPT ? name : DEFAULT_PROMPT);
+    p.saved();
+  };
+  const newName = () => (adding() ?? "").trim();
+  const canSave = () => (adding() !== null ? !!newName() && !p.kind.variants.some((v) => v.name === newName()) && !!value().trim() : draft() !== null && draft() !== saved());
+  const remove = () => {
+    const name = selected();
+    ask({ title: `Remove the prompt ${name}?`, body: `It deletes ${p.kind.dir}/${name}.md.`, confirm: "Remove", danger: true, run: () => void save(name, "") });
+  };
+  const chip = (on: boolean) => cls("rounded-lg border px-2.5 py-1 font-mono text-sm", on ? "border-accent bg-accent/10 text-fg" : "border-line text-fg-2 hover:bg-hover hover:text-fg");
+  return (
+    <div class="flex flex-col gap-2">
+      <div class="text-base text-fg">{p.kind.label}</div>
+      <div class="flex flex-wrap gap-1.5" role="radiogroup" aria-label={`${p.kind.label} prompts`}>
+        <For each={p.kind.variants}>
+          {(v) => (
+            <button role="radio" aria-checked={adding() === null && selected() === v.name} class={chip(adding() === null && selected() === v.name)} onClick={() => pick(v.name)}>
+              {v.name}
+            </button>
+          )}
+        </For>
+        <button class={chip(adding() !== null)} onClick={() => (setAdding(""), setDraft(null))}>
+          + New
+        </button>
+      </div>
+      <Show when={adding() !== null}>
+        <input
+          value={adding() ?? ""}
+          onInput={(e) => setAdding(e.currentTarget.value)}
+          placeholder="Name, e.g. security"
+          aria-label="Name of the new prompt"
+          maxLength={40}
+          spellcheck={false}
+          class="w-56 rounded-lg border border-line-strong bg-bg px-2.5 py-1 font-mono text-sm text-fg outline-none focus:border-accent/60"
+        />
+      </Show>
+      <textarea
+        rows={5}
+        value={value()}
+        onInput={(e) => setDraft(e.currentTarget.value)}
+        aria-label={`${p.kind.label} prompt`}
+        spellcheck={false}
+        class="w-full resize-y rounded-lg border border-line-strong bg-bg px-2.5 py-1.5 font-mono text-sm text-fg outline-none focus:border-accent/60"
+      />
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="text-sm text-fg-3">
+          Placeholders:{" "}
+          <For each={p.kind.placeholders}>
+            {(n, i) => (
+              <>
+                <code class="font-mono text-fg-2">{`{${n}}`}</code>
+                {i() < p.kind.placeholders.length - 1 ? ", " : ""}
+              </>
+            )}
+          </For>
+          <Show when={p.kind.kind === "merge-request"}>. jugglr adds the request for findings in the diff after the prompt.</Show>
+        </div>
+        <div class="flex gap-2">
+          <Show when={adding() !== null}>
+            <Button size="sm" onClick={() => pick(selected())}>
+              Cancel
+            </Button>
+          </Show>
+          <Show when={adding() === null && selected() === DEFAULT_PROMPT && (variant()?.custom || draft() !== null)}>
+            <Button size="sm" onClick={() => save(DEFAULT_PROMPT, "")} disabled={busy()}>
+              Reset
+            </Button>
+          </Show>
+          <Show when={adding() === null && selected() !== DEFAULT_PROMPT}>
+            <Button size="sm" variant="danger" onClick={remove} disabled={busy()}>
+              Remove
+            </Button>
+          </Show>
+          <Button size="sm" variant="primary" onClick={() => save(adding() !== null ? newName() : selected(), value())} loading={busy()} disabled={!canSave()}>
+            Save
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function Switch(p: { on: boolean; onChange: (v: boolean) => void; label: string; disabled?: boolean }) {
   return (
     <button
@@ -211,6 +325,7 @@ export function Settings() {
             <p class="mb-4 text-sm text-fg-3">These settings apply to this browser. Where config.toml has the same setting, this browser's choice wins.</p>
 
             <AgentSetting />
+            <PromptSettings />
 
             <Section title="Appearance">
               <Row

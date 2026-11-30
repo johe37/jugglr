@@ -157,12 +157,18 @@ impl Mr {
         branches_dir().join(format!("{}-{}", self.repo(), self.iid))
     }
 
-    /// The prompt that starts a review; one line, so typing it does not send it.
-    /// Ends with a fenced block of findings as JSON: the web page shows them in the diff.
+    /// The prompt that starts a review: the user's prompt, then the findings block the web page shows in the diff.
+    /// The findings part is always added, so a custom prompt cannot break that.
     pub fn review_prompt(&self) -> String {
+        self.review_prompt_with(None)
+    }
+
+    /// The review prompt with the named variant; None or an unknown name gives the default.
+    pub fn review_prompt_with(&self, variant: Option<&str>) -> String {
+        let iid = self.iid.to_string();
+        let head = crate::prompts::Kind::MergeRequest.render(variant, &[("iid", &iid), ("project", &self.project), ("title", &self.title), ("author", &self.author)]);
         format!(
-            "Review merge request !{} in {}: \"{}\" by {}. Its code is checked out in this directory; see the change with `glab mr diff {} -R {}`. Look for bugs, risky changes and missing tests. Don't post anything on GitLab.\n\nEnd your answer with your findings in a fenced code block with the language `{}`: a JSON array of objects like {{\"file\": \"src/a.rs\", \"line\": 42, \"severity\": \"high\", \"body\": \"…\"}}. file is the path from the repo root. line is the line in the new version; for a removed line, give its line in the old version and add \"old\": true; null for the whole file. severity is high, medium or low. body is the comment to the author, in Markdown. Give an empty array when you find nothing.",
-            self.iid, self.project, self.title, self.author, self.iid, self.project, FINDINGS_LANG
+            "{head}\n\nEnd your answer with your findings in a fenced code block with the language `{FINDINGS_LANG}`: a JSON array of objects like {{\"file\": \"src/a.rs\", \"line\": 42, \"severity\": \"high\", \"body\": \"…\"}}. file is the path from the repo root. line is the line in the new version; for a removed line, give its line in the old version and add \"old\": true; null for the whole file. severity is high, medium or low. body is the comment to the author, in Markdown. Give an empty array when you find nothing."
         )
     }
 

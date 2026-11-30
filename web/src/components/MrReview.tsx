@@ -3,7 +3,8 @@ import { getJSON, type Agent, type Commit, type DraftNote, type FileChange, type
 import { highlightLines, language } from "../highlight";
 import { createFindings, worst, type Finding, type Findings, type Severity } from "../findings";
 import { isReview } from "../gitlab";
-import { act, agentLabel, isBusy, setDraft, state } from "../store";
+import { DEFAULT_PROMPT, pickPrompt } from "../prompts";
+import { act, agentLabel, isBusy, setDraft, state, toast } from "../store";
 import { alive, chordMod, cls } from "../util";
 import { Conversation } from "./Conversation";
 import { parseHunks, type DiffLine } from "./Diff";
@@ -128,7 +129,21 @@ export async function askClaude(m: Mr, text: string) {
 export function pairReview(m: Mr) {
   if (chatMr() === m.key) return setChatMr(null);
   if (reviewAgent(m) || pendingAsk()?.mr === m.key) return setChatMr(m.key);
-  void askClaude(m, isReview(m) ? m.review_prompt : "");
+  if (isReview(m)) startReview(m);
+  else void askClaude(m, "");
+}
+
+/** Ask Claude to review the MR, with the review prompt variant you pick when there are more than one. */
+export function startReview(m: Mr) {
+  void pickPrompt("merge-request", `!${m.iid}`, async (variant) => {
+    if (variant === DEFAULT_PROMPT) return askClaude(m, m.review_prompt);
+    try {
+      const r = await getJSON<{ prompt: string }>(`/api/mr/review_prompt?mr=${encodeURIComponent(m.key)}&prompt=${encodeURIComponent(variant)}`);
+      await askClaude(m, r.prompt);
+    } catch (e) {
+      toast(`Could not make the review prompt: ${(e as Error).message}`, true);
+    }
+  });
 }
 
 function commentFrom(m: Mr, text: string) {
@@ -169,7 +184,7 @@ export function ReviewChat(p: { mr: Mr }) {
               fallback={
                 <div class="flex flex-col items-center gap-3">
                   No {agentLabel()} runs in the MR's checkout.
-                  <Button size="sm" variant="primary" onClick={() => askClaude(p.mr, isReview(p.mr) ? p.mr.review_prompt : "")}>
+                  <Button size="sm" variant="primary" onClick={() => (isReview(p.mr) ? startReview(p.mr) : askClaude(p.mr, ""))}>
                     <Sparkles size={13} /> Start {agentLabel()}
                   </Button>
                 </div>

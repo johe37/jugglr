@@ -50,3 +50,26 @@ The hub finds an agent's window by the command it started with, or by the progra
 it, so a renamed window still counts. It knows `claude`, `codex`, `gemini`, `aider` and
 `opencode`, and the program set as `agent`. Agent windows have a ◆ in the tmux status bar. If the
 program is not in `PATH`, the hub hides the agent actions and says why.
+
+## Review prompts
+
+A review of a merge request or a commit starts the agent with a review prompt. Each kind has a
+built-in `default` prompt. Add your own under Settings → Review prompts in the web app, or as
+Markdown files:
+
+```
+~/.config/jugglr/prompts/review-merge-request/<name>.md
+~/.config/jugglr/prompts/review-commit/<name>.md
+```
+
+A file named `default.md` replaces the built-in prompt. Remove it to get the built-in one back.
+Names have letters, digits, spaces, `-` and `_`. When a kind has more than one prompt, the web app
+asks which one to start the review with. The hub's `c` key uses `default`.
+
+These placeholders are filled in:
+
+- merge request: `{iid}`, `{project}`, `{title}`, `{author}`
+- commit: `{sha}`, `{short}`, `{title}`, `{author}`
+
+For a merge request, jugglr always adds the request for findings as JSON after your prompt, so the
+web app can show them in the diff. Changes apply at once, without a restart.

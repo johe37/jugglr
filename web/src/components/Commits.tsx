@@ -3,6 +3,7 @@ import { Portal } from "solid-js/web";
 import { getJSON, type Branches, type Commit, type Workspace } from "../api";
 import { act, agentLabel, ask, copy, hasAgent, openDiff, toast } from "../store";
 import { COLORS, emptyGraph, graph, type GraphRow, type GraphState } from "../graph";
+import { pickPrompt } from "../prompts";
 import { cls } from "../util";
 import { ArrowDown, ArrowUp, Branch, Check, Chevron, ChevronDown, Copy, FileDiff, Menu, Refresh, Rename, Search, Sparkles, Trash, Undo, X } from "./icons";
 import { askNew } from "./ChangesReview";
@@ -293,11 +294,16 @@ export function Commits(p: { ws: Workspace }) {
     setOpen(s);
   };
   const show = (c: Commit, file: string | null, preview = true) => openDiff({ workspace: p.ws.name, path: p.ws.path, file, title: c.title, commit: c }, preview);
-  // One line, so an agent that gets it typed in does not send it early.
-  const review = (c: Commit) => {
-    const prompt = `Review commit ${c.short} "${c.title}" by ${c.author}. See the change with \`git show ${c.sha}\`. Look for bugs, risky changes and missing tests. Do not change any files: the working tree may hold my own uncommitted work.`;
-    void askNew(p.ws.name, prompt);
-  };
+  const review = (c: Commit) =>
+    pickPrompt("commit", `commit ${c.short}`, async (prompt) => {
+      const q = new URLSearchParams({ prompt, sha: c.sha, short: c.short, title: c.title, author: c.author });
+      try {
+        const r = await getJSON<{ prompt: string }>(`/api/commits/review_prompt?${q}`);
+        await askNew(p.ws.name, r.prompt);
+      } catch (e) {
+        toast(`Could not make the review prompt: ${(e as Error).message}`, true);
+      }
+    });
   const drop = (c: Commit, keep: boolean) => {
     // Unknown while searching: the list then skips commits.
     const later = query() ? null : items().slice(0, items().indexOf(c)).filter((_, i) => rows()[i]?.col === 0).length;

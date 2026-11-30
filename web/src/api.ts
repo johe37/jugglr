@@ -312,6 +312,7 @@ export type Action =
   | { type: "new_window"; workspace: string; kind: "agent" | "shell" | "nvim" }
   | { type: "open_file"; workspace: string; file: string; line?: number }
   | { type: "set_agent"; command: string }
+  | { type: "set_prompt"; kind: PromptKind; name: string; text: string }
   | { type: "new_agent"; path: string; prompt?: string }
   | { type: "open_workspace"; path: string; kind?: "agent" | "shell" | "nvim" }
   | { type: "close_workspace"; workspace: string }
@@ -395,4 +396,16 @@ export function wsURL(path: string): string {
 export interface Branches {
   current: string | null;
   branches: [kind: "local" | "remote", name: string, ref: string, worktree: string | null][];
+}
+
+export type PromptKind = "merge-request" | "commit";
+
+export interface ReviewPrompts {
+  kind: PromptKind;
+  label: string;
+  default: string;
+  placeholders: string[];
+  dir: string;
+  /** The default first. */
+  variants: { name: string; text: string; custom: boolean }[];
 }

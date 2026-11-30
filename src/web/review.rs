@@ -101,6 +101,15 @@ pub async fn mr_changes(State(hub): State<Arc<Hub>>, Query(q): Query<HashMap<Str
     }
 }
 
+/// The MR's review prompt with the variant in `prompt`.
+pub async fn mr_review_prompt(State(hub): State<Arc<Hub>>, Query(q): Query<HashMap<String, String>>) -> Response {
+    let Some(key) = q.get("mr") else { return (StatusCode::BAD_REQUEST, "mr missing").into_response() };
+    match super::actions::find_mr(&hub, key) {
+        Ok(mr) => Json(json!({"prompt": mr.review_prompt_with(q.get("prompt").map(String::as_str))})).into_response(),
+        Err(e) => (StatusCode::NOT_FOUND, Json(json!({"error": e}))).into_response(),
+    }
+}
+
 pub async fn mr_drafts(State(hub): State<Arc<Hub>>, Query(q): Query<HashMap<String, String>>) -> Response {
     let Some(key) = q.get("mr") else { return (StatusCode::BAD_REQUEST, "mr missing").into_response() };
     let mr = match super::actions::find_mr(&hub, key) {
