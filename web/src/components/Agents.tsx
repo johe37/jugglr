@@ -26,6 +26,25 @@ export function Agents() {
   const [focus, setFocus] = createSignal(0);
   const replies = new Map<string, HTMLTextAreaElement>();
 
+  // An answered card folds away instead of vanishing, so you see which one went.
+  // The list itself marks it, so the card keeps its element and can animate.
+  const leaving = new Set<Agent>();
+  const [swept, setSwept] = createSignal(0);
+  let order: Agent[] = [];
+  let before: Agent[] = [];
+  const cardList = createMemo(() => {
+    swept();
+    const now = waiting();
+    for (const a of before)
+      if (!now.includes(a)) {
+        leaving.add(a);
+        setTimeout(() => (leaving.delete(a), setSwept((n) => n + 1)), 220);
+      }
+    before = now;
+    order = [...order.filter((a) => now.includes(a) || leaving.has(a)), ...now.filter((a) => !order.includes(a))];
+    return order;
+  });
+
   createEffect(() => {
     if (focus() >= waiting().length) setFocus(Math.max(0, waiting().length - 1));
   });
@@ -72,7 +91,8 @@ export function Agents() {
   // Keep the focused card in view as j/k moves.
   let cards!: HTMLDivElement;
   createEffect(() => {
-    const el = cards?.children[focus()] as HTMLElement | undefined;
+    const key = waiting()[focus()]?.key;
+    const el = key ? cards?.querySelector<HTMLElement>(`[data-card="${CSS.escape(key)}"]`) : null;
     el?.scrollIntoView({ block: "nearest", behavior: "smooth" });
   });
 
@@ -122,19 +142,35 @@ export function Agents() {
           <section class="mb-8">
             <GroupTitle title="Needs you" count={waiting().length} />
             <Show
-              when={waiting().length}
+              when={cardList().length}
               fallback={
                 <Empty icon={<Check size={20} />} image={working() ? "/logo-juggling.webp" : undefined} title="All caught up" class="rounded-xl border border-dashed border-line py-8">
                   Agents that ask for permission or wait for your reply show up here. Answer them without leaving this page.
                 </Empty>
               }
             >
-              <div ref={cards} class="flex flex-col gap-3">
-                <For each={waiting()}>
-                  {(a, i) => <AgentCard agent={a} focused={focus() === i()} onFocus={() => setFocus(i())} replyRef={(el) => replies.set(a.key, el)} />}
+              <div ref={cards} class="flex flex-col">
+                <For each={cardList()}>
+                  {(a) => {
+                    const i = () => waiting().indexOf(a);
+                    const gone = () => i() < 0;
+                    return (
+                      <div
+                        data-card={a.key}
+                        inert={gone()}
+                        class={cls("grid transition-[grid-template-rows,opacity] duration-200 ease-out", gone() ? "grid-rows-[0fr] opacity-0" : "grid-rows-[1fr]")}
+                      >
+                        <div class={cls("min-h-0", gone() && "overflow-hidden")}>
+                          <div class="pb-3">
+                            <AgentCard agent={a} focused={focus() === i()} onFocus={() => setFocus(i())} replyRef={(el) => replies.set(a.key, el)} />
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  }}
                 </For>
               </div>
-              <div class="mt-3 hidden flex-wrap items-center gap-x-4 gap-y-1 px-1 text-sm text-fg-3 md:flex">
+              <div class="hidden flex-wrap items-center gap-x-4 gap-y-1 px-1 text-sm text-fg-3 md:flex">
                 <span><Kbd>j</Kbd> <Kbd>k</Kbd> move</span>
                 <span><Kbd>a</Kbd> approve</span>
                 <span><Kbd>d</Kbd> deny</span>
