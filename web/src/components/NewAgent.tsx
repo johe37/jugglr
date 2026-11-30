@@ -1,6 +1,6 @@
 import { For, Show, createEffect, createMemo, createResource, createSignal, on } from "solid-js";
 import { getJSON } from "../api";
-import { act, agentLabel, composer, go, isBusy, route, setComposer, state, toast } from "../store";
+import { act, agentLabel, composer, go, goWhenShown, isBusy, route, setComposer, state, toast } from "../store";
 import { basename, cls, fuzzyWords } from "../util";
 import { Chat, Folder, Git, Sparkles } from "./icons";
 import { Button, Kbd } from "./ui";
@@ -81,7 +81,7 @@ export function NewAgent() {
     if (!r.workspace || !r.window) return;
     const there = { view: "workspace", name: r.workspace, window: r.window } as const;
     if (stay) toast(r.message ?? `Started an agent in ${r.workspace}`, false, { label: "Open", run: () => go(there) });
-    else go(there);
+    else await goWhenShown(r.workspace, r.window);
   };
 
   const choose = (p: string) => {

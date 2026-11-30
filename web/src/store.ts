@@ -2,7 +2,7 @@ import { batch, createEffect, createMemo, createRoot, createSignal, untrack } fr
 import { createStore, reconcile } from "solid-js/store";
 import { post, wsURL, type Action, type ActionResult, type Agent, type Commit, type State, type Win, type Workspace } from "./api";
 import { apply, choiceLabel, isChoice, resolve, withAccent } from "./themes";
-import { accentColor, notifyFinished, notifyInFocus, notifySound, notifyWaiting } from "./settings";
+import { accentColor, agentView, lastAgentView, notifyFinished, notifyInFocus, notifySound, notifyWaiting } from "./settings";
 import { STATUS, alive } from "./util";
 import { voiceTurn } from "./voice";
 
@@ -110,6 +110,23 @@ export function go(r: Route, replace = false) {
   if (replace) history.replaceState(null, "", h);
   else location.hash = h;
   setRoute(parse(h));
+}
+
+/** Show a window once the hub's state has it, so the view never opens on a window it can't draw yet. */
+export function goWhenShown(workspace: string, window: string): Promise<void> {
+  const has = () => state.workspaces.some((w) => w.name === workspace && w.windows.some((x) => x.id === window));
+  return new Promise((done) => {
+    createRoot((dispose) => {
+      const finish = () => {
+        clearTimeout(t);
+        dispose();
+        go({ view: "workspace", name: workspace, window });
+        done();
+      };
+      const t = setTimeout(finish, 4000);
+      createEffect(() => has() && untrack(finish));
+    });
+  });
 }
 
 /** Where an agent lives: its window in a workspace, or its own page. */
@@ -652,6 +669,10 @@ export const [confirmBox, setConfirmBox] = createSignal<{
 } | null>(null);
 /** Chat or terminal for each agent window you switched; the others follow agentView. */
 export const [modes, setModes] = createSignal<Record<string, "chat" | "terminal">>({});
+export const viewOf = (window: string): "chat" | "terminal" => {
+  const v = agentView();
+  return modes()[window] ?? (v === "last" ? lastAgentView() : v);
+};
 
 /** agent is the Claude to ask about the diff, when it came from one; else the workspace's Claude. */
 /** A preview tab is replaced by the next preview opened in its workspace, until you pin it. */

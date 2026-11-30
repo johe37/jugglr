@@ -1,7 +1,7 @@
 import { For, Show, batch, createEffect, createMemo, createSignal, lazy, onCleanup, onMount, untrack } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { getJSON, type Agent, type Branches, type Commit, type GitFile, type Win, type Workspace } from "../api";
-import { act, ask, backTo, closeAllWindows, closeWindow as closeWin, closeWorkspace as closeWs, draft, forgetLastWindow, go, hasAgent, isBusy, lastWindow, moveWindow, noAgent, openDiff, closeDiff, pinDiff, diffId, diffLabel, diffTabs, isDiff, modes, setModes, startBranch, state, store, tilde, toast } from "../store";
+import { act, agentLabel, ask, backTo, closeAllWindows, closeWindow as closeWin, closeWorkspace as closeWs, draft, forgetLastWindow, go, hasAgent, isBusy, lastWindow, moveWindow, noAgent, openDiff, closeDiff, pinDiff, diffId, diffLabel, diffTabs, goWhenShown, isDiff, setModes, startBranch, state, store, tilde, toast, viewOf } from "../store";
 import { pipelineTone } from "../gitlab";
 import { cls, layoutChar, modelName, tokens, worst } from "../util";
 import { DiffPane } from "./ChangesReview";
@@ -12,7 +12,7 @@ import { Conversation } from "./Conversation";
 import { ArrowDown, ArrowUp, Bot, Check, Hand, Done, More, Branch, Chat, External, File, FileDiff, Layers, Maximize, Minimize, Minus, PanelRight, Pipeline, Plus, Refresh, Rename, Terminal as TermIcon, Trash, Undo, X } from "./icons";
 import { Badge, Button, Edge, Empty, IconButton, MenuButton, Spinner, StatusDot, StatusPill, WindowIcon, kindIcon, SectionTitle, Resizer } from "./ui";
 import { focus, panelFiles, panelWidth, setPanelFiles, showNav, showPanel, toggleFocus, togglePanel } from "../layout";
-import { agentView, lastAgentView, setLastAgentView, tabsMode } from "../settings";
+import { setLastAgentView, tabsMode } from "../settings";
 
 const Terminal = lazy(() => import("./Terminal").then((m) => ({ default: m.Terminal })));
 
@@ -713,8 +713,7 @@ export function WorkspaceView(p: { name: string; window: string | null }) {
   const mode = () => {
     const w = shown();
     if (!w || w.kind !== "agent") return "terminal";
-    const v = agentView();
-    return modes()[w.id] ?? (v === "last" ? lastAgentView() : v);
+    return viewOf(w.id);
   };
   const setMode = (m: "chat" | "terminal", picked = true) => {
     const w = shown();
@@ -731,9 +730,7 @@ export function WorkspaceView(p: { name: string; window: string | null }) {
 
   const open = (kind: "agent" | "shell") =>
     act({ type: "new_window", workspace: p.name, kind }, { key: `new:${kind}`, quiet: true }).then((r) => {
-      if (r.ok && r.window) {
-        go({ view: "workspace", name: p.name, window: r.window });
-      }
+      if (r.ok && r.window) return goWhenShown(p.name, r.window);
     });
 
   const closeWindow = (win: Win) => {
@@ -1091,7 +1088,23 @@ export function WorkspaceView(p: { name: string; window: string | null }) {
                       {(a) => <PermissionBar agent={a()} />}
                     </Show>
                     <div class="min-h-0 flex-1">
-                      <Show when={mode() === "chat" && agentOf(win())} fallback={<Terminal window={win().id} focus={!onDiff()} />}>
+                      <Show
+                        when={mode() === "chat" && agentOf(win())}
+                        fallback={
+                          // A Claude shows in state once its SessionStart hook reports; until then its chat has nothing to show.
+                          <Show when={mode() === "chat" && state.agent.claude} fallback={<Terminal window={win().id} focus={!onDiff()} />}>
+                            <div class="grid h-full place-items-center">
+                              <div class="flex flex-col items-center gap-3 text-sm text-fg-3">
+                                <Spinner size={18} />
+                                <span>Starting {agentLabel()}…</span>
+                                <Button size="sm" variant="secondary" onClick={() => setMode("terminal")}>
+                                  Show the terminal
+                                </Button>
+                              </div>
+                            </div>
+                          </Show>
+                        }
+                      >
                         {(a) => <Conversation agent={a()} />}
                       </Show>
                     </div>

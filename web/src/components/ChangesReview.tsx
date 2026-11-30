@@ -1,7 +1,7 @@
 import { For, Show, createEffect, createMemo, createResource, createSignal } from "solid-js";
 import { getJSON, type Agent, type Commit, type LineOp, type Win } from "../api";
 import { language } from "../highlight";
-import { act, agentRoute, ask as confirm, diffId, diffView, editorsOf, go, isBusy, pinDiff, returnTo, setDiffView, setModes, state, toast, type DiffTarget } from "../store";
+import { act, agentRoute, ask as confirm, diffId, diffView, editorsOf, go, isBusy, goWhenShown, pinDiff, returnTo, setDiffView, setDraft, state, viewOf, toast, type DiffTarget } from "../store";
 import { alive, cls } from "../util";
 import { parseUnified, type DiffFile } from "./Diff";
 import { Code, FileDiff, Minus, Plus, Refresh, Sparkles, Undo, X } from "./icons";
@@ -12,10 +12,10 @@ import { Ago, Button, IconButton, MenuButton, Spinner } from "./ui";
 /** A question waiting for the Claude that is starting in this window. */
 const [pending, setPending] = createSignal<{ window: string; text: string } | null>(null);
 
-/** Type text in the agent's input, unsent, and show its terminal so you can go on writing. */
+/** Put text in the agent's input, unsent: the chat's reply box, or its terminal, as its window shows. */
 export function typeTo(a: Agent, text: string) {
-  void act({ type: "type", agent: a.key, text }, { quiet: true });
-  if (a.window) setModes((m) => ({ ...m, [a.window!]: "terminal" }));
+  if (a.window && viewOf(a.window) === "chat") setDraft({ agent: a.key, text });
+  else void act({ type: "type", agent: a.key, text }, { quiet: true });
   setDiffView(null);
   go(agentRoute(a));
 }
@@ -31,13 +31,16 @@ export const canStart = (d: DiffTarget) => state.workspaces.some((w) => w.name =
 export function ask(d: DiffTarget, text: string, fresh: boolean) {
   const a = fresh ? undefined : askable(d);
   if (a) return typeTo(a, text);
-  if (!canStart(d)) return;
-  void act({ type: "new_window", workspace: d.workspace, kind: "agent" }, { key: `new:agent` }).then((r) => {
-    if (!r.ok || !r.window) return;
-    setPending({ window: r.window, text });
-    setDiffView(null);
-    go({ view: "workspace", name: d.workspace, window: r.window });
-  });
+  if (canStart(d)) void askNew(d.workspace, text);
+}
+
+/** Start a Claude in the workspace and put text in its input, unsent, once it is ready. */
+export async function askNew(workspace: string, text: string) {
+  const r = await act({ type: "new_window", workspace, kind: "agent" }, { key: `new:agent` });
+  if (!r.ok || !r.window) return;
+  setPending({ window: r.window, text });
+  await goWhenShown(workspace, r.window);
+  setDiffView(null);
 }
 
 /** Open the file in $EDITOR in the workspace, at line, and show that window. Closing it comes back to this diff. */

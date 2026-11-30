@@ -1,10 +1,11 @@
 import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, type JSX } from "solid-js";
 import { Portal } from "solid-js/web";
 import { getJSON, type Branches, type Commit, type Workspace } from "../api";
-import { act, agentLabel, ask, copy, go, hasAgent, openDiff, toast } from "../store";
+import { act, agentLabel, ask, copy, hasAgent, openDiff, toast } from "../store";
 import { COLORS, emptyGraph, graph, type GraphRow, type GraphState } from "../graph";
 import { cls } from "../util";
 import { ArrowDown, ArrowUp, Branch, Check, Chevron, ChevronDown, Copy, FileDiff, Menu, Refresh, Rename, Search, Sparkles, Trash, Undo, X } from "./icons";
+import { askNew } from "./ChangesReview";
 import { Ago, SectionTitle, Spinner } from "./ui";
 
 const PAGE = 50;
@@ -293,10 +294,9 @@ export function Commits(p: { ws: Workspace }) {
   };
   const show = (c: Commit, file: string | null, preview = true) => openDiff({ workspace: p.ws.name, path: p.ws.path, file, title: c.title, commit: c }, preview);
   // One line, so an agent that gets it typed in does not send it early.
-  const review = async (c: Commit) => {
+  const review = (c: Commit) => {
     const prompt = `Review commit ${c.short} "${c.title}" by ${c.author}. See the change with \`git show ${c.sha}\`. Look for bugs, risky changes and missing tests. Do not change any files: the working tree may hold my own uncommitted work.`;
-    const r = await act({ type: "new_agent", path: p.ws.path, prompt }, { key: `review-commit:${c.sha}` });
-    if (r.ok && r.workspace && r.window) go({ view: "workspace", name: r.workspace, window: r.window });
+    void askNew(p.ws.name, prompt);
   };
   const drop = (c: Commit, keep: boolean) => {
     // Unknown while searching: the list then skips commits.
