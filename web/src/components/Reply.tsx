@@ -124,12 +124,16 @@ export function Reply(p: { agent: Agent; placeholder?: string; ref?: (el: HTMLTe
     area.style.height = "auto";
     area.style.height = `${Math.min(area.scrollHeight, 160)}px`;
   };
+  // on() with defer gives no previous key on the first change, so keep it here.
+  let shownKey = p.agent.key;
   createEffect(
     on(
       () => p.agent.key,
-      (k, prev) => {
+      (k) => {
+        const prev = shownKey;
+        shownKey = k;
         // A new agent is keyed by its window until its session starts; keep what was typed meanwhile.
-        if (prev?.startsWith("window:") && !loadDraft(k)) {
+        if (prev.startsWith("window:") && !loadDraft(k)) {
           saveDraft(k, loadDraft(prev));
           saveDraft(prev, "");
         }
