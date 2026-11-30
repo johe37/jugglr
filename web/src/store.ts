@@ -168,7 +168,8 @@ export function isBusy(key: string) {
 
 export async function act(action: Action, opts: { key?: string; quiet?: boolean } = {}): Promise<ActionResult> {
   const key = opts.key ?? JSON.stringify(action);
-  if (busy().has(key)) return { ok: false };
+  // Untracked, so an effect that acts does not run again each time busy changes.
+  if (untrack(busy).has(key)) return { ok: false };
   setBusy((b) => new Set(b).add(key));
   try {
     const r = await post(action);
