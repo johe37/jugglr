@@ -12,7 +12,8 @@ import { Chat, Check, ChevronDown, Rename, Juggle, Trash, X } from "./icons";
 import { Markdown } from "./Markdown";
 import { Steps } from "./OpenButton";
 import { ReviewDiff } from "./ReviewDiff";
-import { Badge, Button, IconButton, Spinner, Ago } from "./ui";
+import { Badge, Button, IconButton, Spinner, Ago, Resizer } from "./ui";
+import { resizable } from "../layout";
 
 export type DetailTab = "overview" | "commits" | "changes" | "pipeline";
 
@@ -154,6 +155,8 @@ function commentFrom(m: Mr, text: string) {
   else setFinishReq({ mr: m.key, text });
 }
 
+const chatWidth = resizable("review-chat-width", 544, 320, 960);
+
 export function ReviewChat(p: { mr: Mr }) {
   const agent = () => reviewAgent(p.mr);
   createEffect(() => {
@@ -166,7 +169,11 @@ export function ReviewChat(p: { mr: Mr }) {
   });
   const starting = () => pendingAsk()?.mr === p.mr.key || isBusy(`checkout:${p.mr.key}`);
   return (
-    <aside class="fixed inset-0 z-40 flex min-h-0 flex-col bg-panel lg:static lg:z-auto lg:w-[30rem] lg:shrink-0 lg:border-l lg:border-line xl:w-[34rem]">
+    <aside
+      class="fixed inset-0 z-40 flex min-h-0 flex-col bg-panel lg:relative lg:inset-auto lg:z-auto lg:w-[var(--chat-w)] lg:shrink-0 lg:border-l lg:border-line"
+      style={{ "--chat-w": `${chatWidth.width()}px` }}
+    >
+      <Resizer size={chatWidth} side="left" label="Side panel width" class="hidden lg:block" />
       <header class="flex items-center gap-2 border-b border-line px-4 py-2.5">
         <Juggle size={14} class="text-accent" />
         <span class="truncate text-base font-medium text-fg">{isReview(p.mr) ? "Pair review" : agentLabel()} on !{p.mr.iid}</span>
