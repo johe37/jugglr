@@ -34,6 +34,7 @@ const BUILTIN: &[(&str, &str)] = &[
     ("usage", "Show plan usage"),
     ("rewind", "Go back to an earlier point in the conversation"),
     ("export", "Export the conversation"),
+    ("skills", "Pick a skill to run"),
 ];
 
 fn agent_path(hub: &Hub, key: Option<&String>) -> Option<String> {
@@ -85,35 +86,72 @@ fn list(dir: &Path) -> Vec<Value> {
     out.into_iter().map(|(d, n)| json!({"name": n, "dir": d})).collect()
 }
 
+/// One slash command: its name, description, kind (builtin, command or skill) and where it comes from.
+type Entry = (String, String, &'static str, String);
+
 fn commands(path: &Path) -> Vec<Value> {
-    let mut out: Vec<(String, String)> = BUILTIN.iter().map(|(n, d)| (n.to_string(), d.to_string())).collect();
-    let roots = [home().join(".claude"), path.join(".claude")];
-    for root in &roots {
-        command_files(&root.join("commands"), "", &mut out);
-        for dir in std::fs::read_dir(root.join("skills")).into_iter().flatten().flatten() {
-            let file = dir.path().join("SKILL.md");
-            if let Ok(text) = std::fs::read_to_string(&file) {
-                out.push((dir.file_name().to_string_lossy().into_owned(), description(&text)));
-            }
-        }
+    let mut out: Vec<Entry> = BUILTIN.iter().map(|(n, d)| (n.to_string(), d.to_string(), "builtin", String::new())).collect();
+    for (root, source) in [(home().join(".claude"), "personal"), (path.join(".claude"), "project")] {
+        command_files(&root.join("commands"), "", source, &mut out);
+        skill_dirs(&root.join("skills"), "", source, &mut out);
+    }
+    for (name, dir) in plugins(path) {
+        command_files(&dir.join("commands"), &format!("{name}:"), &name, &mut out);
+        skill_dirs(&dir.join("skills"), &format!("{name}:"), &name, &mut out);
     }
     // A project command with the same name as a personal one wins.
     let mut seen = std::collections::HashSet::new();
-    let mut list: Vec<Value> = out.into_iter().rev().filter(|(n, _)| seen.insert(n.clone())).map(|(n, d)| json!({"name": n, "description": d})).collect();
+    let mut list: Vec<Value> = out
+        .into_iter()
+        .rev()
+        .filter(|(n, ..)| seen.insert(n.clone()))
+        .map(|(n, d, k, s)| json!({"name": n, "description": d, "kind": k, "source": s}))
+        .collect();
     list.reverse();
     list
 }
 
+fn skill_dirs(dir: &Path, prefix: &str, source: &str, out: &mut Vec<Entry>) {
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        if let Ok(text) = std::fs::read_to_string(e.path().join("SKILL.md")) {
+            out.push((format!("{prefix}{}", e.file_name().to_string_lossy()), description(&text), "skill", source.to_string()));
+        }
+    }
+}
+
+/// Installed plugins that apply in this directory and are not turned off, as (name, install directory).
+fn plugins(path: &Path) -> Vec<(String, PathBuf)> {
+    let read = |p: PathBuf| std::fs::read_to_string(p).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).unwrap_or_default();
+    let installed = read(home().join(".claude/plugins/installed_plugins.json"));
+    let settings = [read(home().join(".claude/settings.json")), read(path.join(".claude/settings.json")), read(path.join(".claude/settings.local.json"))];
+    installed_plugins(&installed, &settings, path)
+}
+
+fn installed_plugins(installed: &Value, settings: &[Value], path: &Path) -> Vec<(String, PathBuf)> {
+    let mut out = vec![];
+    for (id, installs) in installed["plugins"].as_object().into_iter().flatten() {
+        // The last settings file that names the plugin decides.
+        if settings.iter().rev().find_map(|s| s["enabledPlugins"][id].as_bool()) == Some(false) {
+            continue;
+        }
+        let here = installs.as_array().into_iter().flatten().find(|i| i["projectPath"].as_str().is_none_or(|p| path.starts_with(p)));
+        if let Some(dir) = here.and_then(|i| i["installPath"].as_str()) {
+            out.push((id.split('@').next().unwrap_or(id).to_string(), PathBuf::from(dir)));
+        }
+    }
+    out
+}
+
 /// A command in a subdirectory gets the directory as a prefix, as in `/frontend:test`.
-fn command_files(dir: &Path, prefix: &str, out: &mut Vec<(String, String)>) {
+fn command_files(dir: &Path, prefix: &str, source: &str, out: &mut Vec<Entry>) {
     for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
         let p = e.path();
         let name = e.file_name().to_string_lossy().into_owned();
         if p.is_dir() {
-            command_files(&p, &format!("{prefix}{name}:"), out);
+            command_files(&p, &format!("{prefix}{name}:"), source, out);
         } else if let Some(stem) = name.strip_suffix(".md") {
             let text = std::fs::read_to_string(&p).unwrap_or_default();
-            out.push((format!("{prefix}{stem}"), description(&text)));
+            out.push((format!("{prefix}{stem}"), description(&text), "command", source.to_string()));
         }
     }
 }
@@ -206,5 +244,19 @@ mod tests {
         assert_eq!(description("---\nname: x\ndescription: \"Run the tests\"\n---\nBody"), "Run the tests");
         assert_eq!(description("---\nname: x\n---\n\n# Deploy the app\n"), "Deploy the app");
         assert_eq!(description("Plain text"), "Plain text");
+    }
+
+    #[test]
+    fn finds_plugins_that_apply_here() {
+        let installed = json!({"plugins": {
+            "a@m": [{"scope": "user", "installPath": "/p/a"}],
+            "b@m": [{"scope": "project", "projectPath": "/other", "installPath": "/p/b"}],
+            "c@m": [{"scope": "project", "projectPath": "/repo", "installPath": "/p/c"}],
+            "d@m": [{"scope": "user", "installPath": "/p/d"}],
+        }});
+        let settings = [json!({"enabledPlugins": {"d@m": true}}), json!({"enabledPlugins": {"d@m": false}})];
+        let mut found = installed_plugins(&installed, &settings, Path::new("/repo/sub"));
+        found.sort();
+        assert_eq!(found, vec![("a".into(), PathBuf::from("/p/a")), ("c".into(), PathBuf::from("/p/c"))]);
     }
 }

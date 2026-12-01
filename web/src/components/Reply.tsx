@@ -6,10 +6,11 @@ import { heard, listening, toggleVoice, voiceAgent, voiceSupported } from "../vo
 import { ImagePlus, Mic, Send } from "./icons";
 import { Spinner } from "./ui";
 
-type Completions = { commands: { name: string; description: string }[]; files: string[] };
+type Command = { name: string; description: string; kind: "builtin" | "command" | "skill"; source: string };
+type Completions = { commands: Command[]; files: string[] };
 type Token = { kind: "/" | "@"; start: number; query: string };
 /** A directory goes on completing into itself; a file ends the word. */
-type Item = { value: string; label: string; detail: string; dir?: boolean; send?: boolean };
+type Item = { value: string; label: string; detail: string; dir?: boolean; send?: boolean; fill?: boolean };
 type Entries = { dir: string; entries: { name: string; dir: boolean }[] };
 
 const lists = new Map<string, { at: number; data: Promise<Completions> }>();
@@ -159,12 +160,20 @@ export function Reply(p: { agent: Agent; placeholder?: string; ref?: (el: HTMLTe
   const [data, setData] = createSignal<Completions | null>(null);
   const [listing, setListing] = createSignal<Entries | null>(null);
   const [sel, setSel] = createSignal(0);
-  const [picking, setPicking] = createSignal(false);
-  const pickModel = () => {
+  /** A list the box shows in place of completions, for a command Claude Code answers with a menu in its terminal. */
+  const [picking, setPicking] = createSignal<"model" | "skills" | null>(null);
+  const pick = (what: "model" | "skills") => {
     replace(0, area.value.length, "");
     setTok(null);
     setSel(0);
-    setPicking(true);
+    setPicking(what);
+    if (what !== "skills") return;
+    void completions(p.agent.key).then((d) => {
+      setData(d);
+      if (d.commands.some((c) => c.kind === "skill")) return;
+      setPicking(null);
+      toast("No skills found for this agent");
+    });
   };
   // Escape closes the list until the caret leaves the word.
   let dismissed = -1;
@@ -179,8 +188,12 @@ export function Reply(p: { agent: Agent; placeholder?: string; ref?: (el: HTMLTe
     else if (open) void completions(p.agent.key).then(setData);
   };
   const items = createMemo((): Item[] => {
-    if (picking())
+    if (picking() === "model")
       return MODELS.map((m) => ({ value: `/model ${m.arg}`, label: m.label, detail: modelName(p.agent.model) === m.label ? "current" : `/model ${m.arg}`, send: true }));
+    if (picking() === "skills")
+      return (data()?.commands ?? [])
+        .filter((c) => c.kind === "skill")
+        .map((c) => ({ value: `/${c.name}`, label: `/${c.name}`, detail: `${c.source} · ${c.description}`, fill: true }));
     const t = tok();
     if (!t) return [];
     const path = t.kind === "@" ? pathParts(t.query) : null;
@@ -204,11 +217,18 @@ export function Reply(p: { agent: Agent; placeholder?: string; ref?: (el: HTMLTe
   };
   const accept = (it: Item) => {
     if (it.send) {
-      setPicking(false);
+      setPicking(null);
       void send(it.value);
       return;
     }
-    if (it.value === "/model") return pickModel();
+    if (it.fill) {
+      setPicking(null);
+      replace(0, area.value.length, `${it.value} `);
+      area.focus();
+      return;
+    }
+    if (it.value === "/model") return pick("model");
+    if (it.value === "/skills") return pick("skills");
     const t = tok();
     if (!t) return;
     replace(t.start, area.selectionStart, it.dir ? it.value : `${it.value} `);
@@ -242,7 +262,7 @@ export function Reply(p: { agent: Agent; placeholder?: string; ref?: (el: HTMLTe
   const send = async (command?: string) => {
     const t = command ?? text().trim();
     if (!t || uploading()) return;
-    if (t === "/model") return pickModel();
+    if (t === "/model" || t === "/skills") return pick(t === "/model" ? "model" : "skills");
     // Clear the box at once; the text comes back if the agent did not get it.
     const id = markSent(p.agent.key, t);
     setText("");
@@ -278,7 +298,7 @@ export function Reply(p: { agent: Agent; placeholder?: string; ref?: (el: HTMLTe
         e.preventDefault();
         if (tok()) dismissed = tok()!.start;
         setTok(null);
-        setPicking(false);
+        setPicking(null);
         return;
       }
     }
@@ -343,14 +363,14 @@ export function Reply(p: { agent: Agent; placeholder?: string; ref?: (el: HTMLTe
         placeholder={!p.agent.reachable ? "This agent cannot get input from here" : voice() ? (listening() ? heard() || "Listening…" : "Voice on: waiting for Claude…") : (p.placeholder ?? `Reply to ${p.agent.name}…`)}
         class="max-h-40 min-h-[26px] flex-1 resize-none bg-transparent py-[3px] text-base text-fg outline-none placeholder:text-fg-3"
         onInput={(e) => {
-          setPicking(false);
+          setPicking(null);
           setText(e.currentTarget.value);
           fit();
           check();
         }}
         onClick={check}
         onKeyUp={(e) => (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "Home" || e.key === "End") && check()}
-        onBlur={() => (setTok(null), setPicking(false))}
+        onBlur={() => (setTok(null), setPicking(null))}
         onPaste={(e) => {
           const files = [...(e.clipboardData?.files ?? [])];
           if (files.some((f) => f.type.startsWith("image/"))) {
