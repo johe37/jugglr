@@ -326,6 +326,7 @@ export type LineOp = "stage" | "unstage" | "discard";
 export type Action =
   | { type: "approve"; agent: string; pending_tool?: PendingTool | null }
   | { type: "deny"; agent: string; pending_tool?: PendingTool | null }
+  | { type: "answer"; agent: string; pending_tool: PendingTool; picks: number[][] }
   | { type: "reply"; agent: string; text: string }
   | { type: "type"; agent: string; text: string }
   | { type: "interrupt"; agent: string }

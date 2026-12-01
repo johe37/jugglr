@@ -1,7 +1,7 @@
 //! What the page can ask the hub to do. Each action runs on a blocking thread.
 
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use super::Hub;
 use super::model::{issue_key, mr_key, mr_workspace};
@@ -26,6 +26,8 @@ pub enum Action {
         #[serde(default)]
         pending_tool: Option<serde_json::Value>,
     },
+    /// Pick options in each question of the agent's AskUserQuestion dialog, by their numbers from 1.
+    Answer { agent: String, pending_tool: Option<serde_json::Value>, picks: Vec<Vec<u8>> },
     Reply { agent: String, text: String },
     /// Type text into the agent's input without sending it.
     Type { agent: String, text: String },
@@ -174,6 +176,37 @@ fn asks_for(a: &Agent, seen: &serde_json::Value) -> bool {
     }
 }
 
+/// The keys that answer Claude Code's AskUserQuestion dialog. A number picks a single-select option and moves on;
+/// in a multi-select it toggles one, and Tab walks down to the Next/Submit button, staying there once on it.
+/// More than one question, or a multi-select, ends on a review whose focused "Submit answers" takes Enter;
+/// an Enter with no review left lands in Claude's empty prompt, which ignores it.
+fn answer_keys(questions: &[Value], picks: &[Vec<u8>]) -> Result<Vec<String>, String> {
+    if questions.len() != picks.len() {
+        return Err("The questions changed; answer them again".into());
+    }
+    let mut keys = Vec::new();
+    for (q, p) in questions.iter().zip(picks) {
+        let options = q["options"].as_array().map_or(0, Vec::len);
+        if p.is_empty() || p.iter().any(|&n| n == 0 || n as usize > options.min(9)) {
+            return Err("Pick an option for each question".into());
+        }
+        let multi = q["multiSelect"].as_bool().unwrap_or(false);
+        if !multi && p.len() > 1 {
+            return Err("That question takes one answer".into());
+        }
+        keys.extend(p.iter().map(|n| n.to_string()));
+        if multi {
+            // Past the options and the Other row onto the button.
+            keys.extend(std::iter::repeat_n("Tab".to_string(), options + 2));
+            keys.push("Enter".into());
+        }
+    }
+    if questions.len() > 1 || keys.last().is_some_and(|k| k == "Enter") {
+        keys.push("Enter".into());
+    }
+    Ok(keys)
+}
+
 fn target(a: &Agent) -> Result<(String, String), String> {
     a.target.clone().ok_or_else(|| "The hub does not know where this agent reads its input".to_string())
 }
@@ -315,10 +348,12 @@ fn forget_gitlab(hub: &Hub, path: Option<&str>) {
 
 pub fn run(hub: &Hub, action: Action) -> Result<Done, String> {
     match action {
-        Action::Approve { agent: key, .. } | Action::Deny { agent: key, .. } if !agent(hub, &key)?.needs_permission() => {
+        Action::Approve { agent: key, .. } | Action::Deny { agent: key, .. } | Action::Answer { agent: key, .. } if !agent(hub, &key)?.needs_permission() => {
             Err("This agent no longer asks for permission".into())
         }
-        Action::Approve { agent: key, pending_tool: Some(seen) } | Action::Deny { agent: key, pending_tool: Some(seen) }
+        Action::Approve { agent: key, pending_tool: Some(seen) }
+        | Action::Deny { agent: key, pending_tool: Some(seen) }
+        | Action::Answer { agent: key, pending_tool: Some(seen), .. }
             if !asks_for(&agent(hub, &key)?, &seen) =>
         {
             Err("The agent asks for something else now".into())
@@ -335,6 +370,23 @@ pub fn run(hub: &Hub, action: Action) -> Result<Done, String> {
             let (sock, pane) = target(&a)?;
             tmux::send_key(&sock, &pane, "Escape")?;
             Ok(said(format!("Denied → {}", a.title())))
+        }
+        Action::Answer { agent: key, picks, .. } => {
+            let a = agent(hub, &key)?;
+            let questions = a.session.as_ref().and_then(|s| s.pending_tool.as_ref()).map(|t| t["input"]["questions"].clone()).unwrap_or_default();
+            let questions = questions.as_array().ok_or("The agent asks no questions now")?;
+            let keys = answer_keys(questions, &picks)?;
+            let (sock, pane) = target(&a)?;
+            for k in keys {
+                if k.chars().all(|c| c.is_ascii_digit()) {
+                    tmux::type_text(&sock, &pane, &k)?;
+                } else {
+                    tmux::send_key(&sock, &pane, &k)?;
+                }
+                // The dialog redraws after each key; one sent too soon can be lost.
+                std::thread::sleep(std::time::Duration::from_millis(150));
+            }
+            Ok(said(format!("Answered → {}", a.title())))
         }
         Action::Reply { agent: key, text } => {
             let a = agent(hub, &key)?;
@@ -890,5 +942,22 @@ pub fn run(hub: &Hub, action: Action) -> Result<Done, String> {
             let _ = hub.cmd.lock().unwrap().send(Cmd::ForgetInbox(Section::GitlabTodos));
             Ok(said(if id.is_some() { "Marked done" } else { "Marked all done" }))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keys_that_answer_the_question_dialog() {
+        let one = json!({"options": [{"label": "A"}, {"label": "B"}, {"label": "C"}]});
+        let many = json!({"multiSelect": true, "options": [{"label": "A"}, {"label": "B"}]});
+        assert_eq!(answer_keys(&[one.clone()], &[vec![2]]).unwrap(), ["2"]);
+        assert_eq!(answer_keys(&[one.clone(), one.clone()], &[vec![1], vec![3]]).unwrap(), ["1", "3", "Enter"]);
+        assert_eq!(answer_keys(&[many.clone()], &[vec![1, 2]]).unwrap(), ["1", "2", "Tab", "Tab", "Tab", "Tab", "Enter", "Enter"]);
+        assert!(answer_keys(&[one.clone()], &[vec![1, 2]]).is_err());
+        assert!(answer_keys(&[one.clone()], &[vec![4]]).is_err());
+        assert!(answer_keys(&[one, many], &[vec![1]]).is_err());
     }
 }

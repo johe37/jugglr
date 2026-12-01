@@ -5,6 +5,7 @@ import { MODELS, basename, cls, modelName, toolLine } from "../util";
 import { EditView, TurnChanges, change, isEdit, keep, type Change, type Owner, type Tool } from "./ChatEdits";
 import { Check, ChevronDown, Layers, Juggle, Stop, Trash, Wrench, X } from "./icons";
 import { Markdown } from "./Markdown";
+import { answerAction, questionsOf, type Question } from "../questions";
 import { Reply } from "./Reply";
 import { ToolDetail } from "./ToolCall";
 import { Button, ContextMeter, MenuButton, Spinner } from "./ui";
@@ -445,6 +446,71 @@ function WorkingBar(p: { agent: Agent; since: string | null; queued: number }) {
   );
 }
 
+/** Claude's AskUserQuestion dialog as choices: an option or your own text per question. */
+function Questions(p: { agent: Agent; questions: Question[] }) {
+  const [chosen, setChosen] = createSignal<string[][]>(p.questions.map(() => []));
+  const [other, setOther] = createSignal<string[]>(p.questions.map(() => ""));
+  const answers = () => chosen().map((c, i) => (other()[i].trim() ? [...c, other()[i].trim()] : c));
+  const pick = (i: number, label: string) =>
+    setChosen((all) => all.map((c, j) => (j !== i ? c : p.questions[i].multiSelect ? (c.includes(label) ? c.filter((l) => l !== label) : [...c, label]) : [label])));
+  const typeOther = (i: number, text: string) => {
+    setOther((all) => all.map((t, j) => (j === i ? text : t)));
+    if (!p.questions[i].multiSelect) setChosen((all) => all.map((c, j) => (j === i ? [] : c)));
+  };
+  const key = () => `answer:${p.agent.key}`;
+  const send = () => act(answerAction(p.agent.key, p.agent.pending_tool!, p.questions, answers()), { key: key() });
+  return (
+    <div class="flex flex-col gap-3">
+      <Index each={p.questions}>
+        {(q, i) => (
+          <fieldset class="flex flex-col gap-1">
+            <legend class="mb-1 text-sm text-fg">
+              <Show when={q().header}>
+                <span class="mr-2 rounded bg-hover px-1.5 py-0.5 text-xs text-fg-3">{q().header}</span>
+              </Show>
+              {q().question}
+            </legend>
+            <Index each={q().options}>
+              {(o) => (
+                <label class="flex cursor-pointer items-start gap-2 rounded-lg px-2 py-1 text-sm hover:bg-hover">
+                  <input
+                    type={q().multiSelect ? "checkbox" : "radio"}
+                    name={`q${i}`}
+                    class="mt-1"
+                    checked={chosen()[i].includes(o().label)}
+                    onChange={() => pick(i, o().label)}
+                  />
+                  <span>
+                    <span class="text-fg">{o().label}</span>
+                    <Show when={o().description}>
+                      <span class="block text-fg-3">{o().description}</span>
+                    </Show>
+                  </span>
+                </label>
+              )}
+            </Index>
+            <input
+              class="ml-2 rounded-lg border border-line bg-panel px-2 py-1 text-sm"
+              placeholder="Other…"
+              aria-label={`Other answer to ${q().question}`}
+              value={other()[i]}
+              onInput={(e) => typeOther(i, e.currentTarget.value)}
+            />
+          </fieldset>
+        )}
+      </Index>
+      <div class="flex gap-2">
+        <Button variant="approve" size="sm" disabled={!p.agent.reachable || answers().some((a) => !a.length)} loading={isBusy(key())} onClick={send}>
+          <Check size={14} stroke-width={2.25} /> Answer
+        </Button>
+        <Button size="sm" disabled={!p.agent.reachable} loading={isBusy(`deny:${p.agent.key}`)} onClick={() => act({ type: "deny", agent: p.agent.key, pending_tool: p.agent.pending_tool }, { key: `deny:${p.agent.key}` })}>
+          <X size={14} /> Skip
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 export function Composer(p: { agent: Agent; ref?: (el: HTMLTextAreaElement) => void; since?: string | null; queued?: number }) {
   const a = () => p.agent;
   return (
@@ -459,23 +525,32 @@ export function Composer(p: { agent: Agent; ref?: (el: HTMLTextAreaElement) => v
         <Show when={a().needs_permission}>
           <div class="mb-3 rounded-xl border border-waiting/40 bg-waiting-soft/50 p-3 animate-pop-in">
             <div class="mb-2 text-sm font-medium text-waiting">{a().message ?? "Claude asks for permission"}</div>
-            <Show when={a().pending_tool}>
-              {(t) => (
-                <div class="mb-3">
-                  <Show when={change({ kind: "tool", id: "pending", ts: "", summary: null, ...t() }, false)} fallback={<ToolDetail name={t().name} input={t().input} compact />}>
-                    {(c) => <EditView id={`pending:${a().key}`} agent={a()} change={c()} class="max-h-[40vh]" />}
+            <Show
+              when={questionsOf(a().pending_tool)}
+              fallback={
+                <>
+                  <Show when={a().pending_tool}>
+                    {(t) => (
+                      <div class="mb-3">
+                        <Show when={change({ kind: "tool", id: "pending", ts: "", summary: null, ...t() }, false)} fallback={<ToolDetail name={t().name} input={t().input} compact />}>
+                          {(c) => <EditView id={`pending:${a().key}`} agent={a()} change={c()} class="max-h-[40vh]" />}
+                        </Show>
+                      </div>
+                    )}
                   </Show>
-                </div>
-              )}
+                  <div class="flex gap-2">
+                    <Button variant="approve" size="sm" disabled={!a().reachable} loading={isBusy(`approve:${a().key}`)} onClick={() => act({ type: "approve", agent: a().key, pending_tool: a().pending_tool }, { key: `approve:${a().key}` })}>
+                      <Check size={14} stroke-width={2.25} /> Approve
+                    </Button>
+                    <Button size="sm" disabled={!a().reachable} loading={isBusy(`deny:${a().key}`)} onClick={() => act({ type: "deny", agent: a().key, pending_tool: a().pending_tool }, { key: `deny:${a().key}` })}>
+                      <X size={14} /> Deny
+                    </Button>
+                  </div>
+                </>
+              }
+            >
+              {(qs) => <Questions agent={a()} questions={qs()} />}
             </Show>
-            <div class="flex gap-2">
-              <Button variant="approve" size="sm" disabled={!a().reachable} loading={isBusy(`approve:${a().key}`)} onClick={() => act({ type: "approve", agent: a().key, pending_tool: a().pending_tool }, { key: `approve:${a().key}` })}>
-                <Check size={14} stroke-width={2.25} /> Approve
-              </Button>
-              <Button size="sm" disabled={!a().reachable} loading={isBusy(`deny:${a().key}`)} onClick={() => act({ type: "deny", agent: a().key, pending_tool: a().pending_tool }, { key: `deny:${a().key}` })}>
-                <X size={14} /> Deny
-              </Button>
-            </div>
           </div>
         </Show>
         <div class="flex items-end gap-2">
