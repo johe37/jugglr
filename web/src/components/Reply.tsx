@@ -109,7 +109,7 @@ async function upload(file: File): Promise<string> {
   return ((await r.json()) as { path: string }).path;
 }
 
-/** One line to the agent: Enter sends it, as if typed in its terminal. / completes commands, @ completes files. */
+/** A message to the agent: Enter sends it, as if typed in its terminal, Shift+Enter adds a line. / completes commands, @ completes files. */
 export function Reply(p: { agent: Agent; placeholder?: string; ref?: (el: HTMLTextAreaElement) => void; autofocus?: boolean; class?: string }) {
   const [text, setTextNow] = createSignal(loadDraft(p.agent.key));
   const setText = (v: string) => {

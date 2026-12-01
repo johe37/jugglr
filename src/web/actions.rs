@@ -292,14 +292,10 @@ fn editor_at(path: &str, line: Option<u32>) -> (String, bool) {
     (command, vim)
 }
 
-fn one_line(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
 /// Type prompt into the agent in window and send it, once the agent is ready to read it.
 fn send_when_ready(window: &str, prompt: &str) {
     let Ok(pane) = tmux::call(&["display-message", "-p", "-t", window, "#{pane_id}"]) else { return };
-    let text = one_line(prompt);
+    let text = prompt.trim().to_string();
     std::thread::spawn(move || {
         if tmux::wait_for_agent(&pane) {
             let _ = tmux::send_text(&tmux::socket_path(), &pane, &text);
@@ -419,8 +415,6 @@ pub fn run(hub: &Hub, action: Action) -> Result<Done, String> {
             if text.is_empty() {
                 return Err("Nothing to send".into());
             }
-            // A newline would send the prompt early in Claude Code; the page sends one paragraph.
-            let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
             // Text typed into the permission dialog would be lost: decline the tool first, then Claude reads the prompt.
             if a.needs_permission() {
                 tmux::send_key(&sock, &pane, "Escape")?;
@@ -432,12 +426,11 @@ pub fn run(hub: &Hub, action: Action) -> Result<Done, String> {
         Action::Type { agent: key, text } => {
             let a = agent(hub, &key)?;
             let (sock, pane) = target(&a)?;
-            // A newline would send the prompt in Claude Code.
-            let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+            let text = text.trim();
             if text.is_empty() {
                 return Err("Nothing to type".into());
             }
-            tmux::type_text(&sock, &pane, &format!("{text} "))?;
+            tmux::paste_text(&sock, &pane, &format!("{text} "))?;
             Ok(Done::default())
         }
         Action::Interrupt { agent: key } => {
@@ -582,7 +575,7 @@ pub fn run(hub: &Hub, action: Action) -> Result<Done, String> {
                         tmux::call(&["move-window", "-d", "-s", &spare, "-t", &format!("={session}:")])?;
                         tmux::call(&["rename-window", "-t", &spare, &tmux::literal(&name)])?;
                         let pane = tmux::call(&["display-message", "-p", "-t", &spare, "#{pane_id}"])?;
-                        tmux::send_text(&tmux::socket_path(), &pane, &one_line(p))?;
+                        tmux::send_text(&tmux::socket_path(), &pane, p.trim())?;
                         spare
                     }
                     None => {

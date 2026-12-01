@@ -857,9 +857,9 @@ fn on_socket(socket: &str, args: &[&str]) -> Result<(), String> {
     check(tmux_raw("-S", socket, &args))
 }
 
-/// Type text into a pane and press Enter, as if the user wrote it.
+/// Paste text into a pane and press Enter, as if the user wrote it.
 pub fn send_text(socket: &str, pane: &str, text: &str) -> Result<(), String> {
-    type_text(socket, pane, text)?;
+    paste_text(socket, pane, text)?;
     // Claude Code reads a burst of text as a paste and turns an Enter inside it into a newline; let the paste end first.
     std::thread::sleep(std::time::Duration::from_millis(150));
     on_socket(socket, &["send-keys", "-t", pane, "Enter"])
@@ -868,6 +868,24 @@ pub fn send_text(socket: &str, pane: &str, text: &str) -> Result<(), String> {
 /// Type text into a pane without pressing Enter.
 pub fn type_text(socket: &str, pane: &str, text: &str) -> Result<(), String> {
     on_socket(socket, &["send-keys", "-t", pane, "-l", "--", text])
+}
+
+/// Paste text into a pane as a bracketed paste, so newlines in it stay newlines instead of pressing Enter.
+pub fn paste_text(socket: &str, pane: &str, text: &str) -> Result<(), String> {
+    use std::io::Write;
+    use std::sync::atomic::{AtomicU32, Ordering};
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    let buffer = format!("jugglr-paste-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
+    let mut child = Command::new("timeout")
+        .args(["5", "tmux", "-S", socket, "load-buffer", "-b", &buffer, "-"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("tmux: {e}"))?;
+    child.stdin.take().unwrap().write_all(text.as_bytes()).map_err(|e| format!("tmux: {e}"))?;
+    check(child.wait_with_output().ok())?;
+    on_socket(socket, &["paste-buffer", "-p", "-d", "-b", &buffer, "-t", pane])
 }
 
 /// Put text in a tmux buffer and, through the terminal (OSC 52), in the system clipboard.
