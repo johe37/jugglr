@@ -446,13 +446,19 @@ function WorkingBar(p: { agent: Agent; since: string | null; queued: number }) {
   );
 }
 
-/** Claude's AskUserQuestion dialog as choices: an option or your own text per question. */
+/** Claude's AskUserQuestion dialog as choices, one question at a time like Claude Code: an option or your own text each. */
 export function Questions(p: { agent: Agent; questions: Question[] }) {
   const [chosen, setChosen] = createSignal<string[][]>(p.questions.map(() => []));
   const [other, setOther] = createSignal<string[]>(p.questions.map(() => ""));
+  const [step, setStep] = createSignal(0);
+  const last = () => step() === p.questions.length - 1;
   const answers = () => chosen().map((c, i) => (other()[i].trim() ? [...c, other()[i].trim()] : c));
-  const pick = (i: number, label: string) =>
-    setChosen((all) => all.map((c, j) => (j !== i ? c : p.questions[i].multiSelect ? (c.includes(label) ? c.filter((l) => l !== label) : [...c, label]) : [label])));
+  const answered = (i: number) => answers()[i].length > 0;
+  const pick = (i: number, label: string) => {
+    const multi = p.questions[i].multiSelect;
+    setChosen((all) => all.map((c, j) => (j !== i ? c : multi ? (c.includes(label) ? c.filter((l) => l !== label) : [...c, label]) : [label])));
+    if (!multi && !last()) setStep(i + 1);
+  };
   const typeOther = (i: number, text: string) => {
     setOther((all) => all.map((t, j) => (j === i ? text : t)));
     if (!p.questions[i].multiSelect) setChosen((all) => all.map((c, j) => (j === i ? [] : c)));
@@ -461,49 +467,88 @@ export function Questions(p: { agent: Agent; questions: Question[] }) {
   const send = () => act(answerAction(p.agent.key, p.agent.pending_tool!, p.questions, answers()), { key: key() });
   return (
     <div class="flex flex-col gap-3">
+      <Show when={p.questions.length > 1}>
+        <div class="flex flex-wrap gap-1" role="tablist">
+          <Index each={p.questions}>
+            {(q, i) => (
+              <button
+                role="tab"
+                aria-selected={step() === i}
+                class={cls("flex items-center gap-1 rounded-md px-2 py-0.5 text-xs", step() === i ? "bg-hover text-fg" : "text-fg-3 hover:text-fg")}
+                onClick={() => setStep(i)}
+              >
+                <Show when={answered(i)}>
+                  <Check size={12} stroke-width={2.25} />
+                </Show>
+                {q().header || `${i + 1}`}
+              </button>
+            )}
+          </Index>
+        </div>
+      </Show>
       <Index each={p.questions}>
         {(q, i) => (
-          <fieldset class="flex flex-col gap-1">
-            <legend class="mb-1 text-sm text-fg">
-              <Show when={q().header}>
-                <span class="mr-2 rounded bg-hover px-1.5 py-0.5 text-xs text-fg-3">{q().header}</span>
-              </Show>
-              {q().question}
-            </legend>
-            <Index each={q().options}>
-              {(o) => (
-                <label class="flex cursor-pointer items-start gap-2 rounded-lg px-2 py-1 text-sm hover:bg-hover">
-                  <input
-                    type={q().multiSelect ? "checkbox" : "radio"}
-                    name={`q${i}`}
-                    class="mt-1"
-                    checked={chosen()[i].includes(o().label)}
-                    onChange={() => pick(i, o().label)}
-                  />
-                  <span>
-                    <span class="text-fg">{o().label}</span>
-                    <Show when={o().description}>
-                      <span class="block text-fg-3">{o().description}</span>
-                    </Show>
+          <Show when={step() === i}>
+            <fieldset class="flex flex-col gap-1">
+              <legend class="mb-1 text-sm text-fg">
+                <Show when={p.questions.length > 1}>
+                  <span class="mr-2 text-xs text-fg-3">
+                    {i + 1}/{p.questions.length}
                   </span>
-                </label>
-              )}
-            </Index>
-            <input
-              class="ml-2 rounded-lg border border-line bg-panel px-2 py-1 text-sm"
-              placeholder="Other…"
-              aria-label={`Other answer to ${q().question}`}
-              value={other()[i]}
-              onInput={(e) => typeOther(i, e.currentTarget.value)}
-            />
-          </fieldset>
+                </Show>
+                {q().question}
+              </legend>
+              <div class="max-h-[40vh] overflow-y-auto">
+                <Index each={q().options}>
+                  {(o) => (
+                    <label class="flex cursor-pointer items-start gap-2 rounded-lg px-2 py-1 text-sm hover:bg-hover">
+                      <input
+                        type={q().multiSelect ? "checkbox" : "radio"}
+                        name={`q${i}`}
+                        class="mt-1"
+                        checked={chosen()[i].includes(o().label)}
+                        onChange={() => pick(i, o().label)}
+                      />
+                      <span>
+                        <span class="text-fg">{o().label}</span>
+                        <Show when={o().description}>
+                          <span class="block text-fg-3">{o().description}</span>
+                        </Show>
+                      </span>
+                    </label>
+                  )}
+                </Index>
+              </div>
+              <input
+                class="ml-2 rounded-lg border border-line bg-panel px-2 py-1 text-sm"
+                placeholder="Other…"
+                aria-label={`Other answer to ${q().question}`}
+                value={other()[i]}
+                onInput={(e) => typeOther(i, e.currentTarget.value)}
+              />
+            </fieldset>
+          </Show>
         )}
       </Index>
-      <div class="flex gap-2">
-        <Button variant="approve" size="sm" disabled={!p.agent.reachable || answers().some((a) => !a.length)} loading={isBusy(key())} onClick={send}>
-          <Check size={14} stroke-width={2.25} /> Answer
-        </Button>
-        <Button size="sm" disabled={!p.agent.reachable} loading={isBusy(`deny:${p.agent.key}`)} onClick={() => act({ type: "deny", agent: p.agent.key, pending_tool: p.agent.pending_tool }, { key: `deny:${p.agent.key}` })}>
+      <div class="flex flex-wrap gap-2">
+        <Show when={step() > 0}>
+          <Button size="sm" onClick={() => setStep(step() - 1)}>
+            Back
+          </Button>
+        </Show>
+        <Show
+          when={last()}
+          fallback={
+            <Button variant="primary" size="sm" disabled={!answered(step())} onClick={() => setStep(step() + 1)}>
+              Next
+            </Button>
+          }
+        >
+          <Button variant="approve" size="sm" disabled={!p.agent.reachable || answers().some((a) => !a.length)} loading={isBusy(key())} onClick={send}>
+            <Check size={14} stroke-width={2.25} /> Answer
+          </Button>
+        </Show>
+        <Button size="sm" variant="ghost" class="ml-auto" disabled={!p.agent.reachable} loading={isBusy(`deny:${p.agent.key}`)} onClick={() => act({ type: "deny", agent: p.agent.key, pending_tool: p.agent.pending_tool }, { key: `deny:${p.agent.key}` })}>
           <X size={14} /> Skip
         </Button>
       </div>
