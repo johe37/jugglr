@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 
 use jugglr_remote::{Connection, Dist, Event, Options, Ports};
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager, RunEvent, Url, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_opener::OpenerExt;
 
 struct Live {
@@ -25,6 +25,7 @@ struct Live {
 struct AppState {
     keys: keys::Keys,
     live: Mutex<HashMap<String, Live>>,
+    last_host_window: Mutex<Option<String>>,
     ports: Ports,
     dist: Dist,
     control_dir: PathBuf,
@@ -65,11 +66,29 @@ fn publish(app: &AppHandle) {
     let _ = app.emit_to("main", "hosts", host_list(app));
 }
 
+fn bring_forward(w: &WebviewWindow) {
+    let _ = w.show();
+    let _ = w.unminimize();
+    let _ = w.set_focus();
+}
+
 fn show_launcher(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
-        let _ = w.show();
-        let _ = w.unminimize();
-        let _ = w.set_focus();
+        bring_forward(&w);
+    }
+}
+
+/// A click on the Dock icon goes to the host window last used, and to the launcher only when
+/// no host window is open.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn reopen(app: &AppHandle) {
+    let last = app.state::<AppState>().last_host_window.lock().unwrap().clone();
+    let host = last
+        .and_then(|label| app.get_webview_window(&label))
+        .or_else(|| app.webview_windows().into_values().find(|w| w.label().starts_with("host-")));
+    match host {
+        Some(w) => bring_forward(&w),
+        None => show_launcher(app),
     }
 }
 
@@ -143,6 +162,11 @@ fn open_window(app: &AppHandle, host: &str, port: u16, url: &str) {
     match built {
         Ok(w) => {
             publish(app);
+            // Else the launcher comes forward with the host window each time the app is activated.
+            // Only macOS can bring it back: from the Dock or the menu.
+            if let (true, Some(main)) = (cfg!(target_os = "macos"), app.get_webview_window("main")) {
+                let _ = main.hide();
+            }
             let app = app.clone();
             let host = host.to_string();
             w.on_window_event(move |e| {
@@ -203,9 +227,7 @@ fn connect(app: AppHandle, host: String) -> Result<(), String> {
 
 fn show_window(app: &AppHandle, port: u16) {
     if let Some(w) = app.get_webview_window(&window_label(port)) {
-        let _ = w.show();
-        let _ = w.unminimize();
-        let _ = w.set_focus();
+        bring_forward(&w);
     }
 }
 
@@ -264,6 +286,7 @@ fn main() {
             app.manage(AppState {
                 keys: keys::Keys::new(config.clone()),
                 live: Mutex::default(),
+                last_host_window: Mutex::default(),
                 ports: Ports::new(config.join("ports.json")),
                 dist: Dist { dir: dist_dir(app.handle()) },
                 control_dir: control_dir(),
@@ -272,7 +295,10 @@ fn main() {
             Ok(())
         })
         .on_window_event(|window, event| {
-            // On macOS the app lives on without windows; the Dock icon brings the launcher back.
+            if let (true, WindowEvent::Focused(true)) = (window.label().starts_with("host-"), event) {
+                *window.state::<AppState>().last_host_window.lock().unwrap() = Some(window.label().to_string());
+            }
+            // On macOS the app lives on without windows; the Dock icon or ⌘⇧H brings the launcher back.
             if let (true, "main", WindowEvent::CloseRequested { api, .. }) = (cfg!(target_os = "macos"), window.label(), event) {
                 api.prevent_close();
                 let _ = window.hide();
@@ -283,7 +309,7 @@ fn main() {
         .expect("cannot start jugglr");
     app.run(|app, event| match event {
         #[cfg(target_os = "macos")]
-        RunEvent::Reopen { .. } => show_launcher(app),
+        RunEvent::Reopen { .. } => reopen(app),
         RunEvent::Exit => {
             let state = app.state::<AppState>();
             for (_, l) in state.live.lock().unwrap().drain() {

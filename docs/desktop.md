@@ -44,6 +44,10 @@ When the connection drops, the window stays and the title says so. The app conne
 first after a second, then up to every 30 seconds. Close the window to disconnect. Workspaces
 and agents on the host keep running.
 
+The host list hides when a host window opens. A click on the Dock icon brings back the host
+window you used last. It shows the host list only when no host window is open; ⌘⇧H always
+shows it.
+
 ## Keys
 
 In the app, ⌘ shortcuts work everywhere: in the lists, in text boxes and in terminals. A
