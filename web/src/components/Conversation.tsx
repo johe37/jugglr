@@ -447,7 +447,7 @@ function WorkingBar(p: { agent: Agent; since: string | null; queued: number }) {
 }
 
 /** Claude's AskUserQuestion dialog as choices: an option or your own text per question. */
-function Questions(p: { agent: Agent; questions: Question[] }) {
+export function Questions(p: { agent: Agent; questions: Question[] }) {
   const [chosen, setChosen] = createSignal<string[][]>(p.questions.map(() => []));
   const [other, setOther] = createSignal<string[]>(p.questions.map(() => ""));
   const answers = () => chosen().map((c, i) => (other()[i].trim() ? [...c, other()[i].trim()] : c));

@@ -10,6 +10,7 @@ import { FilePane, FileTree, setFindFile, type Mark } from "./FileView";
 import { Commits, amendFor, setAmendFor } from "./Commits";
 import { Conversation } from "./Conversation";
 import { MemoryPanel } from "./Memory";
+import { questionsOf } from "../questions";
 import { AgentHistory, SessionPane, showAgentHistory } from "./AgentHistory";
 import { ArrowDown, ArrowUp, Bot, Check, Columns, Grip, Hand, Done, History, More, Branch, Chat, External, File, diffIcon, Layers, Maximize, Minimize, Minus, PanelRight, Pipeline, Plus, PopOut, Refresh, Rename, Terminal as TermIcon, Trash, Undo, X } from "./icons";
 import { Badge, Button, Edge, Empty, IconButton, MenuButton, Spinner, StatusPill, WindowIcon, kindIcon, SectionTitle, Resizer, type MenuItem } from "./ui";
@@ -29,19 +30,21 @@ function PermissionBar(p: { agent: Agent }) {
       <Hand size={14} class="shrink-0 text-waiting" />
       <span class="min-w-0 flex-1 truncate text-sm font-medium text-waiting">{a().message ?? "Claude asks for permission"}</span>
       <div class="flex gap-2">
-        <Button
-          variant="approve"
-          size="sm"
-          disabled={!a().reachable}
-          title={a().reachable ? undefined : "Answer it in its own terminal"}
-          loading={isBusy(`approve:${a().key}`)}
-          onClick={() => act({ type: "approve", agent: a().key, pending_tool: a().pending_tool }, { key: `approve:${a().key}` })}
-        >
-          <Check size={14} stroke-width={2.25} /> Approve
-        </Button>
-        <Button size="sm" disabled={!a().reachable} loading={isBusy(`deny:${a().key}`)} onClick={() => act({ type: "deny", agent: a().key, pending_tool: a().pending_tool }, { key: `deny:${a().key}` })}>
-          <X size={14} /> Deny
-        </Button>
+        <Show when={!questionsOf(a().pending_tool)} fallback={<span class="text-sm text-fg-3">Answer it in the terminal or the chat</span>}>
+          <Button
+            variant="approve"
+            size="sm"
+            disabled={!a().reachable}
+            title={a().reachable ? undefined : "Answer it in its own terminal"}
+            loading={isBusy(`approve:${a().key}`)}
+            onClick={() => act({ type: "approve", agent: a().key, pending_tool: a().pending_tool }, { key: `approve:${a().key}` })}
+          >
+            <Check size={14} stroke-width={2.25} /> Approve
+          </Button>
+          <Button size="sm" disabled={!a().reachable} loading={isBusy(`deny:${a().key}`)} onClick={() => act({ type: "deny", agent: a().key, pending_tool: a().pending_tool }, { key: `deny:${a().key}` })}>
+            <X size={14} /> Deny
+          </Button>
+        </Show>
       </div>
     </div>
   );

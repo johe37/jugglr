@@ -6,6 +6,8 @@ import { Branch, Check, Chevron, Done, Hand, X } from "./icons";
 import { Markdown } from "./Markdown";
 import { Reply } from "./Reply";
 import { ToolDetail } from "./ToolCall";
+import { Questions } from "./Conversation";
+import { questionsOf } from "../questions";
 import { Button, StatusPill, Ago } from "./ui";
 
 // The status pill already says this; only a specific message earns a line.
@@ -87,9 +89,13 @@ export function AgentCard(p: { agent: Agent; focused?: boolean; onFocus?: () => 
         }
       >
         <div class="mx-4 mt-2 rounded-xl border border-line bg-raised p-3">
-          <Show when={a().pending_tool} fallback={<div class="text-fg-3">{a().tool ?? "Claude asks to use a tool. Open the agent to see the dialog."}</div>}>
-            <div class="mb-2 flex items-center gap-2 font-mono text-sm text-fg-3">{a().pending_tool!.name}</div>
-            <ToolDetail name={a().pending_tool!.name} input={a().pending_tool!.input} compact />
+          <Show when={questionsOf(a().pending_tool)} fallback={
+            <Show when={a().pending_tool} fallback={<div class="text-fg-3">{a().tool ?? "Claude asks to use a tool. Open the agent to see the dialog."}</div>}>
+              <div class="mb-2 flex items-center gap-2 font-mono text-sm text-fg-3">{a().pending_tool!.name}</div>
+              <ToolDetail name={a().pending_tool!.name} input={a().pending_tool!.input} compact />
+            </Show>
+          }>
+            {(qs) => <Questions agent={a()} questions={qs()} />}
           </Show>
         </div>
       </Show>
@@ -106,12 +112,14 @@ export function AgentCard(p: { agent: Agent; focused?: boolean; onFocus?: () => 
             </>
           }
         >
-          <Button variant="approve" onClick={approve} disabled={!a().reachable} title={a().reachable ? undefined : "Answer it in its own terminal"} loading={isBusy(`approve:${a().key}`)} kbd={p.focused ? "a" : undefined}>
-            <Check size={15} stroke-width={2.25} /> Approve
-          </Button>
-          <Button variant="secondary" onClick={deny} disabled={!a().reachable} loading={isBusy(`deny:${a().key}`)} kbd={p.focused ? "d" : undefined}>
-            <X size={15} /> Deny
-          </Button>
+          <Show when={!questionsOf(a().pending_tool)}>
+            <Button variant="approve" onClick={approve} disabled={!a().reachable} title={a().reachable ? undefined : "Answer it in its own terminal"} loading={isBusy(`approve:${a().key}`)} kbd={p.focused ? "a" : undefined}>
+              <Check size={15} stroke-width={2.25} /> Approve
+            </Button>
+            <Button variant="secondary" onClick={deny} disabled={!a().reachable} loading={isBusy(`deny:${a().key}`)} kbd={p.focused ? "d" : undefined}>
+              <X size={15} /> Deny
+            </Button>
+          </Show>
           <Reply agent={a()} ref={p.replyRef} placeholder="Or tell Claude what to do instead…" class="min-w-[14rem] flex-1" />
         </Show>
       </footer>

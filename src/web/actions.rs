@@ -364,6 +364,10 @@ pub fn run(hub: &Hub, action: Action) -> Result<Done, String> {
         }
         Action::Approve { agent: key, .. } => {
             let a = agent(hub, &key)?;
+            // Enter would pick the first option for you.
+            if a.session.as_ref().and_then(|s| s.pending_tool.as_ref()).is_some_and(|t| t["name"] == "AskUserQuestion") {
+                return Err("Claude asks a question; pick an answer instead".into());
+            }
             let (sock, pane) = target(&a)?;
             // Enter takes the highlighted "Yes" in Claude Code's permission dialog.
             tmux::send_key(&sock, &pane, "Enter")?;
