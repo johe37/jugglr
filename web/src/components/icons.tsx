@@ -51,6 +51,7 @@ export const Monitor = icon(() => <><rect x="2" y="3" width="20" height="14" rx=
 export const Juggle = icon(() => <><circle cx="6" cy="16.5" r="3.5" fill="currentColor" /><circle cx="12.5" cy="6" r="3" /><circle cx="19" cy="14" r="2.5" /></>);
 export const Stop = icon(() => <rect x="6" y="6" width="12" height="12" rx="2" />);
 export const Play = icon(() => <path d="m6 3 14 9-14 9V3z" />);
+export const Download = icon(() => <><path d="M12 3v12" /><path d="m7 10 5 5 5-5" /><path d="M5 21h14" /></>);
 export const Trash = icon(() => <><path d="M3 6h18" /><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" /><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" /></>);
 export const External = icon(() => <><path d="M15 3h6v6" /><path d="M10 14 21 3" /><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" /></>);
 export const FileDiff = icon(() => <><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z" /><path d="M9 10h6M12 7v6M9 17h6" /></>);
@@ -70,7 +71,7 @@ export const Archive = icon(() => <><rect width="20" height="5" x="2" y="3" rx="
 export const Layers = icon(() => <><path d="m12 2 10 5-10 5L2 7l10-5Z" /><path d="m2 17 10 5 10-5" /><path d="m2 12 10 5 10-5" /></>);
 export const History = icon(() => <><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /><path d="M3 3v5h5" /><path d="M12 7v5l4 2" /></>);
 /** The icon of a diff tab: a diff, a file or an earlier session. */
-export const diffIcon = (d: { kind?: string }) => (d.kind === "file" ? File : d.kind === "session" ? History : FileDiff);
+export const diffIcon = (d: { kind?: string }) => (d.kind === "file" ? File : d.kind === "session" ? History : d.kind === "pipeline" || d.kind === "run" ? Pipeline : FileDiff);
 export const Undo = icon(() => <><path d="M9 14 4 9l5-5" /><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" /></>);
 export const More = icon(() => <><circle cx="5" cy="12" r="1" /><circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /></>);
 export const PanelLeft = icon(() => <><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M9 3v18" /></>);

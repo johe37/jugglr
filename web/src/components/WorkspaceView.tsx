@@ -13,6 +13,7 @@ import { Conversation } from "./Conversation";
 import { MemoryPanel } from "./Memory";
 import { questionsOf } from "../questions";
 import { AgentHistory, SessionPane, showAgentHistory } from "./AgentHistory";
+import { LocalPipelines, PipelinePane, RunPane, showPipelines } from "./LocalPipelines";
 import { Archive, ArrowDown, ArrowUp, Bot, Check, Columns, Grip, Hand, Done, History, More, Branch, Chat, External, File, diffIcon, Layers, Maximize, Minimize, Minus, PanelRight, Pipeline, Plus, PopOut, Refresh, Rename, Terminal as TermIcon, Trash, Undo, X } from "./icons";
 import { Badge, Button, Edge, Empty, IconButton, MenuButton, Spinner, StatusPill, WindowIcon, kindIcon, SectionTitle, Resizer, type MenuItem } from "./ui";
 import { focus, groupOf, movePanelTab, panelTab, panelTabs, panelWidth, pruneGroups, setPaneCommands, setPanelTab, showNav, splitWith, unsplit, updateGroup, type PanelTab, type SplitGroup, showPanel, toggleFocus, togglePanel } from "../layout";
@@ -201,7 +202,7 @@ function ChangeGroup(p: { ws: Workspace; side: "staged" | "unstaged"; files: Git
   );
 }
 
-const PANEL_TAB = { git: ["Git", Branch], files: ["Files", File], agents: ["Agents", History], memory: ["Memory", Bot] } as const satisfies Record<PanelTab, unknown>;
+const PANEL_TAB = { git: ["Git", Branch], files: ["Files", File], agents: ["Agents", History], memory: ["Memory", Bot], ci: ["Pipelines", Pipeline] } as const satisfies Record<PanelTab, unknown>;
 const [draggingTab, setDraggingTab] = createSignal<PanelTab | null>(null);
 
 function SidePanel(p: { ws: Workspace }) {
@@ -395,20 +396,22 @@ function SidePanel(p: { ws: Workspace }) {
       : staged()
         ? "Commit the staged changes"
         : "Commit all changes";
+  // A workspace without a CI config has no Pipelines tab; it shows Git instead.
+  const shownTab = (): PanelTab => (panelTab() === "ci" && !p.ws.ci ? "git" : panelTab());
   return (
     <aside class="relative flex h-full shrink-0 flex-col border-l border-line bg-panel" style={{ width: `${panelWidth.width()}px` }}>
       <Resizer size={panelWidth} side="left" label="Side panel width" />
       <div class="flex shrink-0 gap-1 border-b border-line px-3 py-1.5" role="tablist">
-        <For each={panelTabs()}>
+        <For each={panelTabs().filter((t) => t !== "ci" || p.ws.ci)}>
           {(tab) => (
             <button
               role="tab"
-              aria-selected={panelTab() === tab}
+              aria-selected={shownTab() === tab}
               draggable="true"
               title="Drag to reorder"
               class={cls(
                 "flex items-center gap-1.5 rounded-md px-2 py-1 text-sm",
-                panelTab() === tab ? "bg-hover text-fg" : "text-fg-3 hover:text-fg",
+                shownTab() === tab ? "bg-hover text-fg" : "text-fg-3 hover:text-fg",
                 draggingTab() === tab && "opacity-50",
               )}
               onClick={() => setPanelTab(tab)}
@@ -439,16 +442,19 @@ function SidePanel(p: { ws: Workspace }) {
         </For>
       </div>
       <div class="flex min-h-0 flex-1 flex-col overflow-y-auto">
-        <Show when={panelTab() === "files"}>
+        <Show when={shownTab() === "ci"}>
+          <LocalPipelines ws={p.ws} />
+        </Show>
+        <Show when={shownTab() === "files"}>
           <FileTree ws={p.ws} marks={marks()} />
         </Show>
-        <Show when={panelTab() === "agents"}>
+        <Show when={shownTab() === "agents"}>
           <AgentHistory ws={p.ws} />
         </Show>
-        <Show when={panelTab() === "memory"}>
+        <Show when={shownTab() === "memory"}>
           <MemoryPanel ws={p.ws} />
         </Show>
-        <Show when={panelTab() === "git"}>
+        <Show when={shownTab() === "git"}>
           <Show when={p.ws.mr}>
             {(mr) => (
               <section class="border-b border-line p-3">
@@ -1343,6 +1349,12 @@ export function WorkspaceView(p: { name: string; window: string | null }) {
       <Match when={d.kind === "session"}>
         <SessionPane target={d} onClose={() => closeDiffTab(diffId(d))} />
       </Match>
+      <Match when={d.kind === "pipeline"}>
+        <PipelinePane target={d} onClose={() => closeDiffTab(diffId(d))} />
+      </Match>
+      <Match when={d.kind === "run"}>
+        <RunPane target={d} onClose={() => closeDiffTab(diffId(d))} />
+      </Match>
     </Switch>
   );
   const dropZone = () => (
@@ -1465,6 +1477,7 @@ export function WorkspaceView(p: { name: string; window: string | null }) {
                 items={[
                   { label: "Rename", icon: <Rename size={14} />, run: () => setRenaming(true) },
                   { label: "Agents", icon: <History size={14} />, run: showAgentHistory },
+                  ...(ws()?.ci ? [{ label: "Local pipelines", icon: <Pipeline size={14} />, run: showPipelines }] : []),
                   { label: "Close all tabs", icon: <X size={14} />, run: () => { const w = ws(); if (w) closeAllWindows(w); } },
                   { label: "Close workspace", icon: <Trash size={14} />, danger: true, run: closeWorkspace },
                 ]}

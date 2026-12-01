@@ -148,6 +148,16 @@ pub enum Action {
     RunPipeline { mr: String },
     ReopenWorkspace { id: String },
     ForgetClosed { id: String },
+    /// Start a local pipeline with glci in the workspace's repo.
+    CiRun { workspace: String, options: crate::ci::RunOptions },
+    /// Stop a local pipeline, or one job of it.
+    CiStop { workspace: String, pipeline: u64, job: Option<String> },
+    /// Run the failed jobs of a local pipeline, or one job, again in a new pipeline.
+    CiRetry { workspace: String, pipeline: u64, job: Option<String> },
+    /// Delete the local pipelines of the workspace's repo, all but the newest `keep`.
+    CiClean { workspace: String, keep: u32 },
+    /// Delete one finished local pipeline.
+    CiDelete { workspace: String, pipeline: u64 },
 }
 
 #[derive(Deserialize, Clone, Copy)]
@@ -177,6 +187,8 @@ pub struct Done {
     pub workspace: Option<String>,
     pub window: Option<String>,
     pub path: Option<String>,
+    /// A local pipeline the action started.
+    pub pipeline: Option<u64>,
 }
 
 fn said(message: impl Into<String>) -> Done {
@@ -356,6 +368,10 @@ fn forget_git(hub: &Hub, path: &str) {
     let _ = hub.cmd.lock().unwrap().send(Cmd::ForgetGit(path.to_string()));
 }
 
+fn forget_ci(hub: &Hub, root: &str) {
+    let _ = hub.cmd.lock().unwrap().send(Cmd::ForgetCi(root.to_string()));
+}
+
 fn workspace_path(hub: &Hub, workspace: &str) -> Result<String, String> {
     hub.snapshot().workspaces.iter().find(|w| w.name == workspace).map(|w| w.path.clone()).ok_or_else(|| "This workspace is gone".into())
 }
@@ -500,7 +516,7 @@ pub fn run(hub: &Hub, action: Action) -> Result<Done, String> {
                 }
                 None => new_workspace(&a.path, "claude", Some(&command))?,
             };
-            Ok(Done { message: Some(format!("Resumed in {session}")), workspace: Some(session), window: w, path: None })
+            Ok(Done { message: Some(format!("Resumed in {session}")), workspace: Some(session), window: w, path: None, pipeline: None })
         }
         Action::ResumeSession { path, session, fork } => {
             let p = crate::past::find(&path, &session).ok_or("This session is no longer there")?;
@@ -516,7 +532,7 @@ pub fn run(hub: &Hub, action: Action) -> Result<Done, String> {
                 }
                 None => new_workspace(&p.cwd, "claude", Some(&command))?,
             };
-            Ok(Done { message: Some(if fork { format!("Forked into a new session in {ws}. The old session stays as it was") } else { format!("Resumed in {ws}") }), workspace: Some(ws), window: w, path: None })
+            Ok(Done { message: Some(if fork { format!("Forked into a new session in {ws}. The old session stays as it was") } else { format!("Resumed in {ws}") }), workspace: Some(ws), window: w, path: None, pipeline: None })
         }
         Action::CloseAgent { agent: key } => {
             let a = agent(hub, &key)?;
@@ -547,7 +563,7 @@ pub fn run(hub: &Hub, action: Action) -> Result<Done, String> {
             let ws = hub.snapshot().workspaces.iter().find(|w| w.name == workspace).cloned().ok_or("This workspace is gone")?;
             let kind = check_kind(&kind)?;
             let w = window(&ws.name, &ws.path, &crate::app::window_name(&kind), crate::app::window_command(&kind).as_deref())?;
-            Ok(Done { message: None, workspace: Some(ws.name), window: Some(w), path: None })
+            Ok(Done { message: None, workspace: Some(ws.name), window: Some(w), path: None, pipeline: None })
         }
         Action::OpenFile { workspace, file, line } => {
             let ws = hub.snapshot().workspaces.iter().find(|w| w.name == workspace).cloned().ok_or("This workspace is gone")?;
@@ -562,7 +578,7 @@ pub fn run(hub: &Hub, action: Action) -> Result<Done, String> {
             if titled {
                 tmux::name_after_title(&w);
             }
-            Ok(Done { message: None, workspace: Some(ws.name), window: Some(w), path: None })
+            Ok(Done { message: None, workspace: Some(ws.name), window: Some(w), path: None, pipeline: None })
         }
         Action::SaveMemory { workspace, file, old, text } => {
             let ws = hub.snapshot().workspaces.iter().find(|w| w.name == workspace).cloned().ok_or("This workspace is gone")?;
@@ -580,7 +596,7 @@ pub fn run(hub: &Hub, action: Action) -> Result<Done, String> {
             if titled {
                 tmux::name_after_title(&w);
             }
-            Ok(Done { message: None, workspace: Some(ws.name), window: Some(w), path: None })
+            Ok(Done { message: None, workspace: Some(ws.name), window: Some(w), path: None, pipeline: None })
         }
         Action::NewAgent { path, prompt } => {
             let (command, name, label) = (crate::agent::command(), crate::agent::name(), crate::agent::label());
@@ -601,7 +617,7 @@ pub fn run(hub: &Hub, action: Action) -> Result<Done, String> {
                 if let (Some(p), Some(w), false) = (&prompt, &w, claude) {
                     send_when_ready(w, p);
                 }
-                return Ok(Done { message: Some(message(&session)), workspace: Some(session), window: w, path: Some(path) });
+                return Ok(Done { message: Some(message(&session)), workspace: Some(session), window: w, path: Some(path), pipeline: None });
             };
             let w = match &prompt {
                 // A pre-started Claude is ready to read input, so the prompt can be typed in at once.
@@ -623,7 +639,7 @@ pub fn run(hub: &Hub, action: Action) -> Result<Done, String> {
                 },
                 None => window(&session, &path, &name, Some(&command))?,
             };
-            Ok(Done { message: Some(message(&session)), workspace: Some(session), window: Some(w), path: None })
+            Ok(Done { message: Some(message(&session)), workspace: Some(session), window: Some(w), path: None, pipeline: None })
         }
         Action::SetAgent { command } => {
             crate::agent::set(&command)?;
@@ -667,14 +683,14 @@ pub fn run(hub: &Hub, action: Action) -> Result<Done, String> {
                 return Ok(Done { workspace: Some(session), window: Some(w), path: Some(path), ..Done::default() });
             }
             let (session, w) = new_workspace(&path, &name, command.as_deref())?;
-            Ok(Done { message: Some(format!("Opened {session}")), workspace: Some(session), window: w, path: Some(path) })
+            Ok(Done { message: Some(format!("Opened {session}")), workspace: Some(session), window: w, path: Some(path), pipeline: None })
         }
         Action::StartBranch { workspace, branch } => {
             let path = workspace_path(hub, &workspace)?;
             let (dir, base) = crate::git::start_branch(&path, branch.trim(), &crate::config::worktree_dir())?;
             let (name, command) = (crate::app::window_name("agent"), crate::app::window_command("agent"));
             let (session, w) = new_workspace(&dir, &name, command.as_deref())?;
-            Ok(Done { message: Some(format!("Started {} from {base} in {}", branch.trim(), shorten(&dir))), workspace: Some(session), window: w, path: Some(dir) })
+            Ok(Done { message: Some(format!("Started {} from {base} in {}", branch.trim(), shorten(&dir))), workspace: Some(session), window: w, path: Some(dir), pipeline: None })
         }
         Action::OpenBranch { workspace, branch } => {
             let path = workspace_path(hub, &workspace)?;
@@ -752,7 +768,7 @@ pub fn run(hub: &Hub, action: Action) -> Result<Done, String> {
             let taken: Vec<String> = tmux::taken_names().into_iter().filter(|s| *s != workspace).collect();
             let name = tmux::unique_session_name(name.trim(), &taken);
             res(tmux::rename_session(&workspace, &name))?;
-            Ok(Done { message: Some(format!("Renamed to {name}")), workspace: Some(name), window: None, path: None })
+            Ok(Done { message: Some(format!("Renamed to {name}")), workspace: Some(name), window: None, path: None, pipeline: None })
         }
         Action::Rescan => {
             let _ = hub.cmd.lock().unwrap().send(Cmd::Rescan);
@@ -781,7 +797,7 @@ pub fn run(hub: &Hub, action: Action) -> Result<Done, String> {
             };
             hub.progress(&busy, "start", None);
             let (session, w) = new_workspace(&dir, &crate::app::window_name(&k), crate::app::window_command(&k).as_deref())?;
-            Ok(Done { message: Some(format!("Checked out !{} in {session}", m.iid)), workspace: Some(session), window: w, path: Some(dir) })
+            Ok(Done { message: Some(format!("Checked out !{} in {session}", m.iid)), workspace: Some(session), window: w, path: Some(dir), pipeline: None })
         }
         Action::IssueCheckout { issue: key } => {
             let issue = hub.snapshot().issues.iter().find(|i| issue_key(i) == key).cloned().ok_or("This issue is gone")?;
@@ -1009,6 +1025,40 @@ pub fn run(hub: &Hub, action: Action) -> Result<Done, String> {
             crate::gitlab::run_pipeline(&m)?;
             forget_mr(hub, &key);
             Ok(said(format!("Started a pipeline for !{}", m.iid)))
+        }
+        Action::CiRun { workspace, options } => {
+            let root = super::ci::root_of(hub, &workspace)?;
+            let id = crate::ci::run(&root, &options)?;
+            forget_ci(hub, &root);
+            Ok(Done { message: Some(format!("Started local pipeline #{id}")), workspace: Some(workspace), pipeline: Some(id), ..Default::default() })
+        }
+        Action::CiStop { workspace, pipeline, job } => {
+            let root = super::ci::root_of(hub, &workspace)?;
+            let said_ = crate::ci::stop(&root, pipeline, job.as_deref())?;
+            forget_ci(hub, &root);
+            Ok(said(said_))
+        }
+        Action::CiRetry { workspace, pipeline, job } => {
+            let root = super::ci::root_of(hub, &workspace)?;
+            let id = crate::ci::retry(&root, pipeline, job.as_deref())?;
+            forget_ci(hub, &root);
+            let message = match id {
+                Some(id) => format!("Retrying in local pipeline #{id}"),
+                None => format!("Retrying pipeline #{pipeline}"),
+            };
+            Ok(Done { message: Some(message), workspace: Some(workspace), pipeline: id, ..Default::default() })
+        }
+        Action::CiClean { workspace, keep } => {
+            let root = super::ci::root_of(hub, &workspace)?;
+            crate::ci::clean(&root, keep)?;
+            forget_ci(hub, &root);
+            Ok(said(if keep == 0 { "Deleted the local pipelines".into() } else { format!("Deleted all but the latest {keep} local pipelines") }))
+        }
+        Action::CiDelete { workspace, pipeline } => {
+            let root = super::ci::root_of(hub, &workspace)?;
+            crate::ci::delete(&root, pipeline)?;
+            forget_ci(hub, &root);
+            Ok(said(format!("Deleted local pipeline #{pipeline}")))
         }
         Action::GitlabRefresh => {
             let paths: Vec<String> = hub.snapshot().workspaces.iter().filter(|w| w.mr.is_some()).map(|w| w.path.clone()).collect();

@@ -1852,7 +1852,7 @@ mod tests {
         let mut app = App::new(Config::default(), tx, Default::default());
         let thread = |id: &str| crate::gitlab::Thread { id: id.into(), path: None, line: None, old_line: false, notes: vec![] };
         let mr = |iid, threads| crate::gitlab::Mr { project_id: 11, iid, project: "acme/pay".into(), threads, ..Default::default() };
-        let ws = |name: &str, path: String, mr| Workspace { name: name.into(), path, windows: vec![], git: None, mr, created: 0 };
+        let ws = |name: &str, path: String, mr| Workspace { name: name.into(), path, windows: vec![], git: None, mr, ci: None, created: 0 };
         let review = crate::gitlab::Mr { project_id: 13, iid: 311, project: "acme/billing".into(), ..Default::default() };
         app.snap.authored = vec![mr(142, vec![])];
         app.snap.workspaces = vec![
@@ -1890,7 +1890,7 @@ mod tests {
         let mut app = App::new(Config::default(), tx, Default::default());
         let mr = |pipeline: &str, approved_by: Vec<String>| crate::gitlab::Mr { project_id: 11, iid: 142, pipeline: Some(pipeline.into()), approved_by, ..Default::default() };
         app.snap.authored = vec![mr("running", vec!["maria".into()])];
-        app.snap.workspaces = vec![Workspace { name: "pay".into(), path: "/x".into(), windows: vec![], git: None, mr: Some(mr("failed", vec![])), created: 0 }];
+        app.snap.workspaces = vec![Workspace { name: "pay".into(), path: "/x".into(), windows: vec![], git: None, mr: Some(mr("failed", vec![])), ci: None, created: 0 }];
         let m = app.mine_at(Mine::Authored, 0).unwrap();
         assert_eq!(m.pipeline.as_deref(), Some("failed"));
         assert_eq!(m.approved_by, ["maria"]);

@@ -70,6 +70,54 @@ export interface Job {
   url: string;
 }
 
+/** A local pipeline that glci ran; statuses are in GitLab's words. */
+export interface CiPipeline {
+  id: number;
+  status: string;
+  ref: string | null;
+  sha: string | null;
+  started: number | null;
+  duration: number | null;
+  stages: string[];
+  job_count: number | null;
+  /** branch=main, merge_request, tag=v1, env=prod or a preset name. */
+  context: string | null;
+  mr_source: string | null;
+  mr_target: string | null;
+  preset: string | null;
+  simulate: boolean;
+  parent: number | null;
+  parent_job: string | null;
+  failure: string | null;
+  errors: string[] | null;
+  running_jobs: number | null;
+}
+
+export interface CiJob extends Job {
+  started: number | null;
+  exit_code: number | null;
+  image: string | null;
+  needs: string[] | null;
+  when: string | null;
+  allow_failure: boolean;
+  retry: number | null;
+  child: number | null;
+}
+
+export interface CiOptions {
+  context?: string | null;
+  mr_source?: string | null;
+  mr_target?: string | null;
+  preset?: string | null;
+  env?: [string, string][];
+  inputs?: [string, string][];
+  stage?: string | null;
+  jobs?: string[];
+  committed?: boolean;
+  manual_all?: boolean;
+  simulate?: boolean;
+}
+
 export interface PipelineRun {
   id: number;
   status: string;
@@ -206,6 +254,8 @@ export interface Workspace {
   parent: string | null;
   git: Git | null;
   mr: Mr | null;
+  /** Set when the repo has a .gitlab-ci.yml to run locally with glci. */
+  ci: { root: string; latest: { id: number; status: string } | null } | null;
   windows: Win[];
   /** Spent in the workspace's checkout since the hour it opened; null while the hub reads the transcripts the first time. */
   tokens: Tokens | null;
@@ -397,6 +447,11 @@ export type Action =
   | { type: "retry_pipeline"; mr: string; pipeline: number }
   | { type: "cancel_pipeline"; mr: string; pipeline: number }
   | { type: "run_pipeline"; mr: string }
+  | { type: "ci_run"; workspace: string; options: CiOptions }
+  | { type: "ci_stop"; workspace: string; pipeline: number; job?: string | null }
+  | { type: "ci_retry"; workspace: string; pipeline: number; job?: string | null }
+  | { type: "ci_clean"; workspace: string; keep: number }
+  | { type: "ci_delete"; workspace: string; pipeline: number }
   | { type: "reopen_workspace"; id: string }
   | { type: "forget_closed"; id: string };
 
@@ -407,6 +462,8 @@ export interface ActionResult {
   workspace?: string | null;
   window?: string | null;
   path?: string | null;
+  /** The local pipeline the action started. */
+  pipeline?: number | null;
 }
 
 export async function post(action: Action): Promise<ActionResult> {

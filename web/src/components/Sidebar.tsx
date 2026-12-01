@@ -328,6 +328,15 @@ export function Sidebar(p: { onNavigate?: () => void }) {
                           </div>
                         </Show>
                       </div>
+                      <Show when={w.ci?.latest}>
+                        {(l) => (
+                          <span class="grid w-3.5 shrink-0 place-items-center text-xs font-bold" title={`Local pipeline #${l().id}: ${l().status}`}>
+                            <Show when={l().status === "running" || l().status === "pending"} fallback={<span class={l().status === "success" ? "text-idle" : l().status === "failed" ? "text-danger" : "text-fg-3"}>{l().status === "success" ? "✓" : l().status === "failed" ? "✗" : "–"}</span>}>
+                              <Spinner size={10} />
+                            </Show>
+                          </span>
+                        )}
+                      </Show>
                       <Show when={waiting()}>
                         <span class="rounded-full bg-waiting px-1.5 text-xs font-semibold leading-[18px] text-waiting-fg group-hover:hidden group-focus-within:hidden">{waiting()}</span>
                       </Show>

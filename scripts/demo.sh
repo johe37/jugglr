@@ -39,7 +39,7 @@ export HOME=$D/home
 unset TMUX TMUX_PANE XDG_STATE_HOME XDG_CACHE_HOME XDG_CONFIG_HOME
 export PATH=$D/bin:$PATH
 export SHELL=/bin/zsh
-cp "$KIT/glab" "$KIT/claude" "$D/bin/"
+cp "$KIT/glab" "$KIT/glci" "$KIT/claude" "$D/bin/"
 
 cat > "$HOME/.zshrc" <<'EOF'
 PROMPT='%F{cyan}%~%f %F{magenta}❯%f '
@@ -76,6 +76,8 @@ mkrepo() { # name branch files...
 }
 
 mkrepo payments-api feature/refund-webhooks src/webhooks/retry.rs src/ledger.rs tests/refund_webhooks.rs Cargo.toml
+echo "stages: [lint, build, test, deploy]" > .gitlab-ci.yml
+git add .gitlab-ci.yml && git commit -qm "Add CI"
 git commit -qm "Add retry queue for webhooks" --allow-empty && git push -qu origin HEAD
 git commit -qm "Cap retry delay" --allow-empty
 git commit -qm "Log failed deliveries" --allow-empty

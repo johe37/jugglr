@@ -77,6 +77,8 @@ pub struct Workspace {
     pub windows: Vec<Window>,
     pub git: Option<GitStatus>,
     pub mr: Option<crate::gitlab::Mr>,
+    /// Set when the repo has a GitLab CI config to run locally.
+    pub ci: Option<crate::ci::State>,
     /// Unix time the tmux session started.
     pub created: u64,
 }
@@ -215,6 +217,8 @@ pub enum Cmd {
     PrewarmClaude(String),
     /// Fetch the merge request of the workspace at this path again.
     ForgetMr(String),
+    /// Look up the latest local pipeline of the repo at this root again.
+    ForgetCi(String),
     /// Run git status again for the checkout holding this path.
     ForgetGit(String),
     /// Push the branch checked out at path to the remote.
@@ -256,6 +260,7 @@ struct Collector {
     cfg: Config,
     git: Arc<GitCache>,
     mrs: Arc<crate::gitlab::MrCache>,
+    ci: Arc<crate::ci::Cache>,
     inbox: Arc<crate::gitlab::InboxCache>,
     notices: Arc<Mutex<Vec<(String, bool)>>>,
     transcripts: TranscriptCache,
@@ -304,6 +309,7 @@ pub fn spawn(cfg: Config, screens: Arc<Mutex<ScreenCache>>) -> (Sender<Cmd>, Rec
             adopted: false,
             git: Default::default(),
             mrs: Default::default(),
+            ci: Default::default(),
             inbox: Default::default(),
             notices: Default::default(),
             transcripts: TranscriptCache::default(),
@@ -395,6 +401,10 @@ impl Collector {
                             self.claude_dropped.splice(0..0, dropped.into_iter().map(|p| (p, Instant::now())));
                             self.claude_dropped.truncate(CLAUDE_TARGETS);
                         }
+                        force = true;
+                    }
+                    Cmd::ForgetCi(root) => {
+                        self.ci.forget(&root);
                         force = true;
                     }
                     Cmd::ForgetMr(path) => {
@@ -541,10 +551,15 @@ impl Collector {
         }
 
         let git = &self.git;
-        let statuses = par_map(&workspaces, |ws| git.repo_root(&ws.path).map(|r| git.status(&r)));
+        let statuses = par_map(&workspaces, |ws| git.repo_root(&ws.path).map(|r| (git.status(&r), r)));
         for (ws, st) in workspaces.iter_mut().zip(statuses) {
+            let (st, root) = st.unzip();
             ws.mr = st.as_ref().and_then(|g| g.branch.as_deref()).and_then(|b| self.mrs.get(&ws.path, b, seen));
             ws.git = st;
+            // Only the web hub shows local pipelines.
+            if self.cfg.passive {
+                ws.ci = root.filter(|r| crate::ci::has_config(r)).map(|root| crate::ci::State { latest: self.ci.get(&root), root });
+            }
         }
         workspaces.sort_by_key(|w| w.name.to_lowercase());
         let agents = self.agents(&workspaces, elsewhere, live_claudes(), closed);
@@ -636,7 +651,7 @@ impl Collector {
                 Some(ws) => ws.windows.push(w),
                 None => {
                     let path = if active.workspace_path.is_empty() { &active.session_path } else { &active.workspace_path };
-                    result.push(Workspace { name: active.session.clone(), path: path.clone(), windows: vec![w], git: None, mr: None, created: active.created });
+                    result.push(Workspace { name: active.session.clone(), path: path.clone(), windows: vec![w], git: None, mr: None, ci: None, created: active.created });
                 }
             }
         }
@@ -646,7 +661,7 @@ impl Collector {
         let live: Vec<(String, String)> = result.iter().map(|ws| (ws.name.clone(), ws.path.clone())).collect();
         for k in crate::kept::remember(&live) {
             if !result.iter().any(|ws| ws.name == k.name) {
-                result.push(Workspace { name: k.name, path: k.path, windows: vec![], git: None, mr: None, created: 0 });
+                result.push(Workspace { name: k.name, path: k.path, windows: vec![], git: None, mr: None, ci: None, created: 0 });
             }
         }
         result

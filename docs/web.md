@@ -55,6 +55,8 @@ Safari cut them to a rounded square.
   branch is ahead of and behind it; click the ↓ count to see what the branch lacks.
   Each diff gets its own tab; opening one again shows its tab. `Esc` goes back to the window
   you came from.
+  **Pipelines** at the top of the side panel runs the repo's `.gitlab-ci.yml` on this machine
+  before you push, and lists the pipelines that ran here. See [local pipelines](ci.md).
   **Files** at the top of the side panel switches it to a tree of the checkout's files, without
   the ignored ones; `f` finds a file by name. Click a file to read it in a tab; select lines to
   ask Claude about them or open them in `$EDITOR`.

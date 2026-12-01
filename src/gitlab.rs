@@ -289,7 +289,7 @@ fn parse_todo(v: &Value) -> Option<Todo> {
 }
 
 /// Seconds since the epoch for GitLab's `2026-11-18T13:42:24.086+01:00`.
-fn epoch(s: &str) -> Option<u64> {
+pub(crate) fn epoch(s: &str) -> Option<u64> {
     let num = |r: std::ops::Range<usize>| s.get(r)?.parse::<i64>().ok();
     let (y, m, d) = (num(0..4)?, num(5..7)?, num(8..10)?);
     let secs = num(11..13)? * 3600 + num(14..16)? * 60 + num(17..19)?;

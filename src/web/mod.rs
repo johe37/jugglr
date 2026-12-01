@@ -1,6 +1,7 @@
 //! `jugglr web`: the hub as a web app on localhost.
 
 mod actions;
+mod ci;
 mod compose;
 mod conversation;
 mod memory;
@@ -233,6 +234,14 @@ pub fn run(mut cfg: Config, listen: Listen, open: bool) -> ExitCode {
             .route("/api/mr/pipelines", get(review::mr_pipelines))
             .route("/api/mr/pipeline", get(review::mr_pipeline))
             .route("/api/term", get(term::upgrade))
+            .route("/api/ci/pipelines", get(ci::pipelines))
+            .route("/api/ci/pipeline", get(ci::pipeline))
+            .route("/api/ci/log", get(ci::log))
+            .route("/api/ci/preview", post(ci::preview))
+            .route("/api/ci/presets", get(ci::presets))
+            .route("/api/ci/doctor", get(ci::doctor))
+            .route("/api/ci/artifacts", get(ci::artifacts))
+            .route("/api/ci/artifacts/download", get(ci::download))
             .fallback(asset)
             .layer(middleware::from_fn_with_state(Arc::clone(&hub), guard))
             .with_state(hub);
@@ -504,7 +513,7 @@ async fn action(State(hub): State<Arc<Hub>>, Json(body): Json<Value>) -> Respons
         hub.fresh().await;
     }
     match result {
-        Ok(Ok(done)) => Json(json!({"ok": true, "message": done.message, "workspace": done.workspace, "window": done.window, "path": done.path})).into_response(),
+        Ok(Ok(done)) => Json(json!({"ok": true, "message": done.message, "workspace": done.workspace, "window": done.window, "path": done.path, "pipeline": done.pipeline})).into_response(),
         Ok(Err(e)) => (StatusCode::UNPROCESSABLE_ENTITY, Json(json!({"ok": false, "error": e}))).into_response(),
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"ok": false, "error": e.to_string()}))).into_response(),
     }

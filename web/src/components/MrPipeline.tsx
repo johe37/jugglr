@@ -1,4 +1,4 @@
-import { For, Match, Show, Switch, createEffect, createMemo, createResource, createSignal, on, onCleanup } from "solid-js";
+import { For, Match, Show, Switch, createEffect, createMemo, createResource, createSignal, on, onCleanup, type JSX } from "solid-js";
 import { getJSON, type Job, type Mr, type PipelineRun } from "../api";
 import { ansiToHtml } from "../ansi";
 import { act, agentLabel, isBusy } from "../store";
@@ -30,22 +30,26 @@ export function JobMark(p: { status: string }) {
       <Match when={p.status === "warning"}>
         <span class="text-sm font-bold leading-none text-waiting">!</span>
       </Match>
-      <Match when={p.status === "running" || p.status === "pending"}>
+      <Match when={p.status === "running"}>
         <Spinner size={11} />
+      </Match>
+      <Match when={live(p.status)}>
+        <span title="Waiting" class="size-2.5 rounded-full border-[1.5px] border-fg-3" />
       </Match>
     </Switch>
   );
 }
 
-const live = (s: string) => s === "running" || s === "pending" || s === "created" || s === "preparing" || s === "waiting_for_resource";
+export const live = (s: string) => s === "running" || s === "pending" || s === "created" || s === "preparing" || s === "waiting_for_resource";
 
-const done = (s: string) => !live(s) && s !== "manual" && s !== "skipped";
+export const done = (s: string) => !live(s) && s !== "manual" && s !== "skipped";
 
 /** A stage's status from its jobs: the worst one wins. */
 function stageStatus(jobs: Job[]): string {
   const has = (s: string) => jobs.some((j) => j.status === s);
   if (has("failed")) return "failed";
-  if (jobs.some((j) => live(j.status))) return "running";
+  if (has("running")) return "running";
+  if (jobs.some((j) => live(j.status))) return "pending";
   if (has("warning")) return "warning";
   if (has("canceled")) return "canceled";
   if (jobs.every((j) => j.status === "skipped" || j.status === "manual")) return jobs[0]?.status ?? "";
@@ -66,11 +70,23 @@ const failurePrompt = (mr: Mr, j: Job) =>
   `Job ${j.name} (stage ${j.stage}) failed in the pipeline of merge request !${mr.iid} in ${mr.project}. Read its log with \`glab ci trace ${j.id}\`, find the cause and tell me how to fix it. `;
 const retryKey = (mr: Mr, j: Job) => `retry:${mr.key}:${j.id}`;
 const retryJob = (mr: Mr, j: Job) => act({ type: "retry_job", mr: mr.key, job: j.id }, { key: retryKey(mr, j) });
+const mrJobActions = (mr: Mr, j: Job) => (
+  <>
+    <button class={pillButton} disabled={isBusy(retryKey(mr, j))} onClick={() => retryJob(mr, j)}>
+      <Refresh size={11} /> Retry
+    </button>
+    <button class={pillButton} onClick={() => askClaude(mr, failurePrompt(mr, j))} title={`Ask ${agentLabel()} in the MR's checkout about the failure`}>
+      <Juggle size={11} /> Ask {agentLabel()}
+    </button>
+  </>
+);
 
-function JobPill(p: { mr: Mr; job: Job; selected: boolean; onPick: () => void }) {
+export const pillButton = "inline-flex items-center gap-1 rounded px-1 py-0.5 text-xs font-medium hover:bg-hover disabled:opacity-50";
+
+/** A job in a stage column; a failed job shows the buttons that actions gives it. */
+function JobPill(p: { job: Job; selected: boolean; onPick: () => void; actions?: (j: Job) => JSX.Element }) {
   const j = () => p.job;
   const broke = () => j().status === "failed" || j().status === "warning";
-  const small = "inline-flex items-center gap-1 rounded px-1 py-0.5 text-xs font-medium hover:bg-hover disabled:opacity-50";
   return (
     <div
       class={cls(
@@ -86,17 +102,12 @@ function JobPill(p: { mr: Mr; job: Job; selected: boolean; onPick: () => void })
         <span class={cls("truncate", j().status === "failed" ? "font-medium text-danger" : done(j().status) && j().status !== "canceled" ? "text-fg" : "text-fg-3")}>{j().name}</span>
         <span class="ml-auto shrink-0 tabular-nums text-xs text-fg-3">{duration(j().duration)}</span>
       </button>
-      <Show when={broke()}>
+      <Show when={broke() && p.actions}>
         <div class="flex flex-wrap items-center gap-0.5 border-t border-current/10 px-1.5 py-1 text-fg-2">
-          <button class={small} onClick={p.onPick}>
+          <button class={pillButton} onClick={p.onPick}>
             {p.selected ? "Hide log" : "Log"}
           </button>
-          <button class={small} disabled={isBusy(retryKey(p.mr, j()))} onClick={() => retryJob(p.mr, j())}>
-            <Refresh size={11} /> Retry
-          </button>
-          <button class={small} onClick={() => askClaude(p.mr, failurePrompt(p.mr, j()))} title={`Ask ${agentLabel()} in the MR's checkout about the failure`}>
-            <Juggle size={11} /> Ask {agentLabel()}
-          </button>
+          {p.actions!(j())}
         </div>
       </Show>
     </div>
@@ -104,7 +115,7 @@ function JobPill(p: { mr: Mr; job: Job; selected: boolean; onPick: () => void })
 }
 
 /** The stages as columns from left to right, as GitLab draws them. */
-function Stages(p: { mr: Mr; jobs: Job[]; selected: number | null; onPick: (j: Job) => void }) {
+export function Stages(p: { jobs: Job[]; selected: number | null; onPick: (j: Job) => void; actions?: (j: Job) => JSX.Element }) {
   const stages = createMemo(() => byStage(p.jobs));
   return (
     <div class="overflow-x-auto pb-2">
@@ -126,7 +137,7 @@ function Stages(p: { mr: Mr; jobs: Job[]; selected: number | null; onPick: (j: J
                     <span class={cls("ml-auto shrink-0 tabular-nums", failed() ? "text-danger" : "text-fg-3")}>{failed() ? `${failed()}/${jobs.length} failed` : jobs.length}</span>
                   </div>
                   <div class="flex flex-col gap-1.5">
-                    <For each={jobs}>{(j) => <JobPill mr={p.mr} job={j} selected={p.selected === j.id} onPick={() => p.onPick(j)} />}</For>
+                    <For each={jobs}>{(j) => <JobPill job={j} selected={p.selected === j.id} onPick={() => p.onPick(j)} actions={p.actions} />}</For>
                   </div>
                 </div>
               </>
@@ -139,7 +150,7 @@ function Stages(p: { mr: Mr; jobs: Job[]; selected: number | null; onPick: (j: J
 }
 
 /** One line on how the pipeline went, with the failed jobs to open. */
-function Summary(p: { status: string | null; jobs: Job[]; duration: number | null; onPick: (j: Job) => void }) {
+export function Summary(p: { status: string | null; jobs: Job[]; duration: number | null; onPick: (j: Job) => void }) {
   const failed = () => p.jobs.filter((j) => j.status === "failed");
   const failedStages = () => [...new Set(failed().map((j) => j.stage))];
   const running = () => byStage(p.jobs).find(([, js]) => js.some((j) => live(j.status)))?.[0];
@@ -177,16 +188,45 @@ function Summary(p: { status: string | null; jobs: Job[]; duration: number | nul
 }
 
 function Log(p: { mr: Mr; job: Job; onClose: () => void }) {
-  // A running job's log grows: fetch it again every few seconds.
+  return (
+    <JobLog
+      job={p.job}
+      url={`/api/mr/job?mr=${encodeURIComponent(p.mr.key)}&job=${p.job.id}`}
+      every={3000}
+      truncated="Only the end of the log shows here. Open the job for all of it."
+      onClose={p.onClose}
+      actions={
+        <>
+          <Show when={p.job.status === "failed" || p.job.status === "warning"}>
+            <Button size="sm" variant="ghost" onClick={() => askClaude(p.mr, failurePrompt(p.mr, p.job))} title={`Ask ${agentLabel()} in the MR's checkout about the failure`}>
+              <Juggle size={13} /> Ask {agentLabel()}
+            </Button>
+          </Show>
+          <Show when={!live(p.job.status) && p.job.status !== "manual" && p.job.status !== "skipped"}>
+            <Button size="sm" loading={isBusy(retryKey(p.mr, p.job))} onClick={() => retryJob(p.mr, p.job)}>
+              <Refresh size={13} /> Retry
+            </Button>
+          </Show>
+          <a href={p.job.url} target="_blank" rel="noopener" class="inline-flex items-center gap-1 text-fg-2 hover:text-fg">
+            Open <External size={11} />
+          </a>
+        </>
+      }
+    />
+  );
+}
+
+/** A job's log below the stages. While the job runs, url is fetched again every few seconds; only the new end is added. */
+export function JobLog(p: { job: Job; url: string; every: number; truncated: string; actions?: JSX.Element; onClose: () => void }) {
   const [tick, setTick] = createSignal(0);
   createEffect(() => {
     if (!live(p.job.status)) return;
-    const t = setInterval(() => setTick((n) => n + 1), 3000);
+    const t = setInterval(() => setTick((n) => n + 1), p.every);
     onCleanup(() => clearInterval(t));
   });
   const [log] = createResource(
-    () => [p.mr.key, p.job.id, p.job.status, tick()] as const,
-    async ([key, id]) => ({ id, ...(await getJSON<{ log: string; truncated: boolean }>(`/api/mr/job?mr=${encodeURIComponent(key)}&job=${id}`)) }),
+    () => [p.url, p.job.id, p.job.status, tick()] as const,
+    async ([url, id]) => ({ id, ...(await getJSON<{ log: string; truncated: boolean }>(url)) }),
   );
   const current = () => (log.latest?.id === p.job.id ? log.latest : undefined);
   const html = createMemo(() => (current() ? ansiToHtml(current()!.log) : ""));
@@ -232,19 +272,7 @@ function Log(p: { mr: Mr; job: Job; onClose: () => void }) {
           <Spinner size={11} />
         </Show>
         <span class="ml-auto flex flex-wrap items-center gap-2">
-          <Show when={p.job.status === "failed" || p.job.status === "warning"}>
-            <Button size="sm" variant="ghost" onClick={() => askClaude(p.mr, failurePrompt(p.mr, p.job))} title={`Ask ${agentLabel()} in the MR's checkout about the failure`}>
-              <Juggle size={13} /> Ask {agentLabel()}
-            </Button>
-          </Show>
-          <Show when={!live(p.job.status) && p.job.status !== "manual" && p.job.status !== "skipped"}>
-            <Button size="sm" loading={isBusy(retryKey(p.mr, p.job))} onClick={() => retryJob(p.mr, p.job)}>
-              <Refresh size={13} /> Retry
-            </Button>
-          </Show>
-          <a href={p.job.url} target="_blank" rel="noopener" class="inline-flex items-center gap-1 text-fg-2 hover:text-fg">
-            Open <External size={11} />
-          </a>
+          {p.actions}
           <IconButton label="Close the log" onClick={p.onClose}>
             <X size={14} />
           </IconButton>
@@ -261,7 +289,7 @@ function Log(p: { mr: Mr; job: Job; onClose: () => void }) {
         </Match>
         <Match when={current()}>
           <Show when={current()!.truncated}>
-            <div class="border-b border-line px-4 py-1.5 text-sm text-fg-3">Only the end of the log shows here. Open the job for all of it.</div>
+            <div class="border-b border-line px-4 py-1.5 text-sm text-fg-3">{p.truncated}</div>
           </Show>
           <pre
             ref={(el) => {
@@ -281,7 +309,7 @@ function Log(p: { mr: Mr; job: Job; onClose: () => void }) {
 /** The number at the end of a pipeline's URL, `…/-/pipelines/123`. */
 const idOf = (url: string | null) => Number(url?.match(/\/pipelines\/(\d+)/)?.[1]) || null;
 
-function StageDots(p: { stages: PipelineRun["stages"] }) {
+export function StageDots(p: { stages: PipelineRun["stages"] }) {
   return (
     <span class="flex items-center gap-1">
       <For each={p.stages}>
@@ -399,7 +427,7 @@ export function Pipeline(p: { mr: Mr }) {
             {(js) => (
               <>
                 <Summary status={status()} jobs={js()} duration={shown()?.duration ?? null} onPick={(j) => setPipeJob(j.id)} />
-                <Stages mr={p.mr} jobs={js()} selected={pipeJob()} onPick={(j) => setPipeJob(pipeJob() === j.id ? null : j.id)} />
+                <Stages jobs={js()} selected={pipeJob()} onPick={(j) => setPipeJob(pipeJob() === j.id ? null : j.id)} actions={(j) => mrJobActions(p.mr, j)} />
                 <Show when={job()}>{(j) => <Log mr={p.mr} job={j()} onClose={() => setPipeJob(null)} />}</Show>
               </>
             )}

@@ -205,6 +205,7 @@ fn workspace(ws: &Workspace, snap: &Snapshot, by_dir: &HashMap<String, &str>) ->
         "parent": ws.git.as_ref().and_then(|g| by_dir.get(g.base_dir.as_deref()?)).filter(|&&n| n != ws.name),
         "git": ws.git.as_ref().map(git),
         "mr": ws.mr.as_ref().map(|m| mr(m, Some(ws))),
+        "ci": ws.ci.as_ref().map(|c| json!({"root": c.root, "latest": c.latest.as_ref().map(|l| json!({"id": l.id, "status": l.status}))})),
         "windows": windows,
     })
 }

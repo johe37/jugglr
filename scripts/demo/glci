@@ -1,0 +1,241 @@
+#!/usr/bin/env python3
+"""Fake glci for the jugglr demo: local pipelines whose jobs pass by the clock."""
+import hashlib
+import json
+import os
+import sys
+import time
+
+HOME = os.environ.get("GLCI_HOME") or os.path.expanduser("~/.glci")
+STORE = os.path.join(HOME, "fake.json")
+JOB_SECS = 5
+
+STAGES = ["lint", "build", "test", "deploy"]
+JOBS = [
+    {"name": "fmt", "stage": "lint", "when": "on_success", "allow_failure": False},
+    {"name": "clippy", "stage": "lint", "when": "on_success", "allow_failure": True},
+    {"name": "build", "stage": "build", "when": "on_success", "allow_failure": False},
+    {"name": "test:unit", "stage": "test", "when": "on_success", "allow_failure": False, "needs": ["build"]},
+    {"name": "test:integration", "stage": "test", "when": "on_success", "allow_failure": False, "needs": ["build"]},
+    {"name": "deploy", "stage": "deploy", "when": "manual", "allow_failure": False},
+]
+
+
+def iso(t):
+    return time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime(t))
+
+
+def pipeline_dir(p):
+    project = os.path.join(HOME, "projects", hashlib.sha256(p["dir"].encode()).hexdigest()[:12])
+    return project, os.path.join(project, "pipelines", str(p["id"]))
+
+
+def load():
+    try:
+        with open(STORE) as f:
+            s = json.load(f)
+        # jugglr deletes a pipeline by removing its directory, as in the real glci's store.
+        s["pipelines"] = [p for p in s["pipelines"] if os.path.isfile(os.path.join(pipeline_dir(p)[1], "pipeline.json"))]
+        return s
+    except FileNotFoundError:
+        now = time.time()
+        s = {
+            "next": 3,
+            "pipelines": [
+                {"id": 1, "dir": os.getcwd(), "started": now - 7200, "context": "merge_request", "mr_target": "master", "fail": None, "manual": False, "only": [], "stopped": None, "simulate": False},
+                {"id": 2, "dir": os.getcwd(), "started": now - 1800, "context": None, "fail": "test:integration", "manual": False, "only": [], "stopped": None, "simulate": False},
+            ],
+        }
+        save(s)
+        return s
+
+
+def save(s):
+    os.makedirs(HOME, exist_ok=True)
+    with open(STORE, "w") as f:
+        json.dump(s, f)
+    for p in s["pipelines"]:
+        project, d = pipeline_dir(p)
+        os.makedirs(d, exist_ok=True)
+        with open(os.path.join(project, "project.json"), "w") as f:
+            json.dump({"path": p["dir"]}, f)
+        with open(os.path.join(d, "pipeline.json"), "w") as f:
+            json.dump({"id": p["id"]}, f)
+
+
+def jobs_for(context):
+    tag = (context or "").startswith("tag=")
+    return [dict(j, when="on_success") if j["name"] == "deploy" and tag else dict(j) for j in JOBS]
+
+
+def flag(args, name):
+    return args[args.index(name) + 1] if name in args else None
+
+
+def states(p, now):
+    """Each job's status, start and end; a stage runs when the one before it is done."""
+    out = []
+    jobs = [j for j in jobs_for(p.get("context")) if not p["only"] or j["name"] in p["only"] or j["name"] == "build"]
+    t = p["started"]
+    failed = False
+    for stage in STAGES:
+        stage_jobs = [j for j in jobs if j["stage"] == stage]
+        end = t
+        for j in stage_jobs:
+            if j["when"] == "manual" and not p["manual"]:
+                out.append((j, "manual", None, None))
+                continue
+            if failed:
+                out.append((j, "skipped", None, None))
+                continue
+            s, e = t, t + JOB_SECS + len(j["name"]) % 3
+            stopped = p.get("stopped")
+            if stopped is not None and stopped < e:
+                out.append((j, "canceled" if stopped >= s else "skipped", s if stopped >= s else None, stopped if stopped >= s else None))
+                continue
+            if now < s:
+                out.append((j, "", None, None))
+            elif now < e:
+                out.append((j, "running", s, None))
+            else:
+                out.append((j, "failed" if j["name"] == p.get("fail") else "passed", s, e))
+            end = max(end, e)
+        if any(st == "failed" and not j["allow_failure"] for j, st, _, _ in out):
+            failed = True
+        t = end
+    return out
+
+
+def status(p, now):
+    js = states(p, now)
+    if p.get("stopped") is not None:
+        return "canceled"
+    if any(st in ("running", "") for _, st, _, _ in js):
+        return "running"
+    if any(st == "failed" and not j["allow_failure"] for j, st, _, _ in js):
+        return "failed"
+    return "passed"
+
+
+def record(p, now, jobs=False):
+    js = states(p, now)
+    st = status(p, now)
+    ends = [e for _, _, _, e in js if e]
+    r = {
+        "id": p["id"], "status": st, "git_ref": "feature/refund-webhooks", "git_sha": "4f1c2a9be0d31f77a2c5",
+        "started_at": iso(p["started"]), "job_count": len(js), "stages": STAGES, "file": os.path.join(p["dir"], ".gitlab-ci.yml"),
+    }
+    if st != "running":
+        r["finished_at"] = iso(max(ends) if ends else p["started"])
+    for k in ("context", "mr_source", "mr_target"):
+        if p.get(k):
+            r[k] = p[k]
+    if p.get("simulate"):
+        r["simulate"] = True
+    if jobs:
+        r["jobs"] = [
+            {"name": j["name"], "stage": j["stage"], "status": s, "order_index": i, "when": j["when"], "allow_failure": j["allow_failure"],
+             "needs": j.get("needs"), "image": "rust:1.90", "exit_code": 1 if s == "failed" else (0 if s == "passed" else None),
+             **({"started_at": iso(a)} if a else {}), **({"finished_at": iso(b)} if b else {})}
+            for i, (j, s, a, b) in enumerate(js)
+        ]
+    return r
+
+
+def find(s, pid):
+    for p in s["pipelines"]:
+        if p["id"] == pid:
+            return p
+    sys.exit(f"pipeline #{pid} not found")
+
+
+def log(name, st):
+    lines = [
+        "\x1b[32;1mRunning with gitlab-runner 18.4.0 (glci)\x1b[0m",
+        "\x1b[32;1mUsing docker image rust:1.90\x1b[0m",
+        f"\x1b[32;1mExecuting \"step_script\" stage of the job script\x1b[0m",
+        f"$ cargo {'test --test refund_webhooks' if name == 'test:integration' else name.split(':')[0]}",
+        "   Compiling payments-api v0.4.0 (/builds/acme/payments-api)",
+        "    Finished `test` profile [unoptimized + debuginfo] target(s) in 41.07s",
+    ]
+    if st == "failed":
+        lines += [
+            "running 6 tests",
+            "test retries_with_backoff ... ok",
+            "test gives_up_after_five_tries ... \x1b[31mFAILED\x1b[0m",
+            "",
+            "---- gives_up_after_five_tries stdout ----",
+            "thread 'gives_up_after_five_tries' panicked at tests/refund_webhooks.rs:88:5:",
+            "assertion `left == right` failed: delivery attempts",
+            "  left: 6",
+            " right: 5",
+            "\x1b[31;1mERROR: Job failed: exit code 101\x1b[0m",
+        ]
+    elif st == "passed":
+        lines += ["test result: ok. 6 passed; 0 failed", "\x1b[32;1mJob succeeded\x1b[0m"]
+    return "\n".join(lines) + "\n"
+
+
+def main():
+    a = sys.argv[1:]
+    s = load()
+    now = time.time()
+    mine = [p for p in s["pipelines"] if p["dir"] == os.getcwd()]
+    cmd = a[0] if a else ""
+    if cmd == "history" and len(a) > 1 and a[1] == "show":
+        print(json.dumps(record(find(s, int(a[2])), now, jobs=True)))
+    elif cmd == "history" and len(a) > 1 and a[1] == "clean":
+        keep = {p["id"] for p in sorted(mine, key=lambda p: -p["id"])[:int(flag(a, "--keep") or 0)]}
+        s["pipelines"] = [p for p in s["pipelines"] if p["dir"] != os.getcwd() or p["id"] in keep]
+        save(s)
+    elif cmd == "history":
+        limit = int(flag(a, "--limit") or 20)
+        print(json.dumps([record(p, now) for p in sorted(mine, key=lambda p: -p["id"])[:limit]]))
+    elif cmd == "ps":
+        running = [p for p in s["pipelines"] if status(p, now) == "running"]
+        print(json.dumps({"daemon_running": True, "engine_available": True, "containers": [], "pipelines": [
+            {"pipeline_id": p["id"], "status": "running", "work_dir": p["dir"], "jobs": {j["name"]: st for j, st, _, _ in states(p, now) if st}, "running": 1, "pending": 0}
+            for p in running]}))
+    elif cmd == "jobs":
+        ctx = flag(a, "--context")
+        if ctx and ctx.startswith("branch=") and ctx != "branch=feature/refund-webhooks" and ctx != "branch=master":
+            sys.exit("the pipeline did not run: workflow rules accept only merge requests and the default branch")
+        if not ctx and not flag(a, "--mr-source") and not flag(a, "--mr-target"):
+            print("glci: no --context given, assuming branch=feature/refund-webhooks (checked-out branch)", file=sys.stderr)
+        print(json.dumps(jobs_for(ctx)))
+    elif cmd == "run":
+        pid = s["next"]
+        s["next"] += 1
+        only = a[a.index("--") + 1:] if "--" in a else []
+        p = {"id": pid, "dir": os.getcwd(), "started": now, "context": flag(a, "--context"), "mr_source": flag(a, "--mr-source"), "mr_target": flag(a, "--mr-target"),
+             "fail": None, "manual": "--manual-all" in a, "only": only, "stopped": None, "simulate": "--simulate" in a}
+        s["pipelines"].append(p)
+        save(s)
+        jobs = [{"name": j["name"], "stage": j["stage"], "when": j["when"], "allow_failure": j["allow_failure"], "needs": j.get("needs", [])} for j in jobs_for(p["context"])]
+        print(json.dumps({"schema": 1, "type": "pipeline_start", "time": iso(now), "pipeline_id": pid, "stages": STAGES, "jobs": jobs, "detached": True}))
+        print(json.dumps({"schema": 1, "type": "pipeline_done", "time": iso(now), "pipeline_id": pid, "outcome": "detached"}))
+    elif cmd == "stop":
+        find(s, int(a[1]))["stopped"] = now
+        save(s)
+    elif cmd == "retry":
+        old = find(s, int(a[1]))
+        pid = s["next"]
+        s["next"] += 1
+        s["pipelines"].append(dict(old, id=pid, started=now, fail=None, stopped=None, only=[flag(a, "--job")] if flag(a, "--job") else []))
+        save(s)
+        print(f"Retrying pipeline #{old['id']}: started pipeline #{pid}")
+    elif cmd == "log":
+        p = find(s, int(a[1]))
+        st = {j["name"]: st for j, st, _, _ in states(p, now)}.get(a[2], "")
+        print(log(a[2], st), end="")
+    elif cmd == "artifacts" and a[1] == "inspect":
+        print("target/release/payments-api     14.2 MB\ncoverage/cobertura.xml          88.1 kB")
+    elif cmd == "artifacts" and a[1] == "download":
+        open(flag(a, "--output"), "wb").write(b"PK\x05\x06" + b"\0" * 18)
+    elif cmd == "doctor":
+        print(json.dumps({"ok": True, "checks": [{"name": "Podman", "status": "pass", "detail": "podman 5.8.2"}, {"name": "Daemon", "status": "pass", "detail": "running"}, {"name": "CI config", "status": "pass", "detail": "6 jobs, 4 stages"}]}))
+    else:
+        sys.exit(f"fake glci: {' '.join(a)} is not faked")
+
+
+main()

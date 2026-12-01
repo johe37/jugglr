@@ -7,9 +7,9 @@ requests.
 
 ## Demo
 
-`scripts/demo.sh` starts a hub with made-up workspaces, agents and merge requests, to try a
-change by hand. It runs on its own tmux server with its own HOME, so your real hub is not
-touched. Run it outside tmux and it attaches at once. `scripts/demo.sh stop` removes it.
+`scripts/demo.sh` starts a hub with made-up workspaces, agents, merge requests and local
+pipelines, to try a change by hand. It runs on its own tmux server with its own HOME, so your
+real hub is not touched. Run it outside tmux and it attaches at once. `scripts/demo.sh stop` removes it.
 
 ## Release
 

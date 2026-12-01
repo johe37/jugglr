@@ -1,5 +1,6 @@
 mod agent;
 mod app;
+mod ci;
 mod closed;
 mod config;
 mod fuzzy;

@@ -794,14 +794,15 @@ export const viewOf = (window: string): "chat" | "terminal" => {
 /** A preview tab is replaced by the next preview opened in its workspace, until you pin it. */
 /** stage limits an uncommitted diff to one side of the index; without it the diff is against HEAD. */
 /** kind "file" shows the file as it is in the checkout instead of a diff; kind "session" shows an earlier Claude session. */
+/** kind "pipeline" shows a local pipeline, and "run" the form that starts one. */
 /** after is the tab it follows in the tab row: a window or diff id, null for first, unset for last. */
-export type DiffTarget = { workspace: string; path: string; file: string | null; title: string; commit?: Commit; agent?: string; preview?: boolean; stage?: "staged" | "unstaged"; kind?: "file" | "session"; session?: string; after?: string | null };
+export type DiffTarget = { workspace: string; path: string; file: string | null; title: string; commit?: Commit; agent?: string; preview?: boolean; stage?: "staged" | "unstaged"; kind?: "file" | "session" | "pipeline" | "run"; session?: string; pipeline?: number; after?: string | null };
 /** A diff for an agent without a workspace: it opens over everything. */
 export const [diffView, setDiffView] = createSignal<DiffTarget | null>(null);
 
 /** A diff tab's window id in the URL. tmux window ids start with @, so it never clashes. */
 /** A file tab is diff:file:<path>; "file" is never a commit or a stage. */
-export const diffId = (d: DiffTarget) => (d.kind === "session" ? `diff:session:${d.session}` : d.kind === "file" ? `diff:file:${d.file}` : `diff:${d.commit?.sha ?? d.stage ?? "HEAD"}${d.file ? ":" + d.file : ""}`);
+export const diffId = (d: DiffTarget) => (d.kind === "run" ? "diff:ci:run" : d.kind === "pipeline" ? `diff:ci:${d.pipeline}` : d.kind === "session" ? `diff:session:${d.session}` : d.kind === "file" ? `diff:file:${d.file}` : `diff:${d.commit?.sha ?? d.stage ?? "HEAD"}${d.file ? ":" + d.file : ""}`);
 export function isDiff(window: string | null) {
   return !!window?.startsWith("diff:");
 }
@@ -852,7 +853,8 @@ export function placeDiffs(workspace: string, after: Record<string, string | nul
 
 export function diffLabel(d: DiffTarget) {
   const name = d.file ? d.file.replace(/\/$/, "").split("/").pop()! : null;
-  if (d.kind === "session") return d.title;
+  if (d.kind === "session" || d.kind === "run") return d.title;
+  if (d.kind === "pipeline") return `Pipeline #${d.pipeline}`;
   if (d.kind === "file") return name ?? d.title;
   if (d.commit) return name ? `${name} @ ${d.commit.short}` : d.commit.short;
   if (d.stage === "staged") return `${name ?? "All changes"} (staged)`;

@@ -70,6 +70,7 @@ fn prompt(content: &Value) -> Option<String> {
         }
         _ => return None,
     };
+    let text = unwrap_pastes(&text);
     let text = text.trim();
     if text.is_empty() {
         return None;
@@ -81,6 +82,23 @@ fn prompt(content: &Value) -> Option<String> {
         return (!name.is_empty()).then(|| if args.is_empty() { name.to_string() } else { format!("{name} {args}") });
     }
     (!text.starts_with('<')).then(|| clip(text, MAX_TEXT))
+}
+
+/// Claude Code wraps a bracketed paste in `<pasted_content id="…">` tags; keep only the pasted text.
+fn unwrap_pastes(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(start) = rest.find("<pasted_content") {
+        let Some(open_end) = rest[start..].find('>') else { break };
+        let body = &rest[start + open_end + 1..];
+        let Some(close) = body.find("</pasted_content") else { break };
+        let Some(close_end) = body[close..].find('>') else { break };
+        out.push_str(&rest[..start]);
+        out.push_str(body[..close].trim_matches('\n'));
+        rest = &body[close + close_end + 1..];
+    }
+    out.push_str(rest);
+    out
 }
 
 /// What a transcript held when it was last read, so the next request parses only what was written since.
@@ -287,6 +305,14 @@ impl Tail {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shows_pasted_prompts_without_tags() {
+        let content = json!("\n\n<pasted_content id=\"2a95\">\nOne\n\ntwo\n</pasted_content id=\"2a95\">\n");
+        assert_eq!(prompt(&content).as_deref(), Some("One\n\ntwo"));
+        let content = json!("See <pasted_content id=\"x\">\nlog\n</pasted_content id=\"x\"> please");
+        assert_eq!(prompt(&content).as_deref(), Some("See log please"));
+    }
 
     #[test]
     fn reads_prompts_replies_and_tool_results() {
