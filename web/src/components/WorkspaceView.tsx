@@ -9,6 +9,7 @@ import { OpenWorkspace } from "./OpenWorkspace";
 import { FilePane, FileTree, setFindFile, type Mark } from "./FileView";
 import { Commits, amendFor, setAmendFor } from "./Commits";
 import { Conversation } from "./Conversation";
+import { MemoryPanel } from "./Memory";
 import { AgentHistory, SessionPane, showAgentHistory } from "./AgentHistory";
 import { ArrowDown, ArrowUp, Bot, Check, Columns, Grip, Hand, Done, History, More, Branch, Chat, External, File, diffIcon, Layers, Maximize, Minimize, Minus, PanelRight, Pipeline, Plus, PopOut, Refresh, Rename, Terminal as TermIcon, Trash, Undo, X } from "./icons";
 import { Badge, Button, Edge, Empty, IconButton, MenuButton, Spinner, StatusPill, WindowIcon, kindIcon, SectionTitle, Resizer, type MenuItem } from "./ui";
@@ -193,7 +194,7 @@ function ChangeGroup(p: { ws: Workspace; side: "staged" | "unstaged"; files: Git
   );
 }
 
-const PANEL_TAB = { git: ["Git", Branch], files: ["Files", File], agents: ["Agents", History] } as const satisfies Record<PanelTab, unknown>;
+const PANEL_TAB = { git: ["Git", Branch], files: ["Files", File], agents: ["Agents", History], memory: ["Memory", Bot] } as const satisfies Record<PanelTab, unknown>;
 const [draggingTab, setDraggingTab] = createSignal<PanelTab | null>(null);
 
 function SidePanel(p: { ws: Workspace }) {
@@ -436,6 +437,9 @@ function SidePanel(p: { ws: Workspace }) {
         </Show>
         <Show when={panelTab() === "agents"}>
           <AgentHistory ws={p.ws} />
+        </Show>
+        <Show when={panelTab() === "memory"}>
+          <MemoryPanel ws={p.ws} />
         </Show>
         <Show when={panelTab() === "git"}>
           <Show when={p.ws.mr}>

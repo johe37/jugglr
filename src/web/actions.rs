@@ -46,6 +46,10 @@ pub enum Action {
     NewWindow { workspace: String, kind: String },
     /// Open file, relative to the workspace's repo root, in $EDITOR at line.
     OpenFile { workspace: String, file: String, line: Option<u32> },
+    /// Write an instruction file of the workspace; old is the text the page loaded.
+    SaveMemory { workspace: String, file: String, old: String, text: String },
+    /// Open an instruction file of the workspace in the editor.
+    OpenMemory { workspace: String, file: String },
     SetAgent { command: String },
     /// A web app setting for every browser; no value removes it from config.toml.
     SetWebSetting {
@@ -506,6 +510,24 @@ pub fn run(hub: &Hub, action: Action) -> Result<Done, String> {
             }
             let name = file.rsplit('/').next().unwrap_or(&file);
             let (command, titled) = editor_at(&full.to_string_lossy(), line);
+            let w = tmux::open_window(&ws.name, &ws.path, name, Some(&command))?;
+            if titled {
+                tmux::name_after_title(&w);
+            }
+            Ok(Done { message: None, workspace: Some(ws.name), window: Some(w), path: None })
+        }
+        Action::SaveMemory { workspace, file, old, text } => {
+            let ws = hub.snapshot().workspaces.iter().find(|w| w.name == workspace).cloned().ok_or("This workspace is gone")?;
+            super::memory::save(&ws.path, &file, &old, &text)?;
+            Ok(said(format!("Saved {}", shorten(&file))))
+        }
+        Action::OpenMemory { workspace, file } => {
+            let ws = hub.snapshot().workspaces.iter().find(|w| w.name == workspace).cloned().ok_or("This workspace is gone")?;
+            if !super::memory::listed(&ws.path, &file) {
+                return Err(format!("{file} is not an instruction file here"));
+            }
+            let name = file.rsplit('/').next().unwrap_or(&file);
+            let (command, titled) = editor_at(&file, None);
             let w = tmux::open_window(&ws.name, &ws.path, name, Some(&command))?;
             if titled {
                 tmux::name_after_title(&w);

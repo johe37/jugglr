@@ -3,6 +3,7 @@
 mod actions;
 mod compose;
 mod conversation;
+mod memory;
 pub mod daemon;
 mod model;
 mod review;
@@ -222,6 +223,7 @@ pub fn run(mut cfg: Config, listen: Listen, open: bool) -> ExitCode {
             .route("/api/commits/review_prompt", get(commit_review_prompt))
             .route("/api/files", get(files))
             .route("/api/file", get(file))
+            .route("/api/memory", get(memory))
             .route("/api/timeline", get(timeline))
             .route("/api/insights", get(insights))
             .route("/api/mr/changes", get(review::mr_changes))
@@ -657,6 +659,14 @@ async fn files(State(hub): State<Arc<Hub>>, Query(q): Query<HashMap<String, Stri
         Err(r) => return r,
     };
     Json(tokio::task::spawn_blocking(move || model::files(&path)).await.unwrap_or_default()).into_response()
+}
+
+async fn memory(State(hub): State<Arc<Hub>>, Query(q): Query<HashMap<String, String>>) -> Response {
+    let path = match known_path(&hub, &q) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    Json(tokio::task::spawn_blocking(move || memory::list(&path)).await.unwrap_or_default()).into_response()
 }
 
 async fn file(State(hub): State<Arc<Hub>>, Query(q): Query<HashMap<String, String>>) -> Response {
