@@ -8,11 +8,12 @@ import { DiffPane } from "./ChangesReview";
 import { OpenWorkspace } from "./OpenWorkspace";
 import { FilePane, FileTree, setFindFile, type Mark } from "./FileView";
 import { Commits, amendFor, setAmendFor } from "./Commits";
+import { Stashes, askStash } from "./Stashes";
 import { Conversation } from "./Conversation";
 import { MemoryPanel } from "./Memory";
 import { questionsOf } from "../questions";
 import { AgentHistory, SessionPane, showAgentHistory } from "./AgentHistory";
-import { ArrowDown, ArrowUp, Bot, Check, Columns, Grip, Hand, Done, History, More, Branch, Chat, External, File, diffIcon, Layers, Maximize, Minimize, Minus, PanelRight, Pipeline, Plus, PopOut, Refresh, Rename, Terminal as TermIcon, Trash, Undo, X } from "./icons";
+import { Archive, ArrowDown, ArrowUp, Bot, Check, Columns, Grip, Hand, Done, History, More, Branch, Chat, External, File, diffIcon, Layers, Maximize, Minimize, Minus, PanelRight, Pipeline, Plus, PopOut, Refresh, Rename, Terminal as TermIcon, Trash, Undo, X } from "./icons";
 import { Badge, Button, Edge, Empty, IconButton, MenuButton, Spinner, StatusPill, WindowIcon, kindIcon, SectionTitle, Resizer, type MenuItem } from "./ui";
 import { focus, groupOf, movePanelTab, panelTab, panelTabs, panelWidth, pruneGroups, setPaneCommands, setPanelTab, showNav, splitWith, unsplit, updateGroup, type PanelTab, type SplitGroup, showPanel, toggleFocus, togglePanel } from "../layout";
 import { MAX_PANES, edgeAt, layout, leaves, move, neighbor, nodeAt, rotate, setSizes, type Divider, type Edge as Side, type Node, type Rect, type Way } from "../splits";
@@ -140,6 +141,9 @@ function ChangeGroup(p: { ws: Workspace; side: "staged" | "unstaged"; files: Git
   const onHover = "md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100";
   const actions = (files: GitFile[]) => (
     <>
+      <button class={tool} disabled={busy()} title="Stash" aria-label="Stash" onClick={(e) => (e.stopPropagation(), askStash(p.ws, files.map((f) => f.path)))}>
+        <Archive size={12} />
+      </button>
       <Show when={!staged()}>
         <button class={tool} disabled={busy()} title="Discard changes" aria-label="Discard changes" onClick={(e) => (e.stopPropagation(), changeFiles(p.ws, "discard", files))}>
           <Undo size={12} />
@@ -552,7 +556,10 @@ function SidePanel(p: { ws: Workspace }) {
                 </span>
               </Show>
               <Show when={g()?.files.length}>
-                <button class="ml-auto text-sm text-fg-2 hover:text-fg" onClick={() => openDiff({ workspace: p.ws.name, path: p.ws.path, file: null, title: `All changes in ${p.ws.name}` })}>
+                <button class="ml-auto text-sm text-fg-2 hover:text-fg" title="Set the changes aside in the stash" onClick={() => askStash(p.ws)}>
+                  Stash
+                </button>
+                <button class="text-sm text-fg-2 hover:text-fg" onClick={() => openDiff({ workspace: p.ws.name, path: p.ws.path, file: null, title: `All changes in ${p.ws.name}` })}>
                   View diff
                 </button>
               </Show>
@@ -647,6 +654,7 @@ function SidePanel(p: { ws: Workspace }) {
           </section>
 
           <Show when={g()}>
+            <Stashes ws={p.ws} />
             <Commits ws={p.ws} />
           </Show>
         </Show>

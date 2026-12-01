@@ -19,6 +19,20 @@ export interface Git {
   added: number;
   removed: number;
   files: GitFile[];
+  /** The repo's stashes, newest first; every worktree of the repo shares them. */
+  stashes: Stash[];
+}
+
+export interface Stash {
+  key: string;
+  sha: string;
+  short: string;
+  /** The branch it was made on; null when git's line names none. */
+  branch: string | null;
+  message: string;
+  /** A commit moved to the stash: it can become that commit again. */
+  from_commit: boolean;
+  created: number;
 }
 
 export interface GitFile {
@@ -362,6 +376,11 @@ export type Action =
   | { type: "commit"; workspace: string; message: string; amend?: boolean }
   | { type: "fetch"; workspace: string; auto?: boolean }
   | { type: "drop_commit"; workspace: string; sha: string; keep: boolean }
+  | { type: "commit_to_stash"; workspace: string; sha: string }
+  | { type: "stash"; workspace: string; message: string; what: "tracked" | "all" | "staged"; files: string[] }
+  | { type: "stash_apply"; workspace: string; sha: string; pop: boolean }
+  | { type: "stash_drop"; workspace: string; sha: string }
+  | { type: "stash_commit"; workspace: string; sha: string }
   | { type: "refresh_git"; workspace: string }
   | { type: "stage"; workspace: string; files: string[] }
   | { type: "unstage"; workspace: string; files: string[] }

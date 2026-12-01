@@ -33,6 +33,7 @@ fn git(g: &GitStatus) -> Value {
         "removed": g.removed,
         // An object with a key, so the page's reconcile matches each file to its own row.
         "files": g.files.iter().map(|(code, path)| json!({"key": path, "code": code, "path": path})).collect::<Vec<_>>(),
+        "stashes": g.stashes.iter().map(|s| json!({"key": s.sha, "sha": s.sha, "short": &s.sha[..s.sha.len().min(8)], "branch": s.branch(), "message": s.message(), "from_commit": s.from_commit(), "created": s.created})).collect::<Vec<_>>(),
     })
 }
 
@@ -491,10 +492,19 @@ pub fn commits(path: &str, q: &LogQuery) -> Value {
     json!({"commits": list, "more": more, "base": base, "ahead": ahead, "behind": behind, "error": error})
 }
 
+/// The untracked files of a stash made with them sit in a third parent, a commit of their own.
+fn stash_untracked(root: &str, sha: &str) -> Option<String> {
+    let third = format!("{sha}^3");
+    git_out(root, &["log", "-1", "--format=%s", &third]).filter(|s| s.starts_with("untracked files on ")).map(|_| third)
+}
+
 /// The files one commit changes, as [status letter, path], against its first parent.
 pub fn commit_files(path: &str, sha: &str) -> Value {
     let Some(root) = toplevel(path) else { return json!([]) };
-    let out = git_out(&root, &["show", "--no-color", "--format=", "--name-status", "--first-parent", sha]).unwrap_or_default();
+    let mut out = git_out(&root, &["show", "--no-color", "--format=", "--name-status", "--first-parent", sha]).unwrap_or_default();
+    if let Some(u) = stash_untracked(&root, sha) {
+        out.push_str(&git_out(&root, &["show", "--no-color", "--format=", "--name-status", &u]).unwrap_or_default());
+    }
     // "M\tpath", or "R100\told\tnew" for a rename.
     out.lines()
         .filter_map(|l| l.split_once('\t'))
@@ -552,9 +562,18 @@ pub fn diff(path: &str, file: Option<&str>, commit: Option<&str>, side: Side) ->
     };
     let mut text = match (commit, file) {
         (Some(sha), f) => {
-            let mut args = vec!["show", "--no-color", "--format=", "--first-parent", sha];
-            args.extend(f.map(|f| ["--", f]).into_iter().flatten());
-            git_diff_out(&root, &args).unwrap_or_default()
+            let show = |rev: &str, first: bool| {
+                let mut args = vec!["show", "--no-color", "--format="];
+                args.extend(first.then_some("--first-parent"));
+                args.push(rev);
+                args.extend(f.map(|f| ["--", f]).into_iter().flatten());
+                git_diff_out(&root, &args).unwrap_or_default()
+            };
+            let mut text = show(sha, true);
+            if let Some(u) = stash_untracked(&root, sha) {
+                text.push_str(&show(&u, false));
+            }
+            text
         }
         (None, Some(f)) => {
             let tracked = git_diff_out(&root, &[base, &["--", f]].concat()).unwrap_or_default();
@@ -659,6 +678,28 @@ pub fn file(path: &str, file: &str) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stash_diff_has_its_untracked_files() {
+        let dir = std::env::temp_dir().join(format!("jugglr-stash-diff-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.to_str().unwrap();
+        let sh = |args: &[&str]| assert!(Command::new("git").current_dir(&dir).args(["-c", "user.name=t", "-c", "user.email=t@t"]).args(args).output().unwrap().status.success());
+        std::fs::write(dir.join("a"), "1\n").unwrap();
+        sh(&["init", "-q", "-b", "main"]);
+        sh(&["add", "a"]);
+        sh(&["commit", "-q", "-m", "first"]);
+        std::fs::write(dir.join("a"), "2\n").unwrap();
+        std::fs::write(dir.join("new"), "n\n").unwrap();
+        sh(&["stash", "push", "-q", "-u"]);
+        let sha = git_out(p, &["rev-parse", "stash@{0}"]).unwrap().trim().to_string();
+        assert_eq!(commit_files(p, &sha), json!([["M", "a"], ["A", "new"]]));
+        let d = diff(p, None, Some(&sha), Side::All);
+        assert!(d.contains("+2") && d.contains("+n"), "{d}");
+        assert!(!diff(p, Some("a"), Some(&sha), Side::All).contains("+n"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn branch_commits_and_their_diff() {

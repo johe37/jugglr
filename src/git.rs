@@ -31,6 +31,48 @@ pub struct GitStatus {
     pub base_behind: u32,
     /// The worktree where the base is checked out, so the page can show this one under it.
     pub base_dir: Option<String>,
+    /// The repo's stashes, newest first. Every worktree of the repo shares them.
+    pub stashes: Vec<Stash>,
+}
+
+#[derive(Clone, Default, Debug)]
+pub struct Stash {
+    pub sha: String,
+    /// The reflog line: "WIP on <branch>: …" or "On <branch>: <message>".
+    pub subject: String,
+    /// The subject of the stash commit. It differs from subject for a commit moved to the stash.
+    pub title: String,
+    pub created: u64,
+}
+
+impl Stash {
+    pub fn branch(&self) -> Option<&str> {
+        let rest = self.subject.strip_prefix("WIP on ").or_else(|| self.subject.strip_prefix("On "))?;
+        rest.split_once(": ").map(|(b, _)| b)
+    }
+
+    /// What it holds: the message after the branch, or the moved commit's title.
+    pub fn message(&self) -> &str {
+        if self.from_commit() {
+            return &self.title;
+        }
+        self.subject.split_once(": ").map_or(&self.subject, |(_, m)| m)
+    }
+
+    /// Made by commit_to_stash: git's own stashes have the reflog line as their commit's subject.
+    pub fn from_commit(&self) -> bool {
+        self.subject != self.title
+    }
+}
+
+fn parse_stashes(out: &str) -> Vec<Stash> {
+    out.split('\x1e')
+        .filter_map(|rec| {
+            let mut f = rec.trim_start_matches('\n').splitn(4, '\x1f');
+            let (sha, ct, subject, title) = (f.next()?, f.next()?, f.next()?, f.next()?.trim_end());
+            (!sha.is_empty()).then(|| Stash { sha: sha.into(), subject: subject.into(), title: title.into(), created: ct.parse().unwrap_or(0) })
+        })
+        .collect()
 }
 
 fn git(cwd: &str, args: &[&str]) -> Option<String> {
@@ -198,6 +240,7 @@ impl GitCache {
                 st.removed += r;
             }
         }
+        st.stashes = parse_stashes(&git(repo, &["stash", "list", "-n", "100", "--format=%x1e%H%x1f%ct%x1f%gs%x1f%s"]).unwrap_or_default());
         let base = st.branch.clone().and_then(|b| self.slow(repo, &b, || base_of(repo, &b).into_iter().collect()).pop());
         if let Some(base) = base {
             let counts = git(repo, &["rev-list", "--left-right", "--count", &format!("HEAD...{base}")]).unwrap_or_default();
@@ -233,12 +276,17 @@ impl GitCache {
 
 /// Run a program in cwd. On failure, the line of its error output that says what went wrong.
 pub fn run(cwd: &str, secs: u32, program: &str, args: &[&str]) -> Result<String, String> {
+    run_env(cwd, secs, program, args, &[])
+}
+
+fn run_env(cwd: &str, secs: u32, program: &str, args: &[&str], env: &[(&str, &str)]) -> Result<String, String> {
     // coreutils timeout, so a slow GitLab or remote cannot hang the caller.
     let out = Command::new("timeout")
         .arg(secs.to_string())
         .arg(program)
         .args(args)
         .current_dir(cwd)
+        .envs(env.iter().copied())
         // Never wait for a password prompt nobody can see.
         .env("GIT_TERMINAL_PROMPT", "0")
         .stdin(std::process::Stdio::null())
@@ -354,6 +402,123 @@ pub fn drop_commit(cwd: &str, sha: &str, keep: bool) -> Result<String, String> {
         return Err(e);
     }
     Ok(format!("Dropped {short}; {later} later {} put back", if later == 1 { "commit is" } else { "commits are" }))
+}
+
+/// Which changes stash_push sets aside.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum StashWhat {
+    Tracked,
+    /// Tracked changes and untracked files.
+    All,
+    Staged,
+}
+
+/// Set changes aside in a new stash: all of them, or only those in files.
+pub fn stash_push(cwd: &str, message: &str, what: StashWhat, files: &[String]) -> Result<String, String> {
+    let before = stash_shas(cwd).into_iter().next();
+    let mut args = vec!["stash", "push", "-q"];
+    match what {
+        StashWhat::All => args.push("--include-untracked"),
+        StashWhat::Staged => args.push("--staged"),
+        StashWhat::Tracked => {}
+    }
+    if !message.is_empty() {
+        args.extend(["-m", message]);
+    }
+    if !files.is_empty() {
+        args.push("--");
+        args.extend(files.iter().map(String::as_str));
+    }
+    run(cwd, 60, "git", &args)?;
+    // git stash says nothing and exits 0 when there is nothing to stash.
+    if stash_shas(cwd).into_iter().next() == before {
+        return Err(if what == StashWhat::Staged { "Nothing is staged" } else { "No changes to stash" }.into());
+    }
+    Ok(match files {
+        [] => "Stashed the changes".into(),
+        [one] => format!("Stashed {}", one.trim_end_matches('/').rsplit('/').next().unwrap_or(one)),
+        many => format!("Stashed {} files", many.len()),
+    })
+}
+
+fn stash_shas(cwd: &str) -> Vec<String> {
+    run(cwd, 5, "git", &["stash", "list", "--format=%H"]).unwrap_or_default().lines().map(String::from).collect()
+}
+
+/// The stash@{n} name of the stash with this commit. Others can push to the stash while you look, so n is found again each time.
+fn stash_ref(cwd: &str, sha: &str) -> Result<String, String> {
+    stash_shas(cwd).iter().position(|s| s == sha).map(|n| format!("stash@{{{n}}}")).ok_or_else(|| "The stash is gone".into())
+}
+
+pub fn stash_drop(cwd: &str, sha: &str) -> Result<String, String> {
+    run(cwd, 10, "git", &["stash", "drop", "-q", &stash_ref(cwd, sha)?])?;
+    Ok(format!("Dropped stash {}", &sha[..sha.len().min(8)]))
+}
+
+fn has_conflicts(cwd: &str) -> bool {
+    run(cwd, 5, "git", &["diff", "--name-only", "--diff-filter=U"]).is_ok_and(|o| !o.trim().is_empty())
+}
+
+/// Put a stash's changes in the checkout. pop then drops the stash, unless they gave conflicts.
+pub fn stash_apply(cwd: &str, sha: &str, pop: bool) -> Result<String, String> {
+    stash_ref(cwd, sha)?;
+    if let Err(e) = run(cwd, 60, "git", &["stash", "apply", "-q", sha]) {
+        if has_conflicts(cwd) {
+            return Err("The stash gave conflicts. Fix them; the stash stays".into());
+        }
+        return Err(e);
+    }
+    if pop {
+        stash_drop(cwd, sha)?;
+        return Ok("Popped the stash".into());
+    }
+    Ok("Applied the stash".into())
+}
+
+/// Take commit sha off the branch and keep it as a stash, which stash_commit makes a commit again.
+/// The stash holds the commit's change against its parent, its message and its author.
+pub fn commit_to_stash(cwd: &str, sha: &str) -> Result<String, String> {
+    if run(cwd, 5, "git", &["rev-parse", "--verify", "--quiet", &format!("{sha}^2")]).is_ok() {
+        return Err("It is a merge commit".into());
+    }
+    let parent = run(cwd, 5, "git", &["rev-parse", "--verify", "--quiet", &format!("{sha}^")]).map_err(|_| "It is the first commit: there is nothing to go back to".to_string())?;
+    let parent = parent.trim();
+    let tree = run(cwd, 5, "git", &["rev-parse", &format!("{sha}^{{tree}}")])?;
+    let tree = tree.trim();
+    let info = run(cwd, 5, "git", &["log", "-1", "--date=raw", "--format=%h%x00%an%x00%ae%x00%ad%x00%s%x00%B", sha])?;
+    let [short, name, email, date, title, body] = info.splitn(6, '\0').collect::<Vec<_>>()[..] else { return Err("Could not read the commit".into()) };
+    let branch = run(cwd, 5, "git", &["branch", "--show-current"]).map(|b| b.trim().to_string()).unwrap_or_default();
+    let branch = if branch.is_empty() { "(no branch)" } else { &branch };
+    // A stash is a merge of its base and an index commit; here both sides hold the commit's tree, so it applies staged with --index.
+    let index = run(cwd, 5, "git", &["commit-tree", tree, "-p", parent, "-m", &format!("index on {branch}: {short} {title}")])?;
+    let author = [("GIT_AUTHOR_NAME", name), ("GIT_AUTHOR_EMAIL", email), ("GIT_AUTHOR_DATE", date)];
+    let stash = run_env(cwd, 5, "git", &["commit-tree", tree, "-p", parent, "-p", index.trim(), "-m", body.trim_end()], &author)?;
+    let stash = stash.trim();
+    run(cwd, 10, "git", &["stash", "store", "-m", &format!("On {branch}: {title}"), stash])?;
+    match drop_commit(cwd, sha, false) {
+        Ok(said) => Ok(format!("Moved {short} to the stash{}", said.split_once(';').map_or(String::new(), |(_, later)| format!(";{later}")))),
+        Err(e) => {
+            let _ = stash_drop(cwd, stash);
+            Err(e)
+        }
+    }
+}
+
+/// Make the stash a commit on the checked-out branch, with the stash commit's message and author, and drop it.
+pub fn stash_commit(cwd: &str, sha: &str) -> Result<String, String> {
+    stash_ref(cwd, sha)?;
+    if !run(cwd, 5, "git", &["status", "--porcelain", "--untracked-files=no"])?.trim().is_empty() {
+        return Err("Commit or stash your changes first".into());
+    }
+    if run(cwd, 60, "git", &["stash", "apply", "-q", "--index", sha]).is_err() {
+        // The checkout was clean, so this only takes back what the apply did.
+        let _ = run(cwd, 30, "git", &["reset", "-q", "--merge"]);
+        return Err("It does not apply cleanly on this commit. Nothing changed".into());
+    }
+    // Long: a pre-commit hook may lint or test.
+    run(cwd, 300, "git", &["commit", "-q", "-C", sha]).map_err(|e| format!("{e}. The changes are staged; the stash stays"))?;
+    stash_drop(cwd, sha)?;
+    Ok(format!("Committed {} from the stash", head(cwd).unwrap_or_default()))
 }
 
 /// The short id of the commit checked out in cwd.
@@ -721,6 +886,90 @@ mod tests {
         assert_eq!(st.files[0], (".M".into(), "src/x.rs".into()));
         assert_eq!(st.files[1], ("R.".into(), "new name.rs".into()));
         assert_eq!(st.files[2], ("??".into(), "untracked file".into()));
+    }
+
+    #[test]
+    fn parses_stash_list() {
+        let out = "\x1eaaa\x1f10\x1fWIP on main: 1234567 fix\x1fWIP on main: 1234567 fix\n\x1ebbb\x1f20\x1fOn feat/x: try this\x1fOn feat/x: try this\n\x1eccc\x1f30\x1fOn main: Add a\x1fAdd a\n";
+        let list = parse_stashes(out);
+        assert_eq!(list.len(), 3);
+        assert_eq!((list[0].branch(), list[0].message(), list[0].from_commit()), (Some("main"), "1234567 fix", false));
+        assert_eq!((list[1].branch(), list[1].message(), list[1].created), (Some("feat/x"), "try this", 20));
+        assert_eq!((list[2].message(), list[2].from_commit()), ("Add a", true));
+    }
+
+    #[test]
+    fn stashes_changes_and_commits() {
+        let dir = std::env::temp_dir().join(format!("jugglr-stash-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let d = dir.to_str().unwrap();
+        let sh = |args: &[&str]| run(d, 30, "git", args).unwrap();
+        sh(&["init", "-q", "-b", "main"]);
+        sh(&["config", "user.name", "t"]);
+        sh(&["config", "user.email", "t@t"]);
+        let write = |f: &str, t: &str| std::fs::write(dir.join(f), t).unwrap();
+        let commit = |f: &str, t: &str, m: &str| {
+            write(f, t);
+            sh(&["add", f]);
+            sh(&["commit", "-q", "-m", m]);
+        };
+        commit("a", "1\n", "first");
+        let count = || stash_shas(d).len();
+
+        assert_eq!(stash_push(d, "", StashWhat::Tracked, &[]).unwrap_err(), "No changes to stash");
+        write("a", "2\n");
+        write("new", "n\n");
+        stash_push(d, "edit a", StashWhat::Tracked, &[]).unwrap();
+        assert_eq!(std::fs::read_to_string(dir.join("a")).unwrap(), "1\n");
+        assert!(dir.join("new").exists(), "untracked files stay without All");
+        stash_push(d, "", StashWhat::All, &[]).unwrap();
+        assert!(!dir.join("new").exists());
+        assert_eq!(count(), 2);
+
+        let list = parse_stashes(&sh(&["stash", "list", "--format=%x1e%H%x1f%ct%x1f%gs%x1f%s"]));
+        assert_eq!((list[1].message(), list[1].branch()), ("edit a", Some("main")));
+        stash_apply(d, &list[0].sha, true).unwrap();
+        assert!(dir.join("new").exists());
+        assert_eq!(count(), 1);
+        stash_drop(d, &list[0].sha).unwrap_err();
+        // The pop moved edit a to stash@{0}: it is still found by its sha.
+        stash_apply(d, &list[1].sha, false).unwrap();
+        assert_eq!(std::fs::read_to_string(dir.join("a")).unwrap(), "2\n");
+        stash_drop(d, &list[1].sha).unwrap();
+        assert_eq!(count(), 0);
+        sh(&["checkout", "-q", "--", "a"]);
+        std::fs::remove_file(dir.join("new")).unwrap();
+
+        commit("b", "b\n", "add b\n\nwhy b");
+        commit("c", "c\n", "add c");
+        let b = sh(&["rev-parse", "HEAD~"]).trim().to_string();
+        assert_eq!(commit_to_stash(d, &b).unwrap(), format!("Moved {} to the stash; 1 later commit is put back", &b[..7]));
+        assert!(!dir.join("b").exists() && dir.join("c").exists());
+        let list = parse_stashes(&sh(&["stash", "list", "--format=%x1e%H%x1f%ct%x1f%gs%x1f%s"]));
+        assert_eq!((list[0].message(), list[0].from_commit(), list[0].branch()), ("add b", true, Some("main")));
+
+        write("a", "dirty\n");
+        assert!(stash_commit(d, &list[0].sha).unwrap_err().contains("Commit or stash"));
+        sh(&["checkout", "-q", "--", "a"]);
+        stash_commit(d, &list[0].sha).unwrap();
+        assert_eq!(sh(&["log", "-1", "--format=%B"]).trim(), "add b\n\nwhy b");
+        assert!(dir.join("b").exists());
+        assert_eq!(count(), 0);
+        assert!(sh(&["status", "--porcelain"]).is_empty());
+
+        // A stash that clashes with the checkout leaves it as it was.
+        commit("a", "x\n", "a to x");
+        let x = sh(&["rev-parse", "HEAD"]).trim().to_string();
+        commit_to_stash(d, &x).unwrap();
+        commit("a", "y\n", "a to y");
+        let sha = stash_shas(d)[0].clone();
+        assert!(stash_commit(d, &sha).unwrap_err().contains("Nothing changed"));
+        assert!(sh(&["status", "--porcelain"]).is_empty());
+        assert_eq!(count(), 1);
+        assert!(stash_apply(d, &sha, true).unwrap_err().contains("conflicts"));
+        assert_eq!(count(), 1, "a conflict keeps the stash");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

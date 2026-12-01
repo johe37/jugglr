@@ -770,14 +770,16 @@ export const [confirmBox, setConfirmBox] = createSignal<{
   danger?: boolean;
   /** Options to pick one of before confirming; the first is chosen at the start. */
   choices?: string[];
-  /** A text field; run gets its text, and confirming needs some. note says what the text leads to. */
+  /** A text field; run gets its text, and confirming needs some unless it is optional. note says what the text leads to. */
   input?: {
     placeholder: string;
+    optional?: boolean;
     note?: (text: string) => string;
     /** Values to pick instead of typing, for the text so far. Picking one confirms it. */
     suggest?: (text: string) => { value: string; label: string; detail?: string }[];
   };
-  run: (choice?: string) => void;
+  /** With an input, the first argument is its text and the second the choice. */
+  run: (value?: string, choice?: string) => void;
 } | null>(null);
 /** A dialog or overlay has the keyboard: the views' single-key shortcuts must not act behind it. */
 export const modalOpen = () => !!(paletteOpen() || composer() || confirmBox() || diffView() || helpOpen() || settingsOpen());

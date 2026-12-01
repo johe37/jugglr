@@ -5,7 +5,7 @@ import { act, agentLabel, ask, copy, hasAgent, openDiff, toast } from "../store"
 import { COLORS, emptyGraph, graph, type GraphRow, type GraphState } from "../graph";
 import { pickPrompt } from "../prompts";
 import { cls } from "../util";
-import { ArrowDown, ArrowUp, Branch, Check, Chevron, ChevronDown, Copy, FileDiff, Menu, Refresh, Rename, Search, Juggle, Trash, Undo, X } from "./icons";
+import { Archive, ArrowDown, ArrowUp, Branch, Check, Chevron, ChevronDown, Copy, FileDiff, Menu, Refresh, Rename, Search, Juggle, Trash, Undo, X } from "./icons";
 import { askNew } from "./ChangesReview";
 import { Ago, SectionTitle, Spinner } from "./ui";
 
@@ -23,7 +23,7 @@ interface Page {
   error?: string;
 }
 
-const FILE_TONE: Record<string, string> = { M: "text-waiting", A: "text-add", D: "text-del", R: "text-working" };
+export const FILE_TONE: Record<string, string> = { M: "text-waiting", A: "text-add", D: "text-del", R: "text-working" };
 
 const REF_TONE: Record<string, string> = {
   head: "bg-accent-soft text-accent",
@@ -85,7 +85,7 @@ function GraphCell(p: { row: GraphRow; cols: number; merge: boolean; title?: str
 
 /** A list fixed to the screen at a point, so the scrolling side panel never cuts it off. */
 /** anchor is the button that opens it: a press there must not close it just before the click opens it again. */
-function Popup(p: { at: { x: number; y: number }; anchor?: HTMLElement; onClose: () => void; class?: string; children: JSX.Element }) {
+export function Popup(p: { at: { x: number; y: number }; anchor?: HTMLElement; onClose: () => void; class?: string; children: JSX.Element }) {
   let el: HTMLDivElement | undefined;
   const outside = (e: MouseEvent) => {
     const t = e.target as Node;
@@ -124,7 +124,7 @@ function Popup(p: { at: { x: number; y: number }; anchor?: HTMLElement; onClose:
   );
 }
 
-function MenuItem(p: { icon?: JSX.Element; label: string; run: () => void; close: () => void }) {
+export function MenuItem(p: { icon?: JSX.Element; label: string; run: () => void; close: () => void }) {
   return (
     <button
       role="menuitem"
@@ -332,6 +332,18 @@ export function Commits(p: { ws: Workspace }) {
       confirm: keep ? "Uncommit" : "Drop",
       danger: !keep,
       run: () => void act({ type: "drop_commit", workspace: p.ws.name, sha: c.sha, keep }, { key: `git:${p.ws.name}` }),
+    });
+  };
+  const toStash = (c: Commit) => {
+    const later = query() ? null : items().slice(0, items().indexOf(c)).filter((_, i) => rows()[i]?.col === 0).length;
+    const pushed = !c.unpushed && !!p.ws.git?.upstream ? " It is already pushed: the next push must force." : "";
+    ask({
+      title: `Move ${c.short} to the stash?`,
+      body:
+        `It leaves the branch and becomes a stash with its message and author. ${later === 0 ? "Uncommitted changes stay." : "The later commits are put back without it."} ` +
+        `Pop it, or commit it again, from the stash.${pushed}`,
+      confirm: "Move",
+      run: () => void act({ type: "commit_to_stash", workspace: p.ws.name, sha: c.sha }, { key: `git:${p.ws.name}` }),
     });
   };
   const browse = ([kind, name]: Ref) => {
@@ -614,6 +626,9 @@ export function Commits(p: { ws: Workspace }) {
                     <MenuItem icon={<Rename size={14} />} label="Amend commit…" run={() => setAmendFor(p.ws.name)} close={close} />
                   </Show>
                   <MenuItem icon={<Undo size={14} />} label="Uncommit, keep changes" run={() => drop(m.c, true)} close={close} />
+                  <Show when={(m.c.parents?.length ?? 1) === 1}>
+                    <MenuItem icon={<Archive size={14} />} label="Move to stash" run={() => toStash(m.c)} close={close} />
+                  </Show>
                   <MenuItem icon={<Trash size={14} />} label="Drop commit" run={() => drop(m.c, false)} close={close} />
                 </Show>
               </div>

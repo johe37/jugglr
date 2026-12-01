@@ -59,12 +59,13 @@ export function Confirm() {
   const close = () => setConfirmBox(null);
   const confirm = () => {
     const c = confirmBox();
-    if (!c || (c.input && !text().trim())) return;
+    if (!c || (c.input && !c.input.optional && !text().trim())) return;
     // Take the action first: the box's contents are gone once it closes.
     const run = c.run;
     const picked = c.input ? text().trim() : choice();
+    const chosen = choice();
     close();
-    run(picked);
+    run(picked, chosen);
   };
   return (
     <Show when={confirmBox()}>
@@ -146,7 +147,7 @@ export function Confirm() {
               <Button
                 ref={ok}
                 variant={c().danger ? "danger" : "primary"}
-                disabled={!!c().input && !text().trim()}
+                disabled={!!c().input && !c().input!.optional && !text().trim()}
                 onClick={confirm}
               >
                 {typeof c().confirm === "function" ? (c().confirm as (t: string) => string)(text().trim()) : (c().confirm as string)}

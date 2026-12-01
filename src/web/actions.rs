@@ -106,6 +106,22 @@ pub enum Action {
     },
     /// Take a commit off the checked-out branch; keep leaves its changes staged.
     DropCommit { workspace: String, sha: String, keep: bool },
+    /// Take a commit off the checked-out branch and keep it as a stash.
+    CommitToStash { workspace: String, sha: String },
+    /// Stash the changes, or only those in files. what is tracked, all (with untracked files) or staged.
+    Stash {
+        workspace: String,
+        #[serde(default)]
+        message: String,
+        what: StashWhat,
+        #[serde(default)]
+        files: Vec<String>,
+    },
+    /// Apply a stash, by its commit; pop also drops it.
+    StashApply { workspace: String, sha: String, pop: bool },
+    StashDrop { workspace: String, sha: String },
+    /// Make a stash a commit again, with its message and author.
+    StashCommit { workspace: String, sha: String },
     /// Run git status again now, instead of when the cached one is old.
     RefreshGit { workspace: String },
     Stage { workspace: String, files: Vec<String> },
@@ -132,6 +148,14 @@ pub enum Action {
     RunPipeline { mr: String },
     ReopenWorkspace { id: String },
     ForgetClosed { id: String },
+}
+
+#[derive(Deserialize, Clone, Copy)]
+#[serde(rename_all = "snake_case")]
+pub enum StashWhat {
+    Tracked,
+    All,
+    Staged,
 }
 
 #[derive(Deserialize, Clone, Copy, PartialEq)]
@@ -349,6 +373,17 @@ fn change_files(hub: &Hub, workspace: &str, files: &[String], f: fn(&str, &[Stri
     let r = f(&root, files);
     forget_git(hub, &path);
     r.map(|()| Done::default())
+}
+
+/// Run a git change on one commit, such as a stash, given by its full or short id.
+fn git_sha(hub: &Hub, workspace: &str, sha: &str, f: impl FnOnce(&str, &str) -> Result<String, String>) -> Result<Done, String> {
+    let path = workspace_path(hub, workspace)?;
+    if !super::review::is_sha(sha) {
+        return Err("Not a commit".into());
+    }
+    let r = f(&path, sha);
+    forget_git(hub, &path);
+    Ok(said(r?))
 }
 
 fn forget_gitlab(hub: &Hub, path: Option<&str>) {
@@ -827,12 +862,23 @@ pub fn run(hub: &Hub, action: Action) -> Result<Done, String> {
             }
             Ok(said(r?))
         }
-        Action::DropCommit { workspace, sha, keep } => {
+        Action::DropCommit { workspace, sha, keep } => git_sha(hub, &workspace, &sha, |p, s| crate::git::drop_commit(p, s, keep)),
+        Action::CommitToStash { workspace, sha } => git_sha(hub, &workspace, &sha, crate::git::commit_to_stash),
+        Action::StashApply { workspace, sha, pop } => git_sha(hub, &workspace, &sha, |p, s| crate::git::stash_apply(p, s, pop)),
+        Action::StashDrop { workspace, sha } => git_sha(hub, &workspace, &sha, crate::git::stash_drop),
+        Action::StashCommit { workspace, sha } => git_sha(hub, &workspace, &sha, crate::git::stash_commit),
+        Action::Stash { workspace, message, what, files } => {
             let path = workspace_path(hub, &workspace)?;
-            if !super::review::is_sha(&sha) {
-                return Err("Not a commit".into());
+            if files.iter().any(|f| f.is_empty() || f.starts_with('/') || f.split('/').any(|s| s == "..")) {
+                return Err("Bad file path".into());
             }
-            let r = crate::git::drop_commit(&path, &sha, keep);
+            let what = match what {
+                StashWhat::Tracked => crate::git::StashWhat::Tracked,
+                StashWhat::All => crate::git::StashWhat::All,
+                StashWhat::Staged => crate::git::StashWhat::Staged,
+            };
+            let root = super::model::toplevel(&path).ok_or("Not a git repository")?;
+            let r = crate::git::stash_push(&root, message.trim(), what, &files);
             forget_git(hub, &path);
             Ok(said(r?))
         }
