@@ -181,9 +181,9 @@ fn asks_for(a: &Agent, seen: &serde_json::Value) -> bool {
 }
 
 /// The keys that answer Claude Code's AskUserQuestion dialog. A number picks a single-select option and moves on;
-/// in a multi-select it toggles one, and Tab walks down to the Next/Submit button, staying there once on it.
-/// More than one question, or a multi-select, ends on a review whose focused "Submit answers" takes Enter;
-/// an Enter with no review left lands in Claude's empty prompt, which ignores it.
+/// in a multi-select it toggles one, and Down walks past the options and the Other row to the Next/Submit button.
+/// Tab would switch questions instead. More than one question, or a multi-select, ends on a review whose focused
+/// "Submit answers" takes Enter; an Enter with no review left lands in Claude's empty prompt, which ignores it.
 fn answer_keys(questions: &[Value], picks: &[Vec<u8>]) -> Result<Vec<String>, String> {
     if questions.len() != picks.len() {
         return Err("The questions changed; answer them again".into());
@@ -200,8 +200,8 @@ fn answer_keys(questions: &[Value], picks: &[Vec<u8>]) -> Result<Vec<String>, St
         }
         keys.extend(p.iter().map(|n| n.to_string()));
         if multi {
-            // Past the options and the Other row onto the button.
-            keys.extend(std::iter::repeat_n("Tab".to_string(), options + 2));
+            // One more Down would move past the button to "Chat about this".
+            keys.extend(std::iter::repeat_n("Down".to_string(), options + 1));
             keys.push("Enter".into());
         }
     }
@@ -391,8 +391,9 @@ pub fn run(hub: &Hub, action: Action) -> Result<Done, String> {
                 } else {
                     tmux::send_key(&sock, &pane, &k)?;
                 }
-                // The dialog redraws after each key; one sent too soon can be lost.
-                std::thread::sleep(std::time::Duration::from_millis(150));
+                // Claude Code takes keys within 700ms of each other as one burst of typing and drops picks
+                // that started before the question was drawn, so each key goes on its own.
+                std::thread::sleep(std::time::Duration::from_millis(900));
             }
             Ok(said(format!("Answered → {}", a.title())))
         }
@@ -981,7 +982,7 @@ mod tests {
         let many = json!({"multiSelect": true, "options": [{"label": "A"}, {"label": "B"}]});
         assert_eq!(answer_keys(&[one.clone()], &[vec![2]]).unwrap(), ["2"]);
         assert_eq!(answer_keys(&[one.clone(), one.clone()], &[vec![1], vec![3]]).unwrap(), ["1", "3", "Enter"]);
-        assert_eq!(answer_keys(&[many.clone()], &[vec![1, 2]]).unwrap(), ["1", "2", "Tab", "Tab", "Tab", "Tab", "Enter", "Enter"]);
+        assert_eq!(answer_keys(&[many.clone()], &[vec![1, 2]]).unwrap(), ["1", "2", "Down", "Down", "Down", "Enter", "Enter"]);
         assert!(answer_keys(&[one.clone()], &[vec![1, 2]]).is_err());
         assert!(answer_keys(&[one.clone()], &[vec![4]]).is_err());
         assert!(answer_keys(&[one, many], &[vec![1]]).is_err());
