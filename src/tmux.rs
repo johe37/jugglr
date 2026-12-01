@@ -860,8 +860,8 @@ fn on_socket(socket: &str, args: &[&str]) -> Result<(), String> {
 /// Paste text into a pane and press Enter, as if the user wrote it.
 pub fn send_text(socket: &str, pane: &str, text: &str) -> Result<(), String> {
     paste_text(socket, pane, text)?;
-    // Claude Code reads a burst of text as a paste and turns an Enter inside it into a newline; let the paste end first.
-    std::thread::sleep(std::time::Duration::from_millis(150));
+    // Claude Code ignores an Enter that comes too soon after a bracketed paste; give it time to take in the paste.
+    std::thread::sleep(std::time::Duration::from_millis(500));
     on_socket(socket, &["send-keys", "-t", pane, "Enter"])
 }
 
