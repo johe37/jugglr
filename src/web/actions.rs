@@ -1,7 +1,7 @@
 //! What the page can ask the hub to do. Each action runs on a blocking thread.
 
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use super::Hub;
 use super::model::{issue_key, mr_key, mr_workspace};
@@ -990,6 +990,7 @@ pub fn run(hub: &Hub, action: Action) -> Result<Done, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
     fn keys_that_answer_the_question_dialog() {
