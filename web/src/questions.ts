@@ -19,3 +19,8 @@ export function answerAction(agent: string, tool: PendingTool, qs: Question[], c
   const text = qs.map((q, i) => `${q.question} → ${chosen[i].join(", ") || "(no answer)"}`).join(" ");
   return { type: "reply", agent, text: `My answers: ${text}` };
 }
+
+/** The answers in an AskUserQuestion result, `"question"="answer", …`, by question. */
+export function answersOf(result: string): Map<string, string> {
+  return new Map([...result.matchAll(/"([^"]*)"="([^"]*)"/g)].map((m) => [m[1], m[2]]));
+}

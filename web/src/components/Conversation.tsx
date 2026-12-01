@@ -5,7 +5,7 @@ import { MODELS, basename, cls, modelName, toolLine } from "../util";
 import { EditView, TurnChanges, change, isEdit, keep, type Change, type Owner, type Tool } from "./ChatEdits";
 import { Check, ChevronDown, Layers, Juggle, Stop, Trash, Wrench, X } from "./icons";
 import { Markdown } from "./Markdown";
-import { answerAction, questionsOf, type Question } from "../questions";
+import { answerAction, answersOf, questionsOf, type Question } from "../questions";
 import { Reply } from "./Reply";
 import { ToolDetail } from "./ToolCall";
 import { Button, ContextMeter, MenuButton, Spinner } from "./ui";
@@ -34,7 +34,7 @@ function greeting(key: string) {
 
 const typing = (el: Element | null) => !!el && (el.matches("input, textarea, select") || (el as HTMLElement).isContentEditable);
 
-type Entry = { kind: "msg"; item: ConversationItem; answer?: boolean } | { kind: "tools"; items: Tool[] } | { kind: "changes"; changes: Change[] };
+type Entry = { kind: "msg"; item: ConversationItem; answer?: boolean } | { kind: "tools"; items: Tool[] } | { kind: "changes"; changes: Change[] } | { kind: "asked"; tool: Tool };
 
 /** "8s", "3m 12s", "1h 4m" between two transcript timestamps. */
 function took(from: string, to: string) {
@@ -162,7 +162,8 @@ function group(items: ConversationItem[], done: boolean) {
   if (done && last >= 0) answers.add(last);
   for (const [i, it] of items.entries()) {
     if (it.kind === "user") flush();
-    if (it.kind === "tool") {
+    if (it.kind === "tool" && it.name === "AskUserQuestion") out.push({ kind: "asked", tool: it });
+    else if (it.kind === "tool") {
       const c = change(it);
       if (c) turn.push(c);
       const last = out[out.length - 1];
@@ -345,6 +346,27 @@ export function Conversation(p: { agent: Agent; action?: (text: string) => JSX.E
   );
 }
 
+/** Questions Claude asked, each with the answer it got, so they stay in the chat once answered. */
+function Asked(p: { tool: Tool }) {
+  const qs = () => questionsOf(p.tool) ?? [];
+  const answers = () => answersOf(p.tool.result?.text ?? "");
+  return (
+    <div class="flex flex-col gap-2 rounded-xl border border-line px-4 py-3 text-sm animate-fade-in">
+      <Index each={qs()}>
+        {(q) => (
+          <div>
+            <div class="text-fg-3">{q().question}</div>
+            <div class="font-medium text-fg">{answers().get(q().question) ?? "—"}</div>
+          </div>
+        )}
+      </Index>
+      <Show when={p.tool.result && !answers().size}>
+        <div class="text-fg-3">{p.tool.result!.text}</div>
+      </Show>
+    </div>
+  );
+}
+
 /** The messages and tool calls of a conversation, without the parts that need a live agent. */
 function Messages(p: { items: ConversationItem[]; agent: Owner; finished: boolean; plan: string | null; action?: (text: string) => JSX.Element }) {
   return (
@@ -353,6 +375,9 @@ function Messages(p: { items: ConversationItem[]; agent: Owner; finished: boolea
         <Switch>
           <Match when={g().kind === "tools" && (g() as Extract<Entry, { kind: "tools" }>)}>
             {(t) => <ToolGroup items={t().items} agent={p.agent} plan={p.plan} />}
+          </Match>
+          <Match when={g().kind === "asked" && (g() as Extract<Entry, { kind: "asked" }>)}>
+            {(e) => <Asked tool={e().tool} />}
           </Match>
           <Match when={g().kind === "changes" && (g() as Extract<Entry, { kind: "changes" }>)}>
             {(c) => <TurnChanges agent={p.agent} changes={c().changes} />}
@@ -464,95 +489,118 @@ export function Questions(p: { agent: Agent; questions: Question[] }) {
     if (!p.questions[i].multiSelect) setChosen((all) => all.map((c, j) => (j === i ? [] : c)));
   };
   const key = () => `answer:${p.agent.key}`;
-  const send = () => act(answerAction(p.agent.key, p.agent.pending_tool!, p.questions, answers()), { key: key() });
+  const [sending, setSending] = createSignal(false);
+  const send = async () => {
+    setSending(true);
+    if (!(await act(answerAction(p.agent.key, p.agent.pending_tool!, p.questions, answers()), { key: key() })).ok) setSending(false);
+  };
   return (
-    <div class="flex flex-col gap-3">
-      <Show when={p.questions.length > 1}>
-        <div class="flex flex-wrap gap-1" role="tablist">
+    <Show
+      when={!sending()}
+      fallback={
+        <div class="flex flex-col gap-2 text-sm">
+          <div class="flex items-center gap-2 text-fg-3">
+            <Spinner size={13} /> Sending your answers to Claude…
+          </div>
           <Index each={p.questions}>
             {(q, i) => (
-              <button
-                role="tab"
-                aria-selected={step() === i}
-                class={cls("flex items-center gap-1 rounded-md px-2 py-0.5 text-xs", step() === i ? "bg-hover text-fg" : "text-fg-3 hover:text-fg")}
-                onClick={() => setStep(i)}
-              >
-                <Show when={answered(i)}>
-                  <Check size={12} stroke-width={2.25} />
-                </Show>
-                {q().header || `${i + 1}`}
-              </button>
+              <div>
+                <div class="text-fg-3">{q().question}</div>
+                <div class="font-medium text-fg">{answers()[i].join(", ")}</div>
+              </div>
             )}
           </Index>
         </div>
-      </Show>
-      <Index each={p.questions}>
-        {(q, i) => (
-          <Show when={step() === i}>
-            <fieldset class="flex flex-col gap-1">
-              <legend class="mb-1 text-sm text-fg">
-                <Show when={p.questions.length > 1}>
-                  <span class="mr-2 text-xs text-fg-3">
-                    {i + 1}/{p.questions.length}
-                  </span>
-                </Show>
-                {q().question}
-              </legend>
-              <div class="max-h-[40vh] overflow-y-auto">
-                <Index each={q().options}>
-                  {(o) => (
-                    <label class="flex cursor-pointer items-start gap-2 rounded-lg px-2 py-1 text-sm hover:bg-hover">
-                      <input
-                        type={q().multiSelect ? "checkbox" : "radio"}
-                        name={`q${i}`}
-                        class="mt-1"
-                        checked={chosen()[i].includes(o().label)}
-                        onChange={() => pick(i, o().label)}
-                      />
-                      <span>
-                        <span class="text-fg">{o().label}</span>
-                        <Show when={o().description}>
-                          <span class="block text-fg-3">{o().description}</span>
-                        </Show>
-                      </span>
-                    </label>
-                  )}
-                </Index>
-              </div>
-              <input
-                class="ml-2 rounded-lg border border-line bg-panel px-2 py-1 text-sm"
-                placeholder="Other…"
-                aria-label={`Other answer to ${q().question}`}
-                value={other()[i]}
-                onInput={(e) => typeOther(i, e.currentTarget.value)}
-              />
-            </fieldset>
-          </Show>
-        )}
-      </Index>
-      <div class="flex flex-wrap gap-2">
-        <Show when={step() > 0}>
-          <Button size="sm" onClick={() => setStep(step() - 1)}>
-            Back
-          </Button>
+      }
+    >
+      <div class="flex flex-col gap-3">
+        <Show when={p.questions.length > 1}>
+          <div class="flex flex-wrap gap-1" role="tablist">
+            <Index each={p.questions}>
+              {(q, i) => (
+                <button
+                  role="tab"
+                  aria-selected={step() === i}
+                  class={cls("flex items-center gap-1 rounded-md px-2 py-0.5 text-xs", step() === i ? "bg-hover text-fg" : "text-fg-3 hover:text-fg")}
+                  onClick={() => setStep(i)}
+                >
+                  <Show when={answered(i)}>
+                    <Check size={12} stroke-width={2.25} />
+                  </Show>
+                  {q().header || `${i + 1}`}
+                </button>
+              )}
+            </Index>
+          </div>
         </Show>
-        <Show
-          when={last()}
-          fallback={
-            <Button variant="primary" size="sm" disabled={!answered(step())} onClick={() => setStep(step() + 1)}>
-              Next
+        <Index each={p.questions}>
+          {(q, i) => (
+            <Show when={step() === i}>
+              <fieldset class="flex flex-col gap-1">
+                <legend class="mb-1 text-sm text-fg">
+                  <Show when={p.questions.length > 1}>
+                    <span class="mr-2 text-xs text-fg-3">
+                      {i + 1}/{p.questions.length}
+                    </span>
+                  </Show>
+                  {q().question}
+                </legend>
+                <div class="max-h-[40vh] overflow-y-auto">
+                  <Index each={q().options}>
+                    {(o) => (
+                      <label class="flex cursor-pointer items-start gap-2 rounded-lg px-2 py-1 text-sm hover:bg-hover">
+                        <input
+                          type={q().multiSelect ? "checkbox" : "radio"}
+                          name={`q${i}`}
+                          class="mt-1"
+                          checked={chosen()[i].includes(o().label)}
+                          onChange={() => pick(i, o().label)}
+                        />
+                        <span>
+                          <span class="text-fg">{o().label}</span>
+                          <Show when={o().description}>
+                            <span class="block text-fg-3">{o().description}</span>
+                          </Show>
+                        </span>
+                      </label>
+                    )}
+                  </Index>
+                </div>
+                <input
+                  class="ml-2 rounded-lg border border-line bg-panel px-2 py-1 text-sm"
+                  placeholder="Other…"
+                  aria-label={`Other answer to ${q().question}`}
+                  value={other()[i]}
+                  onInput={(e) => typeOther(i, e.currentTarget.value)}
+                />
+              </fieldset>
+            </Show>
+          )}
+        </Index>
+        <div class="flex flex-wrap gap-2">
+          <Show when={step() > 0}>
+            <Button size="sm" onClick={() => setStep(step() - 1)}>
+              Back
             </Button>
-          }
-        >
-          <Button variant="approve" size="sm" disabled={!p.agent.reachable || answers().some((a) => !a.length)} loading={isBusy(key())} onClick={send}>
-            <Check size={14} stroke-width={2.25} /> Answer
+          </Show>
+          <Show
+            when={last()}
+            fallback={
+              <Button variant="primary" size="sm" disabled={!answered(step())} onClick={() => setStep(step() + 1)}>
+                Next
+              </Button>
+            }
+          >
+            <Button variant="approve" size="sm" disabled={!p.agent.reachable || answers().some((a) => !a.length)} loading={isBusy(key())} onClick={send}>
+              <Check size={14} stroke-width={2.25} /> Answer
+            </Button>
+          </Show>
+          <Button size="sm" variant="ghost" class="ml-auto" disabled={!p.agent.reachable} loading={isBusy(`deny:${p.agent.key}`)} onClick={() => act({ type: "deny", agent: p.agent.key, pending_tool: p.agent.pending_tool }, { key: `deny:${p.agent.key}` })}>
+            <X size={14} /> Skip
           </Button>
-        </Show>
-        <Button size="sm" variant="ghost" class="ml-auto" disabled={!p.agent.reachable} loading={isBusy(`deny:${p.agent.key}`)} onClick={() => act({ type: "deny", agent: p.agent.key, pending_tool: p.agent.pending_tool }, { key: `deny:${p.agent.key}` })}>
-          <X size={14} /> Skip
-        </Button>
+        </div>
       </div>
-    </div>
+    </Show>
   );
 }
 

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { answerAction, questionsOf, type Question } from "./questions.ts";
+import { answerAction, answersOf, questionsOf, type Question } from "./questions.ts";
 
 const qs: Question[] = [
   { question: "Color?", options: [{ label: "Red" }, { label: "Green" }] },
@@ -20,4 +20,9 @@ test("types option numbers when every answer is a listed option", () => {
 
 test("replies with text when an answer is free text", () => {
   assert.deepEqual(answerAction("a", tool, qs, [["Red"], ["Cat", "Hamster"]]), { type: "reply", agent: "a", text: "My answers: Color? → Red Pets? → Cat, Hamster" });
+});
+
+test("reads the answers from the tool result", () => {
+  const text = 'Your questions have been answered: "Color?"="Red", "Pets?"="Cat, Dog". You can now continue with these answers in mind.';
+  assert.deepEqual([...answersOf(text)], [["Color?", "Red"], ["Pets?", "Cat, Dog"]]);
 });

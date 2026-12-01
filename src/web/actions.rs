@@ -211,6 +211,21 @@ fn answer_keys(questions: &[Value], picks: &[Vec<u8>]) -> Result<Vec<String>, St
     Ok(keys)
 }
 
+fn is_digit(k: &str) -> bool {
+    k.chars().all(|c| c.is_ascii_digit())
+}
+
+/// Milliseconds to wait before next. Claude Code takes keys within 700ms of a typed one as one burst and drops
+/// a pick whose burst started before its question was drawn; moving with Down is never dropped.
+fn key_gap(prev: &str, next: &str) -> u64 {
+    match (is_digit(prev), next) {
+        (true, "Down") => 150,
+        (true, _) => 800,
+        _ if prev == "Enter" => 400,
+        _ => 150,
+    }
+}
+
 fn target(a: &Agent) -> Result<(String, String), String> {
     a.target.clone().ok_or_else(|| "The hub does not know where this agent reads its input".to_string())
 }
@@ -385,15 +400,15 @@ pub fn run(hub: &Hub, action: Action) -> Result<Done, String> {
             let questions = questions.as_array().ok_or("The agent asks no questions now")?;
             let keys = answer_keys(questions, &picks)?;
             let (sock, pane) = target(&a)?;
-            for k in keys {
-                if k.chars().all(|c| c.is_ascii_digit()) {
-                    tmux::type_text(&sock, &pane, &k)?;
-                } else {
-                    tmux::send_key(&sock, &pane, &k)?;
+            for (i, k) in keys.iter().enumerate() {
+                if i > 0 {
+                    std::thread::sleep(std::time::Duration::from_millis(key_gap(&keys[i - 1], k)));
                 }
-                // Claude Code takes keys within 700ms of each other as one burst of typing and drops picks
-                // that started before the question was drawn, so each key goes on its own.
-                std::thread::sleep(std::time::Duration::from_millis(900));
+                if is_digit(k) {
+                    tmux::type_text(&sock, &pane, k)?;
+                } else {
+                    tmux::send_key(&sock, &pane, k)?;
+                }
             }
             Ok(said(format!("Answered → {}", a.title())))
         }
