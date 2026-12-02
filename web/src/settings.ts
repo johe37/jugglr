@@ -150,6 +150,7 @@ export type AgentView = "terminal" | "chat" | "last";
 export const [agentView, setAgentView, agentViewMeta] = setting<AgentView>("agent-view", "agent_view", "terminal", oneOf("terminal", "chat", "last"), quoted("terminal", "chat", "last"));
 /** The view picked last, for agentView "last". */
 export const [lastAgentView, setLastAgentView] = local<"terminal" | "chat">("last-agent-view", "terminal", oneOf("terminal", "chat"));
+export const [pipelineNeeds, setPipelineNeeds] = local<"on" | "off">("pipeline-needs", "off", oneOf("on", "off"));
 
 export const [notifyWaiting, setNotifyWaiting, notifyWaitingMeta] = setting<boolean>("notify-waiting", "notify_waiting", true);
 export const [notifyFinished, setNotifyFinished, notifyFinishedMeta] = setting<boolean>("notify-finished", "notify_finished", true);

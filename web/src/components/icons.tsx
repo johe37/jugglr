@@ -60,6 +60,7 @@ export const File = icon(() => <><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2
 export const Chat = icon(() => <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />);
 export const Keyboard = icon(() => <><rect x="2" y="5" width="20" height="14" rx="2" /><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M8 13h.01M12 13h.01M16 13h.01M7 16h10" /></>);
 export const Git = icon(() => <><circle cx="18" cy="18" r="3" /><circle cx="6" cy="6" r="3" /><path d="M13 6h3a2 2 0 0 1 2 2v7" /><path d="M6 9v12" /></>);
+export const Needs = icon(() => <><circle cx="5" cy="6" r="2" /><circle cx="5" cy="18" r="2" /><circle cx="19" cy="12" r="2" /><path d="M7 6c6 0 5 6 10 6M7 18c6 0 5-6 10-6" /></>);
 export const Pipeline = icon(() => <><circle cx="5" cy="12" r="2" /><circle cx="12" cy="12" r="2" /><circle cx="19" cy="12" r="2" /><path d="M7 12h3m4 0h3" /></>);
 export const Wrench = icon(() => <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" />);
 export const Done = icon(() => <><circle cx="12" cy="12" r="10" /><path d="m9 12 2 2 4-4" /></>);

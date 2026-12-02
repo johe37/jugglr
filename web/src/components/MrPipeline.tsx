@@ -1,9 +1,11 @@
 import { For, Match, Show, Switch, createEffect, createMemo, createResource, createSignal, on, onCleanup, type JSX } from "solid-js";
 import { getJSON, type Job, type Mr, type PipelineRun } from "../api";
 import { ansiToHtml } from "../ansi";
+import { needChain, needEdges, type NeedsJob } from "../needs";
+import { pipelineNeeds, setPipelineNeeds } from "../settings";
 import { act, agentLabel, isBusy } from "../store";
 import { cls } from "../util";
-import { Check, External, Play, Refresh, Juggle, Stop, X } from "./icons";
+import { Check, External, Needs, Play, Refresh, Juggle, Stop, X } from "./icons";
 import { askClaude } from "./MrReview";
 import { Badge, Button, IconButton, Spinner, SectionTitle, Ago } from "./ui";
 
@@ -79,32 +81,36 @@ const mrJobActions = (mr: Mr, j: Job) => (
 export const pillButton = "inline-flex items-center gap-1 rounded px-1 py-0.5 text-xs font-medium hover:bg-hover disabled:opacity-50";
 
 /** A job in a stage column; a failed job shows the buttons that actions gives it. */
-function JobPill(p: { job: Job; selected: boolean; onPick: () => void; actions?: (j: Job) => JSX.Element }) {
+function JobPill(p: { job: Job; selected: boolean; solid?: boolean; dim?: boolean; onPick: () => void; onHover?: (on: boolean) => void; ref?: (el: HTMLDivElement) => void; actions?: (j: Job) => JSX.Element }) {
   const j = () => p.job;
   const broke = () => j().status === "failed" || j().status === "warning";
   return (
-    <div
-      class={cls(
-        "group rounded-lg border text-sm transition-colors",
-        j().status === "failed" ? "border-danger/50 bg-danger-soft" : j().status === "warning" ? "border-waiting/40 bg-waiting-soft" : live(j().status) ? "border-working/40 bg-working-soft" : done(j().status) && j().status !== "canceled" ? "border-line bg-panel" : "border-dashed border-line",
-        p.selected && "ring-2 ring-accent",
-      )}
-    >
-      <button onClick={p.onPick} class="flex w-full items-center gap-2 px-2 py-1.5 text-left" title={p.selected ? "Hide the log" : "Show the log"}>
-        <span class="grid w-3.5 shrink-0 place-items-center">
-          <JobMark status={j().status} />
-        </span>
-        <span class={cls("truncate", j().status === "failed" ? "font-medium text-danger" : done(j().status) && j().status !== "canceled" ? "text-fg" : "text-fg-3")}>{j().name}</span>
-        <span class="ml-auto shrink-0 tabular-nums text-xs text-fg-3">{duration(j().duration)}</span>
-      </button>
-      <Show when={broke() && p.actions}>
-        <div class="flex flex-wrap items-center gap-0.5 border-t border-current/10 px-1.5 py-1 text-fg-2">
-          <button class={pillButton} onClick={p.onPick}>
-            {p.selected ? "Hide log" : "Log"}
-          </button>
-          {p.actions!(j())}
-        </div>
-      </Show>
+    // Solid under the need lines, which pass behind the jobs between two stages.
+    <div ref={p.ref} class={cls("relative rounded-lg", p.solid && "bg-panel")} onMouseEnter={() => p.onHover?.(true)} onMouseLeave={() => p.onHover?.(false)}>
+      <div
+        class={cls(
+          "group rounded-lg border text-sm transition-[color,background-color,border-color,opacity]",
+          p.dim && "opacity-40",
+          j().status === "failed" ? "border-danger/50 bg-danger-soft" : j().status === "warning" ? "border-waiting/40 bg-waiting-soft" : live(j().status) ? "border-working/40 bg-working-soft" : done(j().status) && j().status !== "canceled" ? "border-line bg-panel" : "border-dashed border-line",
+          p.selected && "ring-2 ring-accent",
+        )}
+      >
+        <button onClick={p.onPick} class="flex w-full items-center gap-2 px-2 py-1.5 text-left" title={p.selected ? "Hide the log" : "Show the log"}>
+          <span class="grid w-3.5 shrink-0 place-items-center">
+            <JobMark status={j().status} />
+          </span>
+          <span class={cls("truncate", j().status === "failed" ? "font-medium text-danger" : done(j().status) && j().status !== "canceled" ? "text-fg" : "text-fg-3")}>{j().name}</span>
+          <span class="ml-auto shrink-0 tabular-nums text-xs text-fg-3">{duration(j().duration)}</span>
+        </button>
+        <Show when={broke() && p.actions}>
+          <div class="flex flex-wrap items-center gap-0.5 border-t border-current/10 px-1.5 py-1 text-fg-2">
+            <button class={pillButton} onClick={p.onPick}>
+              {p.selected ? "Hide log" : "Log"}
+            </button>
+            {p.actions!(j())}
+          </div>
+        </Show>
+      </div>
     </div>
   );
 }
@@ -112,33 +118,121 @@ function JobPill(p: { job: Job; selected: boolean; onPick: () => void; actions?:
 /** The stages as columns from left to right, as GitLab draws them. */
 export function Stages(p: { jobs: Job[]; selected: number | null; onPick: (j: Job) => void; actions?: (j: Job) => JSX.Element }) {
   const stages = createMemo(() => byStage(p.jobs));
+  const edges = createMemo(() => needEdges(p.jobs as NeedsJob[]));
+  const shown = () => pipelineNeeds() === "on" && edges().length > 0;
+  const [hover, setHover] = createSignal<string | null>(null);
+  const focus = () => (shown() ? (hover() ?? p.jobs.find((j) => j.id === p.selected)?.name ?? null) : null);
+  const lit = createMemo(() => (focus() ? needChain(edges(), focus()!) : null));
+
+  const pills = new Map<string, HTMLDivElement>();
+  let box!: HTMLDivElement;
+  const [lines, setLines] = createSignal<{ from: string; to: string; d: string }[]>([]);
+  // Lines go from the first row of a pill: a failed job's pill grows a row of buttons below it.
+  const ROW = 15;
+  const measure = () => {
+    if (!shown()) return setLines([]);
+    const b = box.getBoundingClientRect();
+    const out: { from: string; to: string; d: string }[] = [];
+    for (const [from, to] of edges()) {
+      const s = pills.get(from)?.getBoundingClientRect();
+      const t = pills.get(to)?.getBoundingClientRect();
+      if (!s || !t) continue;
+      const y1 = s.top - b.top + ROW;
+      const y2 = t.top - b.top + ROW;
+      if (t.left > s.right) {
+        const x1 = s.right - b.left;
+        const x2 = t.left - b.left;
+        const mid = (x1 + x2) / 2;
+        out.push({ from, to, d: `M${x1} ${y1}C${mid} ${y1} ${mid} ${y2} ${x2} ${y2}` });
+      } else {
+        // A need in the same stage: a bow on the column's right side.
+        const x = s.right - b.left;
+        out.push({ from, to, d: `M${x} ${y1}C${x + 16} ${y1} ${x + 16} ${y2} ${x} ${y2}` });
+      }
+    }
+    setLines(out);
+  };
+  let frame = 0;
+  const remeasure = () => {
+    cancelAnimationFrame(frame);
+    frame = requestAnimationFrame(measure);
+  };
+  const ro = new ResizeObserver(remeasure);
+  onCleanup(() => (ro.disconnect(), cancelAnimationFrame(frame)));
+  createEffect(on(() => [shown(), edges(), stages()], remeasure));
+
   return (
-    <div class="overflow-x-auto pb-2">
-      <div class="flex w-max items-start">
-        <For each={stages()}>
-          {([stage, jobs], i) => {
-            const failed = () => jobs.filter((j) => j.status === "failed").length;
-            return (
-              <>
-                <Show when={i() > 0}>
-                  <div class="mt-[15px] h-px w-5 shrink-0 bg-line-strong" />
-                </Show>
-                <div class="w-52 shrink-0">
-                  <div class="mb-1.5 flex items-center gap-1.5 px-1 text-xs">
-                    <span class="grid w-3.5 place-items-center">
-                      <JobMark status={stageStatus(jobs)} />
-                    </span>
-                    <span class="truncate font-medium text-fg-2">{stage}</span>
-                    <span class={cls("ml-auto shrink-0 tabular-nums", failed() ? "text-danger" : "text-fg-3")}>{failed() ? `${failed()}/${jobs.length} failed` : jobs.length}</span>
+    <div class="pb-2">
+      <Show when={edges().length}>
+        <div class="mb-1.5 flex justify-end">
+          <button
+            class={cls(pillButton, "text-fg-2", shown() && "text-accent")}
+            aria-pressed={shown()}
+            onClick={() => setPipelineNeeds(shown() ? "off" : "on")}
+            title="Draw a line from each job to the jobs that need it. Point at a job to see its whole chain."
+          >
+            <Needs size={12} /> {shown() ? "Hide needs" : "Show needs"}
+          </button>
+        </div>
+      </Show>
+      <div class="overflow-x-auto">
+        <div ref={(el) => (box = el, ro.observe(el))} class="relative flex w-max items-start">
+          <Show when={shown()}>
+            <svg class="pointer-events-none absolute inset-0 h-full w-full overflow-visible" aria-hidden="true">
+              <For each={lines()}>
+                {(l) => {
+                  const hot = () => !!lit()?.has(l.from) && !!lit()?.has(l.to);
+                  return (
+                    <path
+                      d={l.d}
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width={hot() ? 2 : 1.25}
+                      class={cls("transition-opacity", hot() ? "text-accent" : "text-line-strong", lit() && !hot() && "opacity-25")}
+                    />
+                  );
+                }}
+              </For>
+            </svg>
+          </Show>
+          <For each={stages()}>
+            {([stage, jobs], i) => {
+              const failed = () => jobs.filter((j) => j.status === "failed").length;
+              return (
+                <>
+                  <Show when={i() > 0}>
+                    <div class={cls("mt-[15px] h-px shrink-0", shown() ? "w-10" : "w-5 bg-line-strong")} />
+                  </Show>
+                  <div class="w-52 shrink-0">
+                    <div class="mb-1.5 flex items-center gap-1.5 px-1 text-xs">
+                      <span class="grid w-3.5 place-items-center">
+                        <JobMark status={stageStatus(jobs)} />
+                      </span>
+                      <span class="truncate font-medium text-fg-2">{stage}</span>
+                      <span class={cls("ml-auto shrink-0 tabular-nums", failed() ? "text-danger" : "text-fg-3")}>{failed() ? `${failed()}/${jobs.length} failed` : jobs.length}</span>
+                    </div>
+                    <div class="flex flex-col gap-1.5">
+                      <For each={jobs}>
+                        {(j) => (
+                          <JobPill
+                            job={j}
+                            selected={p.selected === j.id}
+                            solid={shown()}
+                            dim={!!lit() && !lit()!.has(j.name)}
+                            onPick={() => p.onPick(j)}
+                            onHover={(h) => setHover(h ? j.name : hover() === j.name ? null : hover())}
+                            ref={(el) => (pills.set(j.name, el), ro.observe(el))}
+                            actions={p.actions}
+                          />
+                        )}
+                      </For>
+                    </div>
                   </div>
-                  <div class="flex flex-col gap-1.5">
-                    <For each={jobs}>{(j) => <JobPill job={j} selected={p.selected === j.id} onPick={() => p.onPick(j)} actions={p.actions} />}</For>
-                  </div>
-                </div>
-              </>
-            );
-          }}
-        </For>
+                </>
+              );
+            }}
+          </For>
+        </div>
       </div>
     </div>
   );

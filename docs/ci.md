@@ -85,6 +85,9 @@ commit, age and duration. The workspace row in the sidebar shows the status of t
 Click a pipeline to open it in a tab: its stages and jobs, as in GitLab. Click a job to read its
 log; a running job's log grows as it runs.
 
+- **Show needs** draws a line from each job to the jobs that `needs:` it. Point at a job, or
+  open its log, to light up every job it waits for and every job that waits for it. The choice
+  is kept in the browser.
 - **Stop** stops the pipeline, or one running job.
 - **Retry failed** runs the failed jobs again in a new pipeline, with the artifacts of this one.
   **Retry** on a job runs only that job again.
