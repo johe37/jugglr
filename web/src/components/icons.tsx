@@ -71,7 +71,8 @@ export const Archive = icon(() => <><rect width="20" height="5" x="2" y="3" rx="
 export const Layers = icon(() => <><path d="m12 2 10 5-10 5L2 7l10-5Z" /><path d="m2 17 10 5 10-5" /><path d="m2 12 10 5 10-5" /></>);
 export const History = icon(() => <><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /><path d="M3 3v5h5" /><path d="M12 7v5l4 2" /></>);
 /** The icon of a diff tab: a diff, a file or an earlier session. */
-export const diffIcon = (d: { kind?: string }) => (d.kind === "file" ? File : d.kind === "session" ? History : d.kind === "pipeline" || d.kind === "run" ? Pipeline : FileDiff);
+export const diffIcon = (d: { kind?: string; part?: string }) =>
+  d.kind === "gitlab" ? (d.part === "chat" ? Juggle : d.part === "pipeline" ? Pipeline : d.part === "changes" ? FileDiff : Git) : d.kind === "file" ? File : d.kind === "session" ? History : d.kind === "pipeline" || d.kind === "run" ? Pipeline : FileDiff;
 export const Undo = icon(() => <><path d="M9 14 4 9l5-5" /><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" /></>);
 export const More = icon(() => <><circle cx="5" cy="12" r="1" /><circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /></>);
 export const PanelLeft = icon(() => <><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M9 3v18" /></>);

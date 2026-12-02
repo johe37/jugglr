@@ -2,12 +2,13 @@ import { For, Match, Show, Switch, createEffect, createMemo, createSignal, on, o
 import type { JSX } from "solid-js";
 import type { Issue, Mr, Thread, Todo } from "../api";
 import { allMrs, entries, goWorkspace, isMention, isReview, markDone, openMr, pipelineTone, startIssue, todos, type Entry, type Tab } from "../gitlab";
-import { act, agentLabel, go, isBusy, modalOpen, route, state } from "../store";
+import { GITLAB_HOST, act, agentLabel, diffId, diffTabs, go, goTab, isBusy, isDiff, modalOpen, openDiff, route, state, type DiffTarget, type MrPart } from "../store";
 import { chordMod, cls, fuzzyWords } from "../util";
 import { Bell, Branch, Chat, Check, Chevron, Code, Done, External, Git, Layers, PanelLeft, Pipeline, Refresh, Search, Juggle } from "./icons";
 import { Markdown } from "./Markdown";
 import { JobMark, Pipeline as PipelineTab } from "./MrPipeline";
-import { Changes, Commits, ReviewChat, askClaude, chatMr, createReview, detailTab, pairReview, setDetailTab, type DetailTab } from "./MrReview";
+import { Changes, Commits, ReviewChat, askClaude, chatMr, createReview, lastDetailTab, pairReview, rememberDetailTab, setChatMr, setWantChanges, wantChanges, type DetailTab } from "./MrReview";
+import { TabHost, dragToTabs } from "./TabHost";
 import { OpenButton, stepText } from "./OpenButton";
 import { Badge, Button, Edge, Empty, IconButton, SectionTitle, Spinner, Ago, Resizer } from "./ui";
 import { focus, resizable, showList, toggleList } from "../layout";
@@ -254,14 +255,45 @@ const DETAIL_TABS: { id: DetailTab; label: string; key: string }[] = [
   { id: "pipeline", label: "Pipelines", key: "P" },
 ];
 
-function MrDetail(p: { mr: Mr; top?: JSX.Element }) {
+/** A tab of the GitLab view: one part of an MR, or all of an item without part. */
+export function gitlabTab(item: string, title: string, part?: MrPart): DiffTarget {
+  return { workspace: GITLAB_HOST, path: "", file: null, title, kind: "gitlab", item, part };
+}
+const PART_LABEL: Record<MrPart, string> = { overview: "Overview", commits: "Commits", changes: "Changes", pipeline: "Pipelines", chat: "Pair review" };
+const partTab = (m: Mr, part: MrPart) => gitlabTab(m.key, `!${m.iid} ${PART_LABEL[part]}`, part);
+
+/** The detail tab each MR view shows, by its tab id, for the keys of the GitLab view. */
+let lastTab: string | null = null;
+const detailTabs = new Map<string, { get: () => DetailTab; set: (t: DetailTab) => void }>();
+
+function MrDetail(p: { mr: Mr; top?: JSX.Element; id?: string; part?: DetailTab }) {
   const m = () => p.mr;
-  const review = createReview(m);
+  const [detailTab, setTab] = createSignal<DetailTab>(p.part ?? lastDetailTab());
+  const setDetailTab = (t: DetailTab) => {
+    setTab(t);
+    if (!p.part) rememberDetailTab(t);
+  };
+  if (p.id) {
+    const id = p.id;
+    detailTabs.set(id, { get: detailTab, set: setDetailTab });
+    onCleanup(() => detailTabs.delete(id));
+  }
+  createEffect(() => {
+    if (wantChanges()?.mr !== m().key) return;
+    setWantChanges(null);
+    setDetailTab("changes");
+  });
+  const review = createReview(m, () => detailTab() === "changes" || detailTab() === "commits");
   const count = (t: DetailTab) => (t === "commits" ? review.data()?.commits?.length : t === "changes" ? review.data()?.files.length : undefined);
   const found = () => review.findings.open().length;
   return (
     <div class={cls("mx-auto w-full px-4 pb-24 pt-5 sm:px-8", focus() ? "max-w-none" : "max-w-[110rem]")}>
       {p.top}
+      <Show when={!p.part} fallback={
+        <div class="truncate text-base font-medium text-fg" title={m().title}>
+          <span class="text-fg-3">!{m().iid}</span> {m().title}
+        </div>
+      }>
       <div class="flex flex-wrap items-center gap-1.5 text-sm text-fg-3">
         <span>{m().project}</span>
         <span>·</span>
@@ -300,6 +332,7 @@ function MrDetail(p: { mr: Mr; top?: JSX.Element }) {
           variant={chatMr() === m().key ? "secondary" : "ghost"}
           aria-pressed={chatMr() === m().key}
           onClick={() => pairReview(m())}
+          onPointerDown={(e: PointerEvent) => dragToTabs(GITLAB_HOST, e, partTab(m(), "chat"))}
           kbd={"\\"}
           title={isReview(m()) ? `Review with ${agentLabel()} next to the diff: it starts with the review prompt` : `${agentLabel()} in the MR's checkout, next to the diff`}
         >
@@ -320,15 +353,18 @@ function MrDetail(p: { mr: Mr; top?: JSX.Element }) {
           GitLab <External size={12} />
         </a>
       </div>
+      </Show>
 
-      <div class="mt-5 flex gap-1 border-b border-line text-base" role="tablist">
+      <div class={cls("flex gap-1 border-b border-line text-base", p.part ? "mt-2" : "mt-5")} role="tablist">
         <For each={DETAIL_TABS}>
           {(t) => (
             <button
               role="tab"
               aria-selected={detailTab() === t.id}
-              title={`${t.label} (${t.key})`}
+              title={`${t.label} (${t.key}). Drag it to the tab row or next to a tab to keep it open there.`}
               onClick={() => setDetailTab(t.id)}
+              onPointerDown={(e) => dragToTabs(GITLAB_HOST, e, partTab(m(), t.id))}
+              onAuxClick={(e) => e.button === 1 && openDiff(partTab(m(), t.id))}
               class={cls("-mb-px flex items-center gap-1.5 border-b-2 px-3 py-2 font-medium transition-colors", detailTab() === t.id ? "border-accent text-fg" : "border-transparent text-fg-2 hover:text-fg")}
             >
               <Show when={t.id === "pipeline" && m().pipeline}>
@@ -353,7 +389,7 @@ function MrDetail(p: { mr: Mr; top?: JSX.Element }) {
       <Switch>
         <Match when={detailTab() === "commits"}>
           <div class="mt-4">
-            <Commits review={review} />
+            <Commits review={review} onPick={() => setDetailTab("changes")} />
           </div>
         </Match>
         <Match when={detailTab() === "changes"}>
@@ -484,13 +520,25 @@ export function Gitlab() {
     const r = route();
     return r.view === "gitlab" ? r.key : null;
   };
-  const current = createMemo(() => {
-    const k = selected();
-    if (!k) return null;
+  const entryOf = (k: string) => {
     const e = all().find((x) => x.key === k);
     if (e) return e;
     const mr = allMrs().find((m) => m.key === k);
     return mr ? ({ key: k, tab: "mine", group: "", mr } as Entry) : null;
+  };
+  /** The tab shown: the URL names a tab, or an item that opens in the preview tab. */
+  const tabId = () => ((k) => (isDiff(k) ? k : null))(selected());
+  const shownTab = () => diffTabs()[GITLAB_HOST]?.find((d) => diffId(d) === tabId());
+  const itemKey = () => (tabId() ? (shownTab()?.item ?? null) : selected());
+  const current = createMemo(() => ((k) => (k ? entryOf(k) : null))(itemKey()));
+  const titleOf = (e: Entry) => (e.mr ? `!${e.mr.iid} ${e.mr.title}` : e.issue ? `#${e.issue.iid} ${e.issue.title}` : (e.todo?.title ?? e.key));
+  createEffect(() => {
+    const k = selected();
+    if (!k || isDiff(k)) return;
+    const e = untrack(() => entryOf(k));
+    const t = gitlabTab(k, e ? titleOf(e) : k);
+    openDiff(t, true, false);
+    goTab(GITLAB_HOST, diffId(t), true);
   });
   // Opening an item from elsewhere shows its tab.
   createEffect(() => {
@@ -552,14 +600,19 @@ export function Gitlab() {
     ),
   );
 
-  // A wide screen shows the first item instead of an empty pane.
+  // A wide screen shows the tab shown last, else the first item, instead of an empty pane.
   createEffect(() => {
-    if (!selected() && visible().length && matchMedia("(min-width: 1024px)").matches) select(visible()[0].key, true);
+    if (selected() || !matchMedia("(min-width: 1024px)").matches) return;
+    const open = diffTabs()[GITLAB_HOST] ?? [];
+    const back = open.find((d) => diffId(d) === lastTab) ?? open[0];
+    if (back) goTab(GITLAB_HOST, diffId(back), true);
+    else if (visible().length) select(visible()[0].key, true);
   });
+  createEffect(() => tabId() && (lastTab = tabId()));
 
   let listEl!: HTMLDivElement;
   createEffect(() => {
-    const k = selected();
+    const k = itemKey();
     listEl?.querySelector<HTMLElement>(`[data-key="${CSS.escape(k ?? "")}"]`)?.scrollIntoView({ block: "nearest" });
   });
 
@@ -569,12 +622,18 @@ export function Gitlab() {
     const i = l.findIndex((x) => x.key === t.key);
     const next = l[i + 1] ?? l[i - 1];
     void markDone(t);
-    if (selected() === t.key) {
+    if (itemKey() === t.key) {
       if (next) select(next.key, true);
       else go({ view: "gitlab", key: null }, true);
     }
   };
 
+  const chatTabOpen = (mr: string) => !!diffTabs()[GITLAB_HOST]?.some((d) => d.item === mr && d.part === "chat");
+  // Claude in a tab leaves the side panel.
+  createEffect(() => {
+    const k = chatMr();
+    if (k && chatTabOpen(k)) setChatMr(null);
+  });
   const chat = createMemo(() => {
     const m = current()?.mr;
     return m && chatMr() === m.key ? m : null;
@@ -584,7 +643,8 @@ export function Gitlab() {
     if (e.defaultPrevented || modalOpen() || e.metaKey || chordMod(e)) return;
     if ((e.target as HTMLElement).closest("input,textarea,select,[contenteditable],.xterm")) return;
     const l = visible();
-    const i = l.findIndex((x) => x.key === selected());
+    const i = l.findIndex((x) => x.key === itemKey());
+    const detail = detailTabs.get(tabId() ?? "");
     const cur = current();
     const t = TABS.find((x) => x.key === e.key);
     if (t) {
@@ -632,12 +692,12 @@ export function Gitlab() {
       case "d":
       case "l":
       case "p":
-        if (!cur?.mr) return;
-        setDetailTab(e.key === "d" ? "changes" : e.key === "l" ? "commits" : "pipeline");
+        if (!detail) return;
+        detail.set(e.key === "d" ? "changes" : e.key === "l" ? "commits" : "pipeline");
         break;
       case "Escape":
         if (!selected()) return;
-        if (cur?.mr && detailTab() !== "overview") setDetailTab("overview");
+        if (detail && detail.get() !== "overview") detail.set("overview");
         else go({ view: "gitlab", key: null });
         break;
       default:
@@ -728,7 +788,9 @@ export function Gitlab() {
                           data-key={e.key}
                           title={(e.todo ?? e.mr ?? e.issue)!.title}
                           onClick={() => select(e.key)}
-                          class={cls("block w-full rounded-lg px-2.5 py-2 text-left text-base transition-colors", selected() === e.key ? "bg-hover ring-1 ring-inset ring-line-strong" : "hover:bg-hover/60")}
+                          onPointerDown={(ev) => dragToTabs(GITLAB_HOST, ev, gitlabTab(e.key, titleOf(e)))}
+                          onDblClick={() => openDiff(gitlabTab(e.key, titleOf(e)))}
+                          class={cls("block w-full rounded-lg px-2.5 py-2 text-left text-base transition-colors", itemKey() === e.key ? "bg-hover ring-1 ring-inset ring-line-strong" : "hover:bg-hover/60")}
                         >
                           {e.todo ? <TodoRow todo={e.todo} /> : e.mr ? <MrRow mr={e.mr} tab={e.tab} group={e.group} /> : <IssueRow issue={e.issue!} />}
                         </button>
@@ -753,25 +815,39 @@ export function Gitlab() {
           <Edge side="left" label={focus() ? "Leave focus mode (Z)" : "Show the list (B)"} onClick={toggleList} />
         </div>
       </Show>
-      <div class={cls("min-h-0 min-w-0 flex-1 overflow-y-auto", !selected() && "hidden lg:block")}>
+      <div class={cls("flex min-h-0 min-w-0 flex-1 flex-col", !selected() && "hidden lg:flex")}>
         <Show when={selected()}>
           <button class="mx-4 mt-3 inline-flex items-center gap-1 text-sm text-fg-2 hover:text-fg lg:hidden" onClick={() => go({ view: "gitlab", key: null })}>
             <Chevron size={13} class="rotate-180" /> All
           </button>
         </Show>
-        <Show when={current()} fallback={<Empty icon={<Git size={22} />} title={selected() ? "It is gone" : "Pick one"} class="h-full">{selected() ? "It was merged, closed or left your lists." : "Select a merge request or issue."}</Empty>}>
-          {(c) => (
-            <Switch>
-              <Match when={c().todo && c().mr}>{(m) => <MrDetail mr={m()} top={<TodoBanner todo={c().todo!} onDone={() => done(c().todo!)} />} />}</Match>
-              <Match when={c().todo && c().issue}>{(i) => <IssueDetail issue={i()} top={<TodoBanner todo={c().todo!} onDone={() => done(c().todo!)} />} />}</Match>
-              <Match when={c().todo}>{(t) => <TodoDetail todo={t()} onDone={() => done(t())} />}</Match>
-              <Match when={c().mr}>{(m) => <MrDetail mr={m()} />}</Match>
-              <Match when={c().issue}>{(i) => <IssueDetail issue={i()} />}</Match>
-            </Switch>
-          )}
-        </Show>
+        <TabHost
+          host={GITLAB_HOST}
+          selected={tabId()}
+          view={(d, close) => {
+            const e = createMemo(() => entryOf(d.item ?? ""));
+            const id = diffId(d);
+            const scroll = (el: JSX.Element) => <div class="h-full overflow-y-auto">{el}</div>;
+            return (
+              <Show when={e()} fallback={<Empty icon={<Git size={22} />} title="It is gone" class="h-full">It was merged, closed or left your lists.</Empty>}>
+                {(c) => (
+                  <Switch>
+                    <Match when={d.part === "chat" && c().mr}>{(m) => <ReviewChat mr={m()} onClose={close} />}</Match>
+                    <Match when={d.part && c().mr}>{(m) => scroll(<MrDetail mr={m()} id={id} part={d.part as DetailTab} />)}</Match>
+                    <Match when={c().todo && c().mr}>{(m) => scroll(<MrDetail mr={m()} id={id} top={<TodoBanner todo={c().todo!} onDone={() => done(c().todo!)} />} />)}</Match>
+                    <Match when={c().todo && c().issue}>{(i) => scroll(<IssueDetail issue={i()} top={<TodoBanner todo={c().todo!} onDone={() => done(c().todo!)} />} />)}</Match>
+                    <Match when={c().todo}>{(t) => scroll(<TodoDetail todo={t()} onDone={() => done(t())} />)}</Match>
+                    <Match when={c().mr}>{(m) => scroll(<MrDetail mr={m()} id={id} />)}</Match>
+                    <Match when={c().issue}>{(i) => scroll(<IssueDetail issue={i()} />)}</Match>
+                  </Switch>
+                )}
+              </Show>
+            );
+          }}
+          empty={() => <Empty icon={<Git size={22} />} title="Pick one" class="h-full">Select a merge request or issue.</Empty>}
+          side={<Show when={chat()}>{(m) => <ReviewChat mr={m()} header={(e) => dragToTabs(GITLAB_HOST, e, partTab(m(), "chat"))} />}</Show>}
+        />
       </div>
-      <Show when={chat()}>{(m) => <ReviewChat mr={m()} />}</Show>
     </div>
   );
 }

@@ -7,11 +7,6 @@ import { Check, External, Play, Refresh, Juggle, Stop, X } from "./icons";
 import { askClaude } from "./MrReview";
 import { Badge, Button, IconButton, Spinner, SectionTitle, Ago } from "./ui";
 
-/** The job whose log the Pipelines tab shows. */
-export const [pipeJob, setPipeJob] = createSignal<number | null>(null);
-/** The older pipeline the tab shows; null for the head pipeline. */
-const [pipeId, setPipeId] = createSignal<number | null>(null);
-
 export function duration(s: number | null): string {
   if (s == null) return "";
   const m = Math.floor(s / 60);
@@ -324,6 +319,10 @@ export function StageDots(p: { stages: PipelineRun["stages"] }) {
 }
 
 export function Pipeline(p: { mr: Mr }) {
+  /** The job whose log is shown. */
+  const [pipeJob, setPipeJob] = createSignal<number | null>(null);
+  /** The older pipeline shown; null for the head pipeline. */
+  const [pipeId, setPipeId] = createSignal<number | null>(null);
   const headId = () => idOf(p.mr.pipeline_url);
   const shownId = () => pipeId() ?? headId();
   const older = () => pipeId() != null && pipeId() !== headId();

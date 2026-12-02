@@ -31,13 +31,15 @@ export function save(key: string, v: string) {
   } catch {}
 }
 
-const savedTab = load("mr-tab");
-const [tab, setTabRaw] = createSignal<DetailTab>(savedTab === "commits" || savedTab === "changes" || savedTab === "pipeline" ? savedTab : "overview");
-export const detailTab = tab;
-export function setDetailTab(t: DetailTab) {
-  setTabRaw(t);
-  save("mr-tab", t);
+/** The detail tab an MR opens on: the one picked last. */
+export function lastDetailTab(): DetailTab {
+  const t = load("mr-tab");
+  return t === "commits" || t === "changes" || t === "pipeline" ? t : "overview";
 }
+export const rememberDetailTab = (t: DetailTab) => save("mr-tab", t);
+/** "Comment with this" asks a view of the MR to show its changes, when none does. */
+export const [wantChanges, setWantChanges] = createSignal<{ mr: string } | null>(null);
+const shownChanges = new Map<string, number>();
 
 export const [split, setSplitRaw] = createSignal(load("diff-split") === "1");
 export const toggleSplit = () => {
@@ -66,13 +68,13 @@ const [composeReq, setComposeReq] = createSignal<(Place & { text: string }) | nu
 const [finishReq, setFinishReq] = createSignal<{ mr: string; text: string } | null>(null);
 
 /** The MR's commits, diff and your draft comments, fetched once a tab needs them. */
-export function createReview(mr: () => Mr) {
+export function createReview(mr: () => Mr, need: () => boolean) {
   const [mode, setMode] = createSignal<Mode>("");
   const [draftTick, setDraftTick] = createSignal(0);
   createEffect(on(() => mr().key, () => setMode(""), { defer: true }));
   const url = (key: string, extra = "") => `/api/mr/changes?mr=${encodeURIComponent(key)}${extra}`;
   const [all] = createResource(
-    () => (tab() === "changes" || tab() === "commits") && ([mr().key, mr().updated] as const),
+    () => need() && ([mr().key, mr().updated] as const),
     async ([key]) => ({ key, ...(await getJSON<MrChanges>(url(key))) }),
   );
   const [one] = createResource(
@@ -80,7 +82,7 @@ export function createReview(mr: () => Mr) {
     async ([key, m]) => ({ key, mode: m, ...(await getJSON<MrChanges>(url(key, m.startsWith("c:") ? `&commit=${m.slice(2)}` : `&since=${m.slice(2)}`))) }),
   );
   const [drafts] = createResource(
-    () => (tab() === "changes" || tab() === "commits") && ([mr().key, draftTick()] as const),
+    () => need() && ([mr().key, draftTick()] as const),
     async ([key]) => ({ key, ...(await getJSON<{ drafts: DraftNote[] }>(`/api/mr/drafts?mr=${encodeURIComponent(key)}`)) }),
   );
   const data = () => {
@@ -149,7 +151,7 @@ export function startReview(m: Mr) {
 
 function commentFrom(m: Mr, text: string) {
   const la = lastAsk();
-  setDetailTab("changes");
+  if (!shownChanges.get(m.key)) setWantChanges({ mr: m.key });
   // A place in one commit's diff has no GitLab position: the answer goes in the review's summary.
   if (la && la.mr === m.key && !la.mode) setComposeReq({ ...la, text });
   else setFinishReq({ mr: m.key, text });
@@ -157,7 +159,8 @@ function commentFrom(m: Mr, text: string) {
 
 const chatWidth = resizable("review-chat-width", 544, 320, 960);
 
-export function ReviewChat(p: { mr: Mr }) {
+/** Claude next to the MR: in its own side panel, or in a tab with onClose. */
+export function ReviewChat(p: { mr: Mr; onClose?: () => void; header?: (e: PointerEvent) => void }) {
   const agent = () => reviewAgent(p.mr);
   createEffect(() => {
     const a = agent();
@@ -170,15 +173,20 @@ export function ReviewChat(p: { mr: Mr }) {
   const starting = () => pendingAsk()?.mr === p.mr.key || isBusy(`checkout:${p.mr.key}`);
   return (
     <aside
-      class="fixed inset-0 z-40 flex min-h-0 flex-col bg-panel lg:relative lg:inset-auto lg:z-auto lg:w-[var(--chat-w)] lg:shrink-0 lg:border-l lg:border-line"
+      class={cls(
+        "flex min-h-0 flex-col bg-panel",
+        p.onClose ? "h-full" : "fixed inset-0 z-40 lg:relative lg:inset-auto lg:z-auto lg:w-[var(--chat-w)] lg:shrink-0 lg:border-l lg:border-line",
+      )}
       style={{ "--chat-w": `${chatWidth.width()}px` }}
     >
-      <Resizer size={chatWidth} side="left" label="Side panel width" class="hidden lg:block" />
-      <header class="flex items-center gap-2 border-b border-line px-4 py-2.5">
+      <Show when={!p.onClose}>
+        <Resizer size={chatWidth} side="left" label="Side panel width" class="hidden lg:block" />
+      </Show>
+      <header class={cls("flex items-center gap-2 border-b border-line px-4 py-2.5", p.header && "cursor-grab select-none")} onPointerDown={(e) => !(e.target as Element).closest("button") && p.header?.(e)} title={p.header ? "Drag to the tabs to open it as a tab" : undefined}>
         <Juggle size={14} class="text-accent" />
         <span class="truncate text-base font-medium text-fg">{isReview(p.mr) ? "Pair review" : agentLabel()} on !{p.mr.iid}</span>
         <Show when={agent()}>{(a) => <span class="truncate text-sm text-fg-3">{a().workspace}</span>}</Show>
-        <IconButton label="Close" class="ml-auto" onClick={() => setChatMr(null)}>
+        <IconButton label="Close" class="ml-auto" onClick={() => (p.onClose ? p.onClose() : setChatMr(null))}>
           <X size={15} />
         </IconButton>
       </header>
@@ -366,10 +374,10 @@ function TextBox(p: { value: string; onInput: (v: string) => void; placeholder: 
   );
 }
 
-export function Commits(p: { review: Review }) {
+export function Commits(p: { review: Review; onPick: () => void }) {
   const pick = (c: Commit) => {
     p.review.setMode(`c:${c.sha}`);
-    setDetailTab("changes");
+    p.onPick();
   };
   return (
     <Loading review={p.review}>
@@ -831,6 +839,9 @@ function FinishPanel(p: { mr: Mr; review: Review; summary: string; onSummary: (t
 }
 
 export function Changes(p: { mr: Mr; review: Review; thread: (t: Thread) => JSX.Element }) {
+  const key = p.mr.key;
+  shownChanges.set(key, (shownChanges.get(key) ?? 0) + 1);
+  onCleanup(() => shownChanges.set(key, shownChanges.get(key)! - 1));
   // Keep the objects of unchanged files, so a refetch does not build their boxes again.
   const files = createMemo<ParsedFile[] | undefined>((prev) => {
     const old = new Map(prev?.map((f) => [f.name, f]));

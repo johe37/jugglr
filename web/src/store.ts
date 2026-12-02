@@ -795,14 +795,32 @@ export const viewOf = (window: string): "chat" | "terminal" => {
 /** stage limits an uncommitted diff to one side of the index; without it the diff is against HEAD. */
 /** kind "file" shows the file as it is in the checkout instead of a diff; kind "session" shows an earlier Claude session. */
 /** kind "pipeline" shows a local pipeline, and "run" the form that starts one. */
+/** kind "gitlab" is a tab of the GitLab view: item is the to-do, MR or issue, part one view of an MR, or unset for all of it. */
 /** after is the tab it follows in the tab row: a window or diff id, null for first, unset for last. */
-export type DiffTarget = { workspace: string; path: string; file: string | null; title: string; commit?: Commit; agent?: string; preview?: boolean; stage?: "staged" | "unstaged"; kind?: "file" | "session" | "pipeline" | "run"; session?: string; pipeline?: number; after?: string | null };
+export type DiffTarget = { workspace: string; path: string; file: string | null; title: string; commit?: Commit; agent?: string; preview?: boolean; stage?: "staged" | "unstaged"; kind?: "file" | "session" | "pipeline" | "run" | "gitlab"; session?: string; pipeline?: number; item?: string; part?: MrPart; after?: string | null };
+export type MrPart = "overview" | "commits" | "changes" | "pipeline" | "chat";
+
+/** The tabs of the GitLab view are kept like a workspace's diff tabs, under a name no workspace has. */
+export const GITLAB_HOST = "@gitlab";
+const isHost = (host: string) => host === GITLAB_HOST || state.workspaces.some((w) => w.name === host);
+/** Show a tab of a workspace or of the GitLab view. */
+export function goTab(host: string, id: string | null, replace = false) {
+  if (host === GITLAB_HOST) go({ view: "gitlab", key: id }, replace);
+  else go({ view: "workspace", name: host, window: id }, replace);
+}
+/** The host and tab the URL shows. */
+function shownTab(): { host: string; id: string | null } | null {
+  const r = route();
+  if (r.view === "workspace") return { host: r.name, id: r.window };
+  if (r.view === "gitlab") return { host: GITLAB_HOST, id: r.key };
+  return null;
+}
 /** A diff for an agent without a workspace: it opens over everything. */
 export const [diffView, setDiffView] = createSignal<DiffTarget | null>(null);
 
 /** A diff tab's window id in the URL. tmux window ids start with @, so it never clashes. */
 /** A file tab is diff:file:<path>; "file" is never a commit or a stage. */
-export const diffId = (d: DiffTarget) => (d.kind === "run" ? "diff:ci:run" : d.kind === "pipeline" ? `diff:ci:${d.pipeline}` : d.kind === "session" ? `diff:session:${d.session}` : d.kind === "file" ? `diff:file:${d.file}` : `diff:${d.commit?.sha ?? d.stage ?? "HEAD"}${d.file ? ":" + d.file : ""}`);
+export const diffId = (d: DiffTarget) => (d.kind === "gitlab" ? `diff:gl:${d.part ?? "item"}:${d.item}` : d.kind === "run" ? "diff:ci:run" : d.kind === "pipeline" ? `diff:ci:${d.pipeline}` : d.kind === "session" ? `diff:session:${d.session}` : d.kind === "file" ? `diff:file:${d.file}` : `diff:${d.commit?.sha ?? d.stage ?? "HEAD"}${d.file ? ":" + d.file : ""}`);
 export function isDiff(window: string | null) {
   return !!window?.startsWith("diff:");
 }
@@ -820,8 +838,8 @@ export const [diffTabs, setDiffTabs] = createSignal<Record<string, DiffTarget[]>
 );
 createRoot(() => createEffect(() => writeStored("diff-tabs", JSON.stringify(diffTabs()))));
 
-export function openDiff(d: DiffTarget, preview = false) {
-  if (!state.workspaces.some((w) => w.name === d.workspace)) return setDiffView(d);
+export function openDiff(d: DiffTarget, preview = false, show = true) {
+  if (!isHost(d.workspace)) return setDiffView(d);
   const id = diffId(d);
   setDiffTabs((t) => {
     const list = t[d.workspace] ?? [];
@@ -831,7 +849,7 @@ export function openDiff(d: DiffTarget, preview = false) {
     const old = preview ? list.findIndex((x) => x.preview) : -1;
     return { ...t, [d.workspace]: old < 0 ? [...list, tab] : list.map((x, i) => (i === old ? { ...tab, after: x.after } : x)) };
   });
-  go({ view: "workspace", name: d.workspace, window: id });
+  if (show) goTab(d.workspace, id);
 }
 
 export function pinDiff(workspace: string, id: string) {
@@ -853,7 +871,7 @@ export function placeDiffs(workspace: string, after: Record<string, string | nul
 
 export function diffLabel(d: DiffTarget) {
   const name = d.file ? d.file.replace(/\/$/, "").split("/").pop()! : null;
-  if (d.kind === "session" || d.kind === "run") return d.title;
+  if (d.kind === "session" || d.kind === "run" || d.kind === "gitlab") return d.title;
   if (d.kind === "pipeline") return `Pipeline #${d.pipeline}`;
   if (d.kind === "file") return name ?? d.title;
   if (d.commit) return name ? `${name} @ ${d.commit.short}` : d.commit.short;
@@ -905,10 +923,10 @@ export function closeDiff(workspace: string, id: string) {
   if (at < 0) return;
   const rest = list.filter((_, i) => i !== at);
   setDiffTabs(({ [workspace]: _, ...others }) => (rest.length ? { ...others, [workspace]: rest } : others));
-  const r = route();
-  if (r.view !== "workspace" || r.name !== workspace || r.window !== id) return;
+  const r = shownTab();
+  if (r?.host !== workspace || r.id !== id) return;
   const next = rest[Math.min(at, rest.length - 1)];
-  go({ view: "workspace", name: workspace, window: next ? diffId(next) : (lastWindow(workspace) ?? null) }, true);
+  goTab(workspace, next ? diffId(next) : workspace === GITLAB_HOST ? null : (lastWindow(workspace) ?? null), true);
 }
 
 export function openPalette(mode: PaletteMode = "all") {
