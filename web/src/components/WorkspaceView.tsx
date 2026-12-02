@@ -193,6 +193,17 @@ const [draggingTab, setDraggingTab] = createSignal<PanelTab | null>(null);
 
 function SidePanel(p: { ws: Workspace }) {
   const g = () => p.ws.git;
+  // A narrow panel shows the tabs as icons only. need is the row's width with labels, measured while they show.
+  const [compact, setCompact] = createSignal(false);
+  let need = 0;
+  const fitTabs = (row: HTMLElement) => {
+    const ro = new ResizeObserver(() => {
+      if (!compact()) need = row.scrollWidth;
+      setCompact(need > row.clientWidth);
+    });
+    ro.observe(row);
+    onCleanup(() => ro.disconnect());
+  };
   // A new branch tracks the one it was made from, like origin/main, until its first push.
   const pushed = () => !!g()?.branch && !!g()!.upstream?.endsWith(`/${g()!.branch}`);
   const canPush = () => !!g()?.branch && g()!.remotes.length > 0 && (!pushed() || g()!.ahead > 0);
@@ -387,16 +398,17 @@ function SidePanel(p: { ws: Workspace }) {
   return (
     <aside class="relative flex h-full shrink-0 flex-col border-l border-line bg-panel" style={{ width: `${panelWidth.width()}px` }}>
       <Resizer size={panelWidth} side="left" label="Side panel width" />
-      <div class="flex shrink-0 gap-1 border-b border-line px-3 py-1.5" role="tablist">
+      <div ref={fitTabs} class="flex shrink-0 justify-center gap-1 overflow-hidden border-b border-line px-3 py-1.5" role="tablist">
         <For each={panelTabs().filter((t) => t !== "ci" || p.ws.ci)}>
           {(tab) => (
             <button
               role="tab"
               aria-selected={shownTab() === tab}
               draggable="true"
-              title="Drag to reorder"
+              title={compact() ? `${PANEL_TAB[tab][0]}. Drag to reorder` : "Drag to reorder"}
+              aria-label={PANEL_TAB[tab][0]}
               class={cls(
-                "flex items-center gap-1.5 rounded-md px-2 py-1 text-sm",
+                "flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1 text-sm",
                 shownTab() === tab ? "bg-hover text-fg" : "text-fg-3 hover:text-fg",
                 draggingTab() === tab && "opacity-50",
               )}
@@ -422,7 +434,8 @@ function SidePanel(p: { ws: Workspace }) {
               onDrop={(e) => e.preventDefault()}
               data-tab={tab}
             >
-              <Dynamic component={PANEL_TAB[tab][1]} size={13} /> {PANEL_TAB[tab][0]}
+              <Dynamic component={PANEL_TAB[tab][1]} size={13} />
+              <Show when={!compact()}>{PANEL_TAB[tab][0]}</Show>
             </button>
           )}
         </For>
