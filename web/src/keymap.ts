@@ -1,6 +1,6 @@
 import { createSignal } from "solid-js";
 import { forward } from "./components/Overlays";
-import { act, setPrefix, closeDiff, closeWindow, go, hasAgent, isDiff, newChat, noAgent, openPalette, route, setComposer, setHelpOpen, setSettingsOpen, state, store, toast, agentRoute } from "./store";
+import { act, setPrefix, closeDiff, closeWindow, closeWorkspace, diffTabs, go, hasAgent, isDiff, newChat, noAgent, openPalette, route, setComposer, setHelpOpen, setSettingsOpen, state, store, toast, agentRoute } from "./store";
 import { toggleFocus, toggleNav, togglePanel } from "./layout";
 import { TERM_SIZES, setTermFontSize, termFontSize } from "./settings";
 import { eventCombos, parseKeys } from "./keybindings";
@@ -39,9 +39,14 @@ function newWindow(kind: "agent" | "shell") {
   });
 }
 
+/** With no tab left, ⌘W closes the workspace itself, after the usual question. */
 function closeCurrent() {
   const h = here();
-  if (!h?.window) return;
+  if (!h) return;
+  if (!h.window) {
+    if (!h.ws.windows.length && !diffTabs()[h.ws.name]?.length) closeWorkspace(h.ws);
+    return;
+  }
   if (isDiff(h.window)) return closeDiff(h.ws.name, h.window);
   const w = h.ws.windows.find((x) => x.id === h.window);
   if (w) closeWindow(h.ws, w);
@@ -81,7 +86,7 @@ export const COMMANDS: Record<string, Command> = {
   help: { group: "App", label: "Keyboard shortcuts", run: () => setHelpOpen(true) },
   "window.new.terminal": { group: "Workspace", label: "New terminal", run: () => newWindow("shell") },
   "window.new.agent": { group: "Workspace", label: "New Claude", run: () => newWindow("agent") },
-  "window.close": { group: "Workspace", label: "Close the window or diff", run: closeCurrent },
+  "window.close": { group: "Workspace", label: "Close the window or diff, or the empty workspace", run: closeCurrent },
   "window.next": { group: "Workspace", label: "Next tab", run: press("]") },
   "window.prev": { group: "Workspace", label: "Previous tab", run: press("[") },
   ...Object.fromEntries(

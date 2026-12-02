@@ -57,7 +57,7 @@ browser keeps most of them for itself; the app gives them to the page. ⌘/ show
 |---|---|
 | ⌘K, ⌘⇧P | Search and run anything |
 | ⌘T / ⌘⇧C | New terminal / new Claude in the workspace |
-| ⌘W | Close the window or diff; it asks first when something runs there |
+| ⌘W | Close the window or diff; it asks first when something runs there. With no tab left, it asks to close the workspace |
 | ⌘1–9 | Tab by number |
 | ⌘⇧] / ⌘⇧[, ⌃⇥ / ⌃⇧⇥ | Next / previous tab |
 | ⌘⌥⇧← / → | Move the tab left / right |
