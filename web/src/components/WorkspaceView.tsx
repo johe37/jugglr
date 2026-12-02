@@ -394,22 +394,21 @@ function SidePanel(p: { ws: Workspace }) {
         ? "Commit the staged changes"
         : "Commit all changes";
   // A workspace without a CI config has no Pipelines tab; it shows Git instead.
-  const shownTab = (): PanelTab => (panelTab() === "ci" && !p.ws.ci ? "git" : panelTab());
   return (
     <aside class="relative flex h-full shrink-0 flex-col border-l border-line bg-panel" style={{ width: `${panelWidth.width()}px` }}>
       <Resizer size={panelWidth} side="left" label="Side panel width" />
       <div ref={fitTabs} class="flex shrink-0 justify-center gap-1 overflow-hidden border-b border-line px-3 py-1.5" role="tablist">
-        <For each={panelTabs().filter((t) => t !== "ci" || p.ws.ci)}>
+        <For each={panelTabs()}>
           {(tab) => (
             <button
               role="tab"
-              aria-selected={shownTab() === tab}
+              aria-selected={panelTab() === tab}
               draggable="true"
               title={compact() ? `${PANEL_TAB[tab][0]}. Drag to reorder` : "Drag to reorder"}
               aria-label={PANEL_TAB[tab][0]}
               class={cls(
                 "flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1 text-sm",
-                shownTab() === tab ? "bg-hover text-fg" : "text-fg-3 hover:text-fg",
+                panelTab() === tab ? "bg-hover text-fg" : "text-fg-3 hover:text-fg",
                 draggingTab() === tab && "opacity-50",
               )}
               onClick={() => setPanelTab(tab)}
@@ -441,13 +440,24 @@ function SidePanel(p: { ws: Workspace }) {
         </For>
       </div>
       <div class="flex min-h-0 flex-1 flex-col overflow-y-auto">
-        <Show when={shownTab() === "ci"}>
-          <LocalPipelines ws={p.ws} />
+        <Show when={panelTab() === "ci"}>
+          <Show
+            when={p.ws.ci}
+            fallback={
+              <Empty icon={<Pipeline size={20} />} title={p.ws.git ? "No .gitlab-ci.yml" : "Not a git repository"}>
+                <span class="text-sm">
+                  {p.ws.git ? "The repo has no .gitlab-ci.yml at its root, so there is no pipeline to run here." : "Local pipelines run the .gitlab-ci.yml of a git repo. This workspace is not in one."}
+                </span>
+              </Empty>
+            }
+          >
+            <LocalPipelines ws={p.ws} />
+          </Show>
         </Show>
-        <Show when={shownTab() === "files"}>
+        <Show when={panelTab() === "files"}>
           <FileTree ws={p.ws} marks={marks()} />
         </Show>
-        <Show when={shownTab() === "agents"}>
+        <Show when={panelTab() === "agents"}>
           <div class="flex justify-center px-3 pt-3">
             <div class="flex rounded-lg bg-hover p-0.5 text-sm" role="tablist">
               <For each={[["sessions", "Sessions", History], ["memory", "Memory", Bot]] as const}>
@@ -468,7 +478,7 @@ function SidePanel(p: { ws: Workspace }) {
             <MemoryPanel ws={p.ws} />
           </Show>
         </Show>
-        <Show when={shownTab() === "git"}>
+        <Show when={panelTab() === "git"}>
           <Show when={p.ws.mr}>
             {(mr) => (
               <section class="border-b border-line p-3">
@@ -968,7 +978,7 @@ export function WorkspaceView(p: { name: string; window: string | null }) {
                 items={[
                   { label: "Rename", icon: <Rename size={14} />, run: () => setRenaming(true) },
                   { label: "Agents", icon: <History size={14} />, run: showAgentHistory },
-                  ...(ws()?.ci ? [{ label: "Local pipelines", icon: <Pipeline size={14} />, run: showPipelines }] : []),
+                  { label: "Local pipelines", icon: <Pipeline size={14} />, run: showPipelines },
                   { label: "Close all tabs", icon: <X size={14} />, run: () => { const w = ws(); if (w) closeAllWindows(w); } },
                   { label: "Close workspace", icon: <Trash size={14} />, danger: true, run: closeWorkspace },
                 ]}

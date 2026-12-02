@@ -58,7 +58,8 @@ rootless Podman does not give without more setup. Test the setup with a plain jo
 
 ## Running a pipeline
 
-A workspace whose repo has a `.gitlab-ci.yml` gets a **Pipelines** tab in its side panel.
+Every workspace has a **Pipelines** tab in its side panel. Without a `.gitlab-ci.yml` at the repo's
+root, the tab says so.
 **Run pipeline** opens a form in a tab, like the Run pipeline page in GitLab:
 
 - **Pipeline**: the kind of pipeline. **Push** is the pipeline that pushing `HEAD` would make.
