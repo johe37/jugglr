@@ -240,6 +240,7 @@ pub fn run(mut cfg: Config, listen: Listen, open: bool) -> ExitCode {
             .route("/api/ci/preview", post(ci::preview))
             .route("/api/ci/presets", get(ci::presets))
             .route("/api/ci/doctor", get(ci::doctor))
+            .route("/api/ci/lint", get(ci::lint))
             .route("/api/ci/artifacts", get(ci::artifacts))
             .route("/api/ci/artifacts/download", get(ci::download))
             .fallback(asset)

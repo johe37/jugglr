@@ -106,6 +106,46 @@ function Doctor(p: { ws: Workspace; onClose: () => void }) {
   );
 }
 
+/** glci lint's verdict on the CI config as it is on disk. */
+function Lint(p: { ws: Workspace; onClose: () => void }) {
+  const [r, { refetch }] = createResource(() => getJSON<{ valid: boolean; lines: string[]; notes: string[] }>(`/api/ci/lint?${q(p.ws.name)}`));
+  return (
+    <div class="mb-3 rounded-xl border border-line bg-raised p-3 text-sm">
+      <div class="mb-2 flex items-center gap-2">
+        <span class="font-medium text-fg">glci lint</span>
+        <Show when={r.loading}>
+          <Spinner size={11} />
+        </Show>
+        <IconButton label="Validate again" class="ml-auto size-6" onClick={() => void refetch()}>
+          <Refresh size={12} />
+        </IconButton>
+        <IconButton label="Close" class="size-6" onClick={p.onClose}>
+          <X size={12} />
+        </IconButton>
+      </div>
+      <Show when={r.error}>
+        <div class="break-words text-danger">{(r.error as Error).message}</div>
+      </Show>
+      <Show when={!r.error && r.latest}>
+        {(x) => (
+          <>
+            <div class={cls("flex items-start gap-2", x().valid ? "text-fg" : "text-danger")}>
+              <span class="grid h-5 w-3.5 shrink-0 place-items-center">
+                <JobMark status={x().valid ? "success" : "failed"} />
+              </span>
+              <span class="min-w-0 break-words">{x().lines[0] ?? (x().valid ? "The CI configuration is valid." : "The CI configuration is invalid.")}</span>
+            </div>
+            <Show when={x().lines.length > 1}>
+              <pre class="ml-5.5 mt-1 whitespace-pre-wrap break-words font-mono text-xs text-fg-2">{x().lines.slice(1).map((l) => l.trimStart()).join("\n")}</pre>
+            </Show>
+            <For each={x().notes}>{(n) => <div class="ml-5.5 mt-1 break-words text-xs text-fg-3">glci is {n}</div>}</For>
+          </>
+        )}
+      </Show>
+    </div>
+  );
+}
+
 /** The side panel's list of the local pipelines that ran in the workspace, newest first. */
 export function LocalPipelines(p: { ws: Workspace }) {
   const list = createMemo(() => pipelinesOf(p.ws.name));
@@ -125,6 +165,7 @@ export function LocalPipelines(p: { ws: Workspace }) {
     list().reload();
   };
   const [doctor, setDoctor] = createSignal(false);
+  const [linting, setLinting] = createSignal(false);
   const [cleaning, setCleaning] = createSignal(false);
   const clean = () =>
     act({ type: "ci_clean", workspace: p.ws.name, keep: 0 }, { key: `ci_clean:${p.ws.name}` }).then((r) => {
@@ -143,7 +184,7 @@ export function LocalPipelines(p: { ws: Workspace }) {
   };
   return (
     <section class="flex min-h-0 flex-col p-3">
-      <div class="mb-2 flex items-center gap-2">
+      <div class="mb-2 flex flex-wrap items-center gap-x-2 gap-y-1">
         <Button size="sm" variant="primary" onClick={() => openRunForm(p.ws)} title="Choose the kind of pipeline and its variables, then run it locally">
           <Play size={12} /> Run pipeline
         </Button>
@@ -153,6 +194,9 @@ export function LocalPipelines(p: { ws: Workspace }) {
             Clean up
           </Button>
         </Show>
+        <Button size="sm" variant="ghost" onClick={() => setLinting(!linting())} title="Check that the .gitlab-ci.yml on disk is valid, with glci lint">
+          Validate
+        </Button>
         <Button size="sm" variant="ghost" onClick={() => setDoctor(!doctor())} title="Check that glci and the container engine work">
           Check setup
         </Button>
@@ -162,6 +206,9 @@ export function LocalPipelines(p: { ws: Workspace }) {
           </Show>
         </IconButton>
       </div>
+      <Show when={linting()}>
+        <Lint ws={p.ws} onClose={() => setLinting(false)} />
+      </Show>
       <Show when={doctor()}>
         <Doctor ws={p.ws} onClose={() => setDoctor(false)} />
       </Show>

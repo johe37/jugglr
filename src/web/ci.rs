@@ -106,6 +106,11 @@ pub async fn doctor(State(hub): State<Arc<Hub>>, Query(q): Query<HashMap<String,
     answer(move || ci::doctor(&root)).await
 }
 
+pub async fn lint(State(hub): State<Arc<Hub>>, Query(q): Query<HashMap<String, String>>) -> Response {
+    let root = tri!(root(&hub, &q));
+    answer(move || ci::lint(&root)).await
+}
+
 pub async fn artifacts(State(hub): State<Arc<Hub>>, Query(q): Query<HashMap<String, String>>) -> Response {
     let root = tri!(root(&hub, &q));
     let (id, job) = (tri!(id(&q)), tri!(job(&q)));

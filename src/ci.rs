@@ -532,6 +532,24 @@ pub fn doctor(root: &str) -> Result<Value, String> {
     serde_json::from_str(&out.stdout).map_err(|_| complaint(&out))
 }
 
+pub fn lint(root: &str) -> Result<Value, String> {
+    lint_report(&glci(root, &["lint".into()], 120)?)
+}
+
+/// glci lint's verdict: exit 0 is valid. Its own notes ("glci: assuming …") are kept apart.
+fn lint_report(o: &Output) -> Result<Value, String> {
+    let Some(code) = o.code else { return Err("glci timed out".into()) };
+    let (mut lines, mut notes) = (vec![], vec![]);
+    for l in o.stdout.lines().chain(o.stderr.lines()).map(str::trim_end).filter(|l| !l.trim().is_empty()) {
+        match l.strip_prefix("glci: ") {
+            Some(n) if !n.starts_with("starting daemon") && !n.starts_with("daemon ready") => notes.push(n.to_string()),
+            Some(_) => {}
+            None => lines.push(l.to_string()),
+        }
+    }
+    Ok(json!({"valid": code == 0, "lines": lines, "notes": notes}))
+}
+
 /// The pipeline and context presets of the project's .glciconfig.toml and the global config.
 pub fn presets(root: &str) -> Value {
     let read = |p: PathBuf| std::fs::read_to_string(p).ok().and_then(|s| s.parse::<toml::Table>().ok()).unwrap_or_default();
@@ -609,6 +627,17 @@ fn latest(root: &str) -> Result<Option<Latest>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_lint_verdicts() {
+        let out = |stdout: &str, stderr: &str, code| Output { stdout: stdout.into(), stderr: stderr.into(), code };
+        let ok = lint_report(&out("CI configuration is valid: 59 jobs, 18 stages\n", "glci: assuming branch=main (checked-out branch)\n", Some(0))).unwrap();
+        assert_eq!(ok, json!({"valid": true, "lines": ["CI configuration is valid: 59 jobs, 18 stages"], "notes": ["assuming branch=main (checked-out branch)"]}));
+        let bad = lint_report(&out("", "CI configuration is invalid:\n  jobs other config should implement the script:, run:, or trigger: keyword\n\n", Some(1))).unwrap();
+        assert_eq!(bad["valid"], false);
+        assert_eq!(bad["lines"], json!(["CI configuration is invalid:", "  jobs other config should implement the script:, run:, or trigger: keyword"]));
+        assert!(lint_report(&out("", "", None)).is_err());
+    }
 
     #[test]
     fn maps_glci_statuses_to_gitlab_ones() {
