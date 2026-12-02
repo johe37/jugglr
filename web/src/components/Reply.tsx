@@ -122,8 +122,12 @@ export function Reply(p: { agent: Agent; placeholder?: string; ref?: (el: HTMLTe
   let fileInput!: HTMLInputElement;
   const key = () => `reply:${p.agent.key}`;
   const fit = () => {
+    // Hold the box height while measuring: a collapsed box lets the chat above clamp its scroll and jump.
+    const box = area.parentElement!;
+    box.style.minHeight = `${box.offsetHeight}px`;
     area.style.height = "auto";
     area.style.height = `${Math.min(area.scrollHeight, 160)}px`;
+    box.style.minHeight = "";
   };
   // on() with defer gives no previous key on the first change, so keep it here.
   let shownKey = p.agent.key;

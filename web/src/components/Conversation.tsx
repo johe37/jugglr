@@ -268,6 +268,12 @@ export function Conversation(p: { agent: Agent; action?: (text: string) => JSX.E
     ),
   );
   createEffect(on(() => a().key, () => setStuck(true)));
+  // The reply box grows with the text and shrinks the chat; keep the latest message in view.
+  createEffect(() => {
+    const ro = new ResizeObserver(() => stuck() && toBottom());
+    ro.observe(scroller);
+    onCleanup(() => ro.disconnect());
+  });
 
   let replyEl: HTMLTextAreaElement | undefined;
   let focusedFor: string | null = null;
