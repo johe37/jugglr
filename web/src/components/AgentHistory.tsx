@@ -1,6 +1,6 @@
 import { For, Show, createMemo, createResource, createRoot, createSignal, onMount, type Accessor } from "solid-js";
 import { getJSON, type PastSession, type Workspace } from "../api";
-import { setPanelTab, showPanel, togglePanel } from "../layout";
+import { setAgentsView, setPanelTab, showPanel, togglePanel } from "../layout";
 import { act, agentRoute, go, isBusy, openDiff, route, state, type DiffTarget } from "../store";
 import { cls, fuzzyWords, modelName } from "../util";
 import { PastConversation } from "./Conversation";
@@ -28,6 +28,7 @@ function sessionsOf(path: string): List {
 export function showAgentHistory() {
   if (!showPanel()) togglePanel();
   setPanelTab("agents");
+  setAgentsView("sessions");
 }
 
 const target = (ws: Workspace, s: PastSession): DiffTarget => ({ workspace: ws.name, path: ws.path, file: null, title: label(s), kind: "session", session: s.id });

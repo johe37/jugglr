@@ -16,7 +16,7 @@ import { AgentHistory, SessionPane, showAgentHistory } from "./AgentHistory";
 import { LocalPipelines, PipelinePane, RunPane, showPipelines } from "./LocalPipelines";
 import { Archive, ArrowDown, ArrowUp, Bot, Check, Hand, Done, History, More, Branch, Chat, External, File, Layers, Maximize, Minimize, Minus, PanelRight, Pipeline, Plus, Refresh, Rename, Terminal as TermIcon, Trash, Undo, X } from "./icons";
 import { Badge, Button, Edge, Empty, IconButton, MenuButton, Spinner, StatusPill, WindowIcon, kindIcon, SectionTitle, Resizer, type MenuItem } from "./ui";
-import { focus, groupOf, movePanelTab, panelTab, panelTabs, panelWidth, setPanelTab, showNav, splitWith, type PanelTab, showPanel, toggleFocus, togglePanel } from "../layout";
+import { agentsView, setAgentsView, focus, groupOf, movePanelTab, panelTab, panelTabs, panelWidth, setPanelTab, showNav, splitWith, type PanelTab, showPanel, toggleFocus, togglePanel } from "../layout";
 import { type Edge as Side, type Node } from "../splits";
 import { setLastAgentView, tabsMode } from "../settings";
 import { TabHost, nextPane, type HostWindows } from "./TabHost";
@@ -188,7 +188,7 @@ function ChangeGroup(p: { ws: Workspace; side: "staged" | "unstaged"; files: Git
   );
 }
 
-const PANEL_TAB = { git: ["Git", Branch], files: ["Files", File], agents: ["Agents", History], memory: ["Memory", Bot], ci: ["Pipelines", Pipeline] } as const satisfies Record<PanelTab, unknown>;
+const PANEL_TAB = { git: ["Git", Branch], files: ["Files", File], agents: ["Agents", History], ci: ["Pipelines", Pipeline] } as const satisfies Record<PanelTab, unknown>;
 const [draggingTab, setDraggingTab] = createSignal<PanelTab | null>(null);
 
 function SidePanel(p: { ws: Workspace }) {
@@ -448,10 +448,25 @@ function SidePanel(p: { ws: Workspace }) {
           <FileTree ws={p.ws} marks={marks()} />
         </Show>
         <Show when={shownTab() === "agents"}>
-          <AgentHistory ws={p.ws} />
-        </Show>
-        <Show when={shownTab() === "memory"}>
-          <MemoryPanel ws={p.ws} />
+          <div class="flex justify-center px-3 pt-3">
+            <div class="flex rounded-lg bg-hover p-0.5 text-sm" role="tablist">
+              <For each={[["sessions", "Sessions", History], ["memory", "Memory", Bot]] as const}>
+                {([v, label, Icon]) => (
+                  <button
+                    role="tab"
+                    aria-selected={agentsView() === v}
+                    class={cls("flex items-center gap-1 rounded-md px-2.5 py-1", agentsView() === v ? "bg-raised text-fg shadow-soft" : "text-fg-2 hover:text-fg")}
+                    onClick={() => setAgentsView(v)}
+                  >
+                    <Icon size={12} /> {label}
+                  </button>
+                )}
+              </For>
+            </div>
+          </div>
+          <Show when={agentsView() === "memory"} fallback={<AgentHistory ws={p.ws} />}>
+            <MemoryPanel ws={p.ws} />
+          </Show>
         </Show>
         <Show when={shownTab() === "git"}>
           <Show when={p.ws.mr}>

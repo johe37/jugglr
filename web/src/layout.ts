@@ -16,15 +16,24 @@ const [focus, setFocus] = stored("focus", false);
 const [navHidden, setNavHidden] = stored("nav-hidden", false);
 const [panelHidden, setPanelHidden] = stored("panel-hidden", readStored("panel") === "closed");
 const [listHidden, setListHidden] = stored("gitlab-list-hidden", false);
-export type PanelTab = "git" | "files" | "agents" | "memory" | "ci";
-const [panelTab, setTab] = createSignal<PanelTab>(((t) => (t === "files" || t === "agents" || t === "memory" || t === "ci" ? t : readStored("panel-files") === "1" ? "files" : "git"))(readStored("panel-tab")));
+export type PanelTab = "git" | "files" | "agents" | "ci";
+const savedTab = readStored("panel-tab");
+// Memory was a tab of its own; it is a view of the Agents tab now.
+const [panelTab, setTab] = createSignal<PanelTab>(savedTab === "files" || savedTab === "agents" || savedTab === "ci" ? savedTab : savedTab === "memory" ? "agents" : readStored("panel-files") === "1" ? "files" : "git");
+export type AgentsView = "sessions" | "memory";
+const [agentsView, setView] = createSignal<AgentsView>((readStored("agents-view") ?? (savedTab === "memory" ? "memory" : "sessions")) === "memory" ? "memory" : "sessions");
+export { agentsView };
+export function setAgentsView(v: AgentsView) {
+  setView(v);
+  writeStored("agents-view", v);
+}
 export { panelTab };
 export function setPanelTab(t: PanelTab) {
   setTab(t);
   writeStored("panel-tab", t);
 }
 
-const PANEL_TABS: PanelTab[] = ["agents", "files", "git", "memory", "ci"];
+const PANEL_TABS: PanelTab[] = ["agents", "files", "git", "ci"];
 const [panelTabs, setTabs] = createSignal<PanelTab[]>(
   ((saved) => [...saved, ...PANEL_TABS.filter((t) => !saved.includes(t))])(
     (readStored("panel-tabs") ?? "").split(",").filter((t, i, all): t is PanelTab => PANEL_TABS.includes(t as PanelTab) && all.indexOf(t) === i),
