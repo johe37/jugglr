@@ -150,6 +150,8 @@ pub enum Action {
     ForgetClosed { id: String },
     /// Start a local pipeline with glci in the workspace's repo.
     CiRun { workspace: String, options: crate::ci::RunOptions },
+    /// Save the runner profile: variables and files that every local pipeline gets.
+    CiRunner { variables: Vec<crate::ci::runner::Variable> },
     /// Stop a local pipeline, or one job of it.
     CiStop { workspace: String, pipeline: u64, job: Option<String> },
     /// Run the failed jobs of a local pipeline, or one job, again in a new pipeline.
@@ -1031,6 +1033,10 @@ pub fn run(hub: &Hub, action: Action) -> Result<Done, String> {
             let id = crate::ci::run(&root, &options)?;
             forget_ci(hub, &root);
             Ok(Done { message: Some(format!("Started local pipeline #{id}")), workspace: Some(workspace), pipeline: Some(id), ..Default::default() })
+        }
+        Action::CiRunner { variables } => {
+            crate::ci::runner::save(crate::ci::runner::Profile { variables })?;
+            Ok(said("Saved the runner profile"))
         }
         Action::CiStop { workspace, pipeline, job } => {
             let root = super::ci::root_of(hub, &workspace)?;

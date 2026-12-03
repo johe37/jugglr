@@ -11,6 +11,8 @@ use std::time::{Duration, Instant};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+pub mod runner;
+
 pub const CONFIG: &str = ".gitlab-ci.yml";
 
 /// How long a latest-pipeline status stays fresh, while a pipeline runs and otherwise.
@@ -314,6 +316,8 @@ pub struct RunOptions {
     /// A `[pipelines]` preset of .glciconfig.toml.
     pub preset: Option<String>,
     pub env: Vec<(String, String)>,
+    /// File variables of this run: a key and the file's content.
+    pub files: Vec<(String, String)>,
     pub inputs: Vec<(String, String)>,
     pub stage: Option<String>,
     /// Only these jobs, with the jobs they need.
@@ -330,7 +334,9 @@ fn some(s: &Option<String>) -> Option<&str> {
 
 impl RunOptions {
     /// The flags that decide which jobs the pipeline has; `glci jobs` takes these too.
-    fn plan_args(&self) -> Result<Vec<String>, String> {
+    /// With write, the run's files are put where the jobs find them.
+    fn plan_args(&self, profile: &runner::Profile, write: bool) -> Result<Vec<String>, String> {
+        let env = runner::env(profile, &self.env, &self.files, write)?;
         let mut a = vec![];
         let mut flag = |name: &str, v: &str| {
             a.push(format!("--{name}"));
@@ -348,14 +354,7 @@ impl RunOptions {
         if let Some(p) = some(&self.preset) {
             flag("pipeline", p);
         }
-        for (k, v) in &self.env {
-            let k = k.trim();
-            if k.is_empty() {
-                continue;
-            }
-            if !k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
-                return Err(format!("{k} is not a variable name"));
-            }
+        for (k, v) in &env {
             flag("env", &format!("{k}={v}"));
         }
         for (k, v) in &self.inputs {
@@ -374,7 +373,7 @@ impl RunOptions {
 /// The jobs a pipeline with these options would have, without running it.
 pub fn preview(root: &str, o: &RunOptions) -> Result<Value, String> {
     let mut args = vec!["jobs".to_string(), "--json".into()];
-    args.extend(o.plan_args()?);
+    args.extend(o.plan_args(&runner::load(), false)?);
     let out = glci(root, &args, 60)?;
     if out.code != Some(0) {
         return Err(complaint(&out));
@@ -387,7 +386,7 @@ pub fn preview(root: &str, o: &RunOptions) -> Result<Value, String> {
 /// Start a pipeline in glci's daemon and return its id. The daemon runs it on, whatever happens to the hub.
 pub fn run(root: &str, o: &RunOptions) -> Result<u64, String> {
     let mut args = vec!["run".to_string(), "--json".into(), "--detached".into()];
-    args.extend(o.plan_args()?);
+    args.extend(o.plan_args(&runner::load(), true)?);
     if o.committed {
         args.push("--no-dirty".into());
     }
@@ -689,9 +688,9 @@ mod tests {
             inputs: vec![("version".into(), "1".into())],
             ..Default::default()
         };
-        assert_eq!(o.plan_args().unwrap(), ["--context", "merge_request", "--mr-target", "main", "--env", "DEPLOY=a b", "--input", "version=1"]);
+        assert_eq!(o.plan_args(&Default::default(), false).unwrap(), ["--context", "merge_request", "--mr-target", "main", "--env", "DEPLOY=a b", "--input", "version=1"]);
         let bad = RunOptions { env: vec![("A-B".into(), "1".into())], ..Default::default() };
-        assert!(bad.plan_args().is_err());
+        assert!(bad.plan_args(&Default::default(), false).is_err());
     }
 
     #[test]

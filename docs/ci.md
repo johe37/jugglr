@@ -90,7 +90,8 @@ is wrong, without running anything.
   **Context preset** picks a `[contexts]` entry of `.glciconfig.toml`.
 - **Pipeline preset**: a `[pipelines]` entry of `.glciconfig.toml`, when there are any.
 - **Variables** and **Inputs**: CI/CD variables and `spec: inputs` values for this run. They
-  are not saved.
+  are not saved. A variable of type **File** works as in GitLab: the job gets a file with the
+  content, and the variable holds the file's path.
 - **Include uncommitted changes** (on by default) runs the working tree as it is. Off runs the
   last commit.
 - **Run manual jobs** starts the `when: manual` jobs too. **Simulate** echoes the commands
@@ -99,6 +100,23 @@ is wrong, without running anything.
 Below the form, the jobs that the pipeline would have show by stage. They change as you change
 the form. A pipeline that the workflow rules reject, or an invalid config, shows glci's message
 there. Click jobs to run only those, with the jobs they need.
+
+## Runner variables
+
+A GitLab runner can give every job variables and files that are not in the project, for example
+a CA file and `SSL_CERT_FILE` that points to it. Give them to local pipelines in **Settings** →
+**Local pipelines** → **Runner variables**. Every local pipeline gets them, in every repo. A
+variable in the run form wins over one with the same key here.
+
+A **File** variable holds the path of a file with the content. The file is in `/jugglr-files`
+in the job. Give a path, such as `/etc/ssl/certs/ca.pem`, to put the file there too, as a runner
+that mounts it. A file with a path needs no key.
+
+jugglr keeps the variables in `runner.toml` next to `config.toml`, and the files in
+`~/.local/state/jugglr/ci-files/`. glci takes only plain values on the command line, so jugglr
+points glci's runner at a template that mounts that directory in each job container:
+`[runner] config_template_file` in `~/.glci/config.toml`. If that file already has a
+`[runner]` template of your own, jugglr leaves it and tells you which volume to add to it.
 
 ## The pipelines
 

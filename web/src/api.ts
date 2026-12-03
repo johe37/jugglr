@@ -110,12 +110,23 @@ export interface CiOptions {
   mr_target?: string | null;
   preset?: string | null;
   env?: [string, string][];
+  /** File variables: a key and the file's content. */
+  files?: [string, string][];
   inputs?: [string, string][];
   stage?: string | null;
   jobs?: string[];
   committed?: boolean;
   manual_all?: boolean;
   simulate?: boolean;
+}
+
+/** A variable or file of the runner profile, which every local pipeline gets. */
+export interface RunnerVariable {
+  key: string;
+  value: string;
+  file: boolean;
+  /** A file only: where the jobs see it. Empty puts it in /jugglr-files. */
+  path?: string;
 }
 
 export interface PipelineRun {
@@ -448,6 +459,7 @@ export type Action =
   | { type: "cancel_pipeline"; mr: string; pipeline: number }
   | { type: "run_pipeline"; mr: string }
   | { type: "ci_run"; workspace: string; options: CiOptions }
+  | { type: "ci_runner"; variables: RunnerVariable[] }
   | { type: "ci_stop"; workspace: string; pipeline: number; job?: string | null }
   | { type: "ci_retry"; workspace: string; pipeline: number; job?: string | null }
   | { type: "ci_clean"; workspace: string; keep: number }
