@@ -25,7 +25,7 @@ jobs:
           cargo build --locked
           cd desktop && cargo test --locked
 
-  # The hub on a Mac: what jugglr reads about processes there, and the desktop app's connections.
+  # The hub on a Mac: what jugglr reads about processes and the machine there, and the desktop app's connections.
   macos:
     runs-on: macos-latest
     steps:
@@ -36,7 +36,7 @@ jobs:
             .
             desktop
       - run: brew install tmux
-      - run: cargo test --locked procs::
+      - run: cargo test --locked -- procs:: machine::
       - name: Test the desktop app's connection
         run: |
           cargo build --locked

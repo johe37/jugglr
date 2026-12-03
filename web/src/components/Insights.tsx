@@ -1,13 +1,14 @@
-import { type JSX, For, Show, createEffect, createMemo, createSignal, on, onCleanup } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal, on, onCleanup } from "solid-js";
 import { getJSON, type Status, type UsageWindow } from "../api";
 import { DAY, type Report, type Summary, SLOTS, cacheHit, cost, dayStart, days, seriesColor, slot, summarize, toolName, total } from "../insights";
 import { now, readStored, state, writeStored } from "../store";
 import { cls, modelName, money, until } from "../util";
 import { Activity } from "./Activity";
+import { Now } from "./Now";
 import { type Column, Heatmap, ShareBar, StackedBars, StepLines, Swatch } from "./charts";
 import { Chart, X } from "./icons";
 import { Segmented } from "./Settings";
-import { Spinner } from "./ui";
+import { Card, Spinner } from "./ui";
 
 const RANGES: [number, string][] = [
   [7, "7 days"],
@@ -36,23 +37,6 @@ function duration(secs: number): string {
   if (m < 60) return `${m}m`;
   const h = Math.floor(m / 60);
   return h < 24 ? `${h}h${m % 60 ? ` ${m % 60}m` : ""}` : `${Math.floor(h / 24)}d ${h % 24}h`;
-}
-
-function Card(p: { title: string; hint?: string; right?: JSX.Element; children: JSX.Element; class?: string }) {
-  return (
-    <section class={cls("min-w-0 rounded-xl border border-line bg-panel p-4 sm:p-5", p.class)}>
-      <header class="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2">
-        <div class="mr-auto min-w-0">
-          <h2 class="text-md font-semibold text-fg">{p.title}</h2>
-          <Show when={p.hint}>
-            <p class="mt-0.5 text-sm text-fg-3">{p.hint}</p>
-          </Show>
-        </div>
-        {p.right}
-      </header>
-      {p.children}
-    </section>
-  );
 }
 
 function Delta(p: { cur: number; prev: number; span: number }) {
@@ -456,7 +440,7 @@ function AgentTime(p: { span: number; until: number }) {
   );
 }
 
-export function Insights() {
+function History() {
   const [span, setSpanSignal] = createSignal(Number(readStored("insights-days")) || 30);
   const setSpan = (d: number) => {
     setSpanSignal(d);
@@ -502,12 +486,8 @@ export function Insights() {
   const filtered = () => !!(repo() || model());
 
   return (
-    <div class="mx-auto w-full max-w-6xl px-4 pb-24 pt-6 sm:px-8">
-      <header class="mb-6 flex flex-wrap items-end gap-3">
-        <div class="mr-auto">
-          <h1 class="text-xl font-semibold tracking-[-0.02em] text-fg">Insights</h1>
-          <p class="mt-0.5 text-fg-2">Tokens, limits and agent time for every Claude session on this machine.</p>
-        </div>
+    <>
+      <div class="mb-4 flex flex-wrap items-center justify-end gap-3">
         <Show when={repo()}>
           <FilterChip label={repo()!} onClear={() => setRepo(null)} />
         </Show>
@@ -515,7 +495,7 @@ export function Insights() {
           <FilterChip label={label(model()!)} onClear={() => setModel(null)} />
         </Show>
         <Segmented label="Period" value={span()} onChange={setSpan} options={RANGES} />
-      </header>
+      </div>
 
       <Show when={report()?.ready === false}>
         <div class="mb-4 flex items-center gap-2 rounded-xl border border-line bg-panel px-4 py-3 text-sm text-fg-2">
@@ -575,6 +555,38 @@ export function Insights() {
             </p>
           </div>
         )}
+      </Show>
+    </>
+  );
+}
+
+export function Insights() {
+  const [tab, setTabSignal] = createSignal<"now" | "history">(readStored("insights-tab") === "history" ? "history" : "now");
+  const setTab = (t: "now" | "history") => {
+    setTabSignal(t);
+    writeStored("insights-tab", t);
+  };
+  return (
+    <div class="mx-auto w-full max-w-6xl px-4 pb-24 pt-6 sm:px-8">
+      <header class="mb-6 flex flex-wrap items-end gap-3">
+        <div class="mr-auto">
+          <h1 class="text-xl font-semibold tracking-[-0.02em] text-fg">Insights</h1>
+          <p class="mt-0.5 text-fg-2">
+            {tab() === "now" ? "What this machine and your agents do right now." : "Tokens, limits and agent time for every Claude session on this machine."}
+          </p>
+        </div>
+        <Segmented
+          label="View"
+          value={tab()}
+          onChange={setTab}
+          options={[
+            ["now", "Now"],
+            ["history", "History"],
+          ]}
+        />
+      </header>
+      <Show when={tab() === "now"} fallback={<History />}>
+        <Now />
       </Show>
     </div>
   );

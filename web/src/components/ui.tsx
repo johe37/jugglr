@@ -457,3 +457,20 @@ export function Edge(p: { label: string; side: "left" | "right"; onClick: () => 
     </button>
   );
 }
+
+export function Card(p: { title: string; hint?: string; right?: JSX.Element; children: JSX.Element; class?: string }) {
+  return (
+    <section class={cls("min-w-0 rounded-xl border border-line bg-panel p-4 sm:p-5", p.class)}>
+      <header class="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2">
+        <div class="mr-auto min-w-0">
+          <h2 class="text-md font-semibold text-fg">{p.title}</h2>
+          <Show when={p.hint}>
+            <p class="mt-0.5 text-sm text-fg-3">{p.hint}</p>
+          </Show>
+        </div>
+        {p.right}
+      </header>
+      {p.children}
+    </section>
+  );
+}

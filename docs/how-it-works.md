@@ -47,6 +47,10 @@ For the Bash tool it counts the programs each command runs, such as `cargo test`
 `cargo test 2>&1 | rg FAIL`. The first scan after an update counts them in the transcripts
 that are still there.
 
+The Now tab samples the machine every 2 seconds while a page shows it, and every 30
+seconds otherwise. On Linux it reads `/proc`. On macOS it runs `ps`, `sysctl` and `vm_stat`,
+and `lsof` for the ports. A process belongs to the agent or terminal it descends from.
+
 ## tmux
 
 jugglr runs a private tmux server (`tmux -L jugglr`), so you never have to deal with
