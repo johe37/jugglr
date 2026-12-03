@@ -6,6 +6,7 @@ import { cls } from "../util";
 import { Branch, Download, Juggle, Pipeline, Play, Plus, Refresh, Stop, Trash, X } from "./icons";
 import { JobLog, JobMark, Stages, Summary, duration, live, pillButton } from "./MrPipeline";
 import { Ago, Badge, Button, IconButton, SectionTitle, Spinner } from "./ui";
+import { VariableRows, type VarRow } from "./Variables";
 
 const GLCI = "https://gitlab.com/gitlab-org/ci-cd/runner-tools/glci";
 
@@ -516,6 +517,8 @@ type Presets = {
   branches: [string, string, string, string | null][];
   current: string | null;
   installed: boolean;
+  /** The runner profile's variables, which every run gets. */
+  runner: { key: string; file: boolean }[];
 };
 
 function kindOf(o: CiOptions, contexts: string[]): [Kind, string] {
@@ -581,7 +584,7 @@ export function RunPane(p: { target: DiffTarget; onClose: () => void }) {
   const [source, setSource] = createSignal(draft.mr_source ?? "");
   const [targetBranch, setTarget] = createSignal(draft.mr_target ?? "");
   const [preset, setPreset] = createSignal(draft.preset ?? "");
-  const [env, setEnv] = createSignal<[string, string][]>([]);
+  const [env, setEnv] = createSignal<VarRow[]>([]);
   const [inputs, setInputs] = createSignal<[string, string][]>([]);
   const [committed, setCommitted] = createSignal(false);
   const [manualAll, setManualAll] = createSignal(false);
@@ -612,7 +615,12 @@ export function RunPane(p: { target: DiffTarget; onClose: () => void }) {
       mr_source: k === "merge_request" ? source().trim() || null : null,
       mr_target: k === "merge_request" ? targetBranch().trim() || null : null,
       preset: preset() || null,
-      env: env().filter(([key]) => key.trim()),
+      env: env()
+        .filter((v) => !v.file && v.key.trim())
+        .map((v): [string, string] => [v.key, v.value]),
+      files: env()
+        .filter((v) => v.file && v.key.trim())
+        .map((v): [string, string] => [v.key, v.value]),
       inputs: inputs().filter(([key]) => key.trim()),
       committed: committed(),
       manual_all: manualAll(),
@@ -768,7 +776,16 @@ export function RunPane(p: { target: DiffTarget; onClose: () => void }) {
                 </select>
               </label>
             </Show>
-            <Pairs title="Variables" hint="Set or override CI/CD variables for this run. They are not saved." keyHint="KEY" rows={env()} set={setEnv} />
+            <div>
+              <SectionTitle class="mb-1">Variables</SectionTitle>
+              <div class="mb-1.5 text-sm text-fg-3">
+                Set or override CI/CD variables for this run. They are not saved. A File variable holds the path of a file with the content.
+                <Show when={presets.latest?.runner.length}>
+                  {" "}The runner profile in Settings adds {presets.latest!.runner.map((r) => r.key).join(", ")}.
+                </Show>
+              </div>
+              <VariableRows rows={env()} set={setEnv} />
+            </div>
             <Pairs title="Inputs" hint="Values for the spec: inputs of the CI config." keyHint="name" rows={inputs()} set={setInputs} />
             <div class="flex flex-col gap-2">
               {check("Include uncommitted changes", "Run the working tree as it is. Off runs the last commit only.", () => !committed(), (v) => setCommitted(!v))}

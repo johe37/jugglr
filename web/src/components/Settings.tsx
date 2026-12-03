@@ -1,5 +1,5 @@
 import { For, Show, createResource, createSignal, type JSX } from "solid-js";
-import type { ReviewPrompts } from "../api";
+import { getJSON, type ReviewPrompts, type RunnerVariable } from "../api";
 import { DEFAULT_PROMPT, loadPrompts } from "../prompts";
 import {
   act,
@@ -64,6 +64,7 @@ import {
 import { cls, keyText } from "../util";
 import { X } from "./icons";
 import { Button, IconButton, SectionTitle } from "./ui";
+import { VariableRows, type VarRow } from "./Variables";
 
 function Section(p: { title: string; children: JSX.Element }) {
   return (
@@ -209,6 +210,47 @@ function PromptSettings() {
       <Show when={prompts()} fallback={<p class="text-sm text-fg-3">{prompts.error ? `Could not load the prompts: ${(prompts.error as Error).message}` : "Loading…"}</p>}>
         <For each={prompts()}>{(kind) => <PromptKindSetting kind={kind} saved={refetch} />}</For>
       </Show>
+    </Section>
+  );
+}
+
+/** Saved in runner.toml next to config.toml. Every local pipeline gets these, as the jobs on a GitLab runner get the runner's. */
+function RunnerSettings() {
+  const [saved, { refetch }] = createResource(() => getJSON<{ variable?: RunnerVariable[] }>("/api/ci/runner").then((r) => r.variable ?? []));
+  const [draft, setDraft] = createSignal<VarRow[] | null>(null);
+  const rows = (): VarRow[] => draft() ?? saved() ?? [];
+  const busy = () => isBusy("ci-runner");
+  const save = async () => {
+    const variables = rows()
+      .filter((v) => v.key.trim() || (v.file && v.path?.trim()))
+      .map((v) => ({ key: v.key, value: v.value, file: v.file, path: v.file ? (v.path ?? "") : "" }));
+    const r = await act({ type: "ci_runner", variables }, { key: "ci-runner" });
+    if (!r.ok) return;
+    await refetch();
+    setDraft(null);
+  };
+  return (
+    <Section title="Local pipelines">
+      <div class="flex flex-col gap-2">
+        <div class="text-base text-fg">Runner variables</div>
+        <p class="text-sm text-fg-3">
+          Every local pipeline gets these, as the jobs on a GitLab runner get the variables and files of the runner. Use it for a CA file, for example. A File variable holds the path of a file with the
+          content. Give a path to put the file there too, as a runner that mounts it.
+        </p>
+        <Show when={!saved.error} fallback={<p class="text-sm text-danger">Could not load the runner variables: {(saved.error as Error).message}</p>}>
+          <VariableRows rows={rows()} set={setDraft} paths />
+        </Show>
+        <div class="flex justify-end gap-2">
+          <Show when={draft() !== null}>
+            <Button size="sm" onClick={() => setDraft(null)}>
+              Cancel
+            </Button>
+          </Show>
+          <Button size="sm" variant="primary" onClick={() => void save()} loading={busy()} disabled={draft() === null}>
+            Save
+          </Button>
+        </div>
+      </div>
     </Section>
   );
 }
@@ -377,6 +419,7 @@ export function Settings() {
 
             <AgentSetting />
             <PromptSettings />
+            <RunnerSettings />
 
             <Section title="Appearance">
               <Row

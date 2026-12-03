@@ -96,9 +96,15 @@ pub async fn presets(State(hub): State<Arc<Hub>>, Query(q): Query<HashMap<String
         v["branches"] = branches["branches"].clone();
         v["current"] = branches["current"].clone();
         v["installed"] = json!(ci::installed());
+        v["runner"] = ci::runner::load().variables.iter().filter(|r| !r.key.is_empty()).map(|r| json!({"key": r.key, "file": r.file})).collect();
         Ok(v)
     })
     .await
+}
+
+/// The runner profile, for the settings.
+pub async fn runner() -> Response {
+    answer(|| serde_json::to_value(ci::runner::load()).map_err(|e| e.to_string())).await
 }
 
 pub async fn doctor(State(hub): State<Arc<Hub>>, Query(q): Query<HashMap<String, String>>) -> Response {
