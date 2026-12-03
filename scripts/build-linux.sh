@@ -20,7 +20,10 @@ for arch in x86_64 aarch64; do
     tar -czf "$OUT/jugglr-$arch-linux.tar.gz" -C "target/$target/release" jugglr
 done
 
-sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1 > "$OUT/VERSION"
+# The same string as `jugglr --version`, from build.rs.
+version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+commit=$(git rev-parse --short HEAD 2>/dev/null || true)
+echo "$version${commit:++$commit}" > "$OUT/VERSION"
 
 cd "$OUT"
 if command -v sha256sum >/dev/null; then

@@ -58,7 +58,7 @@ jobs:
       - name: Build jugglr.app for Apple silicon and Intel
         working-directory: desktop/app
         run: |
-          version=$(cat ../../target/dist/VERSION)
+          version=$(cut -d+ -f1 ../../target/dist/VERSION)
           cargo tauri build --target universal-apple-darwin --bundles app --config "{\"version\":\"$version\"}"
       - run: ditto -c -k --keepParent desktop/target/universal-apple-darwin/release/bundle/macos/jugglr.app jugglr-macos.zip
       - uses: actions/upload-artifact@v7
