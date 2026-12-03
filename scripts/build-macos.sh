@@ -22,4 +22,7 @@ lipo -create -output target/universal-apple-darwin/release/jugglr \
     target/aarch64-apple-darwin/release/jugglr target/x86_64-apple-darwin/release/jugglr
 tar -czf "$OUT/jugglr-macos.tar.gz" -C target/universal-apple-darwin/release jugglr
 
-sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1 > "$OUT/VERSION"
+# The same string as `jugglr --version`, from build.rs.
+version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+commit=$(git rev-parse --short HEAD 2>/dev/null || true)
+echo "$version${commit:++$commit}" > "$OUT/VERSION"

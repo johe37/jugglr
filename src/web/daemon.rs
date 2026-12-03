@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 
 use crate::config::state_dir;
 
-pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+pub const VERSION: &str = env!("JUGGLR_BUILD");
 /// Raise when a client must change to talk to this server.
 pub const PROTOCOL: u32 = 1;
 

@@ -14,6 +14,9 @@ fn git(args: &[&str]) -> Option<String> {
 }
 
 /// The commit the binary is built from, for the web app's About. Empty outside a git checkout.
+/// JUGGLR_BUILD is the version with the commit, so a build of another commit has another version:
+/// the desktop app then installs it again, and the running server restarts. The build scripts
+/// write the same string to VERSION.
 fn commit() {
     if let Some(dir) = git(&["rev-parse", "--git-dir"]) {
         println!("cargo:rerun-if-changed={dir}/HEAD");
@@ -22,7 +25,11 @@ fn commit() {
             println!("cargo:rerun-if-changed={dir}/{r}");
         }
     }
-    println!("cargo:rustc-env=JUGGLR_COMMIT={}", git(&["rev-parse", "--short", "HEAD"]).unwrap_or_default());
+    let commit = git(&["rev-parse", "--short", "HEAD"]).unwrap_or_default();
+    let version = std::env::var("CARGO_PKG_VERSION").unwrap_or_default();
+    let build = if commit.is_empty() { version } else { format!("{version}+{commit}") };
+    println!("cargo:rustc-env=JUGGLR_COMMIT={commit}");
+    println!("cargo:rustc-env=JUGGLR_BUILD={build}");
 }
 
 fn main() {
