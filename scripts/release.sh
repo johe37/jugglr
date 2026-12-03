@@ -30,14 +30,36 @@ if git rev-parse -q --verify "refs/tags/$version" >/dev/null; then
 fi
 
 previous=$(git describe --tags --abbrev=0 2>/dev/null || true)
+# With no earlier tag, diff against the empty tree.
+base=${previous:-$(git hash-object -t tree /dev/null)}
 log=$(git log --no-merges --format='- %s%n%w(0,2,2)%b' ${previous:+"$previous.."}HEAD)
-prompt="Write release notes for jugglr $version, a TUI that manages Claude Code sessions \
-in tmux, from the commit messages on stdin. Write for users: group the changes under the \
-plain-text headings New, Changed and Fixed (leave out empty ones), one short bullet each, \
-merge commits that belong together, and skip internal changes such as refactors and docs. \
-No title, no intro, no Markdown headings. Output only the notes."
+code=(-- . ':!Cargo.lock' ':!web/package-lock.json' ':!docs' ':!*.md' ':!*test*')
+input=$(
+    echo "# Files changed since ${previous:-the start}"
+    git diff --stat=120 "$base" HEAD "${code[@]}"
+    echo
+    echo "# Diff"
+    git diff "$base" HEAD "${code[@]}"
+    echo
+    echo "# Commit messages (hints only)"
+    echo "$log"
+)
+prompt="Write release notes for jugglr $version. jugglr manages Claude Code sessions in \
+tmux, with a TUI and a web hub. Stdin holds the code diff since the last release and the \
+commit messages. Base the notes on the diff: describe how jugglr behaves differently for \
+a user now. Use the commit messages only as hints to the intent; a change made and undone \
+within the release is not a change. You may read files in the repository for context, \
+such as key bindings or the view a change lives in.
+
+Start with one or two sentences on what the release is about. Then group the changes \
+under the plain-text headings New, Changed and Fixed (leave out empty ones), one short \
+bullet each. Say where to find each change (view, tab, key). Put a bug fix under Fixed \
+even when it came with a new feature. If a user must act after upgrading, for example \
+reinstall hooks or edit config.toml, add a heading Upgrade with the steps. Skip internal \
+changes such as refactors, tests and docs. No title, no Markdown headings. Output only \
+the notes."
 # No hooks, so this one-off session does not show up in the hub.
-if ! notes=$(printf '%s\n' "$log" | claude -p --tools "" --strict-mcp-config --settings '{"disableAllHooks": true}' "$prompt") || [[ -z $notes ]]; then
+if ! notes=$(printf '%s\n' "$input" | claude -p --model opus --tools "Read,Grep,Glob" --strict-mcp-config --settings '{"disableAllHooks": true}' "$prompt") || [[ -z $notes ]]; then
     echo "warning: claude could not summarize the release; using the commit subjects" >&2
     notes=$(git log --no-merges --format='- %s' ${previous:+"$previous.."}HEAD)
 fi
