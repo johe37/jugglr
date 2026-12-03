@@ -6,13 +6,34 @@ desktop app. jugglr uses [glci](https://gitlab.com/gitlab-org/ci-cd/runner-tools
 
 ## Setup
 
-Install glci on the machine the hub runs on:
+jugglr needs glci from `main`, at least "Merge branch 'fix/include-followups-336-337' into
+'main'" (`066bd111d48b07440c691d41b1efb9ac85c452ea`). The latest release, v0.8.0, is too old:
+jobs in some images fail when glci installs its docker wrapper. glci's `install.sh` installs
+that release, so do not use it until a newer release is out.
+
+Install the latest commit on `main` on the machine the hub runs on. glci's
+`install-bleeding.sh` does that. It needs Go 1.25.7 or later, Git, and a running `docker`
+command:
 
 ```sh
-mkdir -p ~/.local/bin
-curl -fsSL https://gitlab.com/gitlab-org/ci-cd/runner-tools/glci/-/raw/main/install.sh \
-  | GLCI_INSTALL_DIR="$HOME/.local/bin" bash
+curl -fsSL https://gitlab.com/gitlab-org/ci-cd/runner-tools/glci/-/raw/main/install-bleeding.sh \
+  | GOBIN="$HOME/.local/bin" bash
 ```
+
+Without Go, or with Podman and no `docker` command, build the same commit in a container. Stamp
+the commit into the binary, as the script does: glci uses it to find the container image that
+matches the binary.
+
+```sh
+SHA=$(git ls-remote https://gitlab.com/gitlab-org/ci-cd/runner-tools/glci.git refs/heads/main | cut -f1)
+mkdir -p ~/.local/bin
+podman run --rm -v "$HOME/.local/bin:/out:Z" -e GOBIN=/out -e CGO_ENABLED=0 docker.io/library/golang:1.25 \
+  go install -ldflags "-X gitlab.com/gitlab-org/ci-cd/runner-tools/glci/pkg/version.Commit=$SHA" \
+  "gitlab.com/gitlab-org/ci-cd/runner-tools/glci/cmd/glci@$SHA"
+```
+
+Run the same command again to update. `glci version` shows the commit. The glci daemon starts
+again with the new version on the next run.
 
 jugglr finds glci in `PATH`, `~/.local/bin`, `~/go/bin` and `/usr/local/bin`. glci needs a
 running container engine, Docker or Podman. **Check setup** in the Pipelines tab runs
