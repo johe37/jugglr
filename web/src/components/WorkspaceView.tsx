@@ -7,18 +7,18 @@ import { atLeastLg, cls, layoutChar, modelName, tokens } from "../util";
 import { DiffPane } from "./ChangesReview";
 import { OpenWorkspace } from "./OpenWorkspace";
 import { FilePane, FileTree, setFindFile, type Mark } from "./FileView";
-import { Commits, amendFor, setAmendFor } from "./Commits";
+import { Commits, MenuItem as PopupItem, Popup, amendFor, setAmendFor } from "./Commits";
 import { Stashes, askStash } from "./Stashes";
 import { Conversation } from "./Conversation";
 import { MemoryPanel } from "./Memory";
 import { questionsOf } from "../questions";
 import { AgentHistory, SessionPane, showAgentHistory } from "./AgentHistory";
 import { LocalPipelines, PipelinePane, RunPane, showPipelines } from "./LocalPipelines";
-import { Archive, ArrowDown, ArrowUp, Bot, Check, Hand, Done, History, More, Branch, Chat, External, File, Layers, Maximize, Minimize, Minus, PanelRight, Pipeline, Plus, Refresh, Rename, Terminal as TermIcon, Trash, Undo, X } from "./icons";
+import { Archive, ArrowDown, ArrowUp, Bot, Check, ChevronDown, Hand, Done, History, More, Branch, Chat, External, File, Layers, Maximize, Minimize, Minus, PanelRight, Pipeline, Plus, Refresh, Rename, Terminal as TermIcon, Trash, Undo, X } from "./icons";
 import { Badge, Button, Edge, Empty, IconButton, MenuButton, Spinner, StatusPill, WindowIcon, kindIcon, SectionTitle, Resizer, type MenuItem } from "./ui";
 import { agentsView, setAgentsView, focus, groupOf, movePanelTab, panelTab, panelTabs, panelWidth, setPanelTab, showNav, splitWith, type PanelTab, showPanel, toggleFocus, togglePanel } from "../layout";
 import { type Edge as Side, type Node } from "../splits";
-import { setLastAgentView, tabsMode } from "../settings";
+import { panelTabHidden, panelTabLabels, setLastAgentView, setPanelTabLabels, tabsMode, togglePanelTabHidden, type TabLabels } from "../settings";
 import { TabHost, nextPane, type HostWindows } from "./TabHost";
 
 const Terminal = lazy(() => import("./Terminal").then((m) => ({ default: m.Terminal })));
@@ -189,21 +189,43 @@ function ChangeGroup(p: { ws: Workspace; side: "staged" | "unstaged"; files: Git
 }
 
 const PANEL_TAB = { git: ["Git", Branch], files: ["Files", File], agents: ["Agents", History], ci: ["Pipelines", Pipeline] } as const satisfies Record<PanelTab, unknown>;
+const TAB_LABELS: [TabLabels, string][] = [
+  ["auto", "Text when it fits"],
+  ["labels", "Always text"],
+  ["icons", "Icons, text on the current tab"],
+];
 const [draggingTab, setDraggingTab] = createSignal<PanelTab | null>(null);
 
 function SidePanel(p: { ws: Workspace }) {
   const g = () => p.ws.git;
   // A narrow panel shows the tabs as icons only. need is the row's width with labels, measured while they show.
-  const [compact, setCompact] = createSignal(false);
+  const [narrow, setNarrow] = createSignal(false);
   let need = 0;
   const fitTabs = (row: HTMLElement) => {
     const ro = new ResizeObserver(() => {
-      if (!compact()) need = row.scrollWidth;
-      setCompact(need > row.clientWidth);
+      if (!narrow()) need = row.scrollWidth;
+      setNarrow(need > row.clientWidth);
     });
     ro.observe(row);
     onCleanup(() => ro.disconnect());
   };
+  const labelOf = (tab: PanelTab) => panelTabLabels() === "labels" || (panelTabLabels() === "icons" ? panelTab() === tab : !narrow());
+  // A hidden tab still shows while it is the current one, so a jump to it from elsewhere lands somewhere visible.
+  const available = (t: PanelTab) => t !== "ci" || !!p.ws.ci;
+  const tabs = createMemo(() => {
+    const shown = panelTabs().filter((t) => available(t) && (!panelTabHidden(t) || t === panelTab()));
+    return shown.length ? shown : (["git"] as PanelTab[]);
+  });
+  const current = () => (tabs().includes(panelTab()) ? panelTab() : tabs()[0]);
+  const hideTab = (t: PanelTab) => {
+    const hiding = !panelTabHidden(t);
+    togglePanelTabHidden(t);
+    if (hiding && current() === t) {
+      const next = panelTabs().find((x) => x !== t && available(x) && !panelTabHidden(x));
+      if (next) setPanelTab(next);
+    }
+  };
+  const [tabMenu, setTabMenu] = createSignal<{ x: number; y: number } | null>(null);
   // A new branch tracks the one it was made from, like origin/main, until its first push.
   const pushed = () => !!g()?.branch && !!g()!.upstream?.endsWith(`/${g()!.branch}`);
   const canPush = () => !!g()?.branch && g()!.remotes.length > 0 && (!pushed() || g()!.ahead > 0);
@@ -331,6 +353,17 @@ function SidePanel(p: { ws: Workspace }) {
         ),
     });
   };
+  const openMr = () =>
+    ask({
+      title: `Open a draft merge request for ${g()!.branch}?`,
+      body: "The title and description come from the commits.",
+      confirm: "Open",
+      run: () => act({ type: "open_mr", workspace: p.ws.name }, { key: `open_mr:${p.ws.name}` }),
+    });
+  const branchItems = (): MenuItem[] => [
+    { label: "Switch branch…", icon: <Branch size={13} />, run: switchBranch },
+    ...(g()?.branch ? [{ label: "Worktree branch…", icon: <Plus size={13} />, run: newBranch }] : []),
+  ];
   const [message, setMessage] = createSignal("");
   const [amend, setAmend] = createSignal(false);
   const [last, setLast] = createSignal<Commit | null>(null);
@@ -397,18 +430,23 @@ function SidePanel(p: { ws: Workspace }) {
   return (
     <aside class="relative flex h-full shrink-0 flex-col border-l border-line bg-panel" style={{ width: `${panelWidth.width()}px` }}>
       <Resizer size={panelWidth} side="left" label="Side panel width" />
-      <div ref={fitTabs} class="flex shrink-0 justify-center gap-1 overflow-hidden border-b border-line px-3 py-1.5" role="tablist">
-        <For each={panelTabs()}>
+      <div
+        ref={fitTabs}
+        class={cls("flex shrink-0 justify-center gap-1 border-b border-line px-3 py-1.5", panelTabLabels() === "labels" ? "flex-wrap" : "overflow-hidden")}
+        role="tablist"
+        onContextMenu={(e) => (e.preventDefault(), setTabMenu({ x: e.clientX, y: e.clientY }))}
+      >
+        <For each={tabs()}>
           {(tab) => (
             <button
               role="tab"
-              aria-selected={panelTab() === tab}
+              aria-selected={current() === tab}
               draggable="true"
-              title={compact() ? `${PANEL_TAB[tab][0]}. Drag to reorder` : "Drag to reorder"}
+              title={labelOf(tab) ? "Drag to reorder. Right-click to hide tabs" : `${PANEL_TAB[tab][0]}. Drag to reorder. Right-click to hide tabs`}
               aria-label={PANEL_TAB[tab][0]}
               class={cls(
                 "flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1 text-sm",
-                panelTab() === tab ? "bg-hover text-fg" : "text-fg-3 hover:text-fg",
+                current() === tab ? "bg-hover text-fg" : "text-fg-3 hover:text-fg",
                 draggingTab() === tab && "opacity-50",
               )}
               onClick={() => setPanelTab(tab)}
@@ -423,41 +461,56 @@ function SidePanel(p: { ws: Workspace }) {
                 if (!from) return;
                 e.preventDefault();
                 if (from === tab) return;
-                const tabs = panelTabs();
-                const after = tabs.indexOf(tab) > tabs.indexOf(from);
+                const all = panelTabs();
+                const after = all.indexOf(tab) > all.indexOf(from);
                 // Move only once the pointer would still be on the dragged tab after the move, so tabs of other widths do not flip back and forth.
                 const r = e.currentTarget.getBoundingClientRect();
                 const width = e.currentTarget.parentElement!.querySelector<HTMLElement>(`[data-tab="${from}"]`)!.offsetWidth;
-                if (after ? e.clientX > r.right - width : e.clientX < r.left + width) movePanelTab(from, after ? (tabs[tabs.indexOf(tab) + 1] ?? null) : tab);
+                if (after ? e.clientX > r.right - width : e.clientX < r.left + width) movePanelTab(from, after ? (all[all.indexOf(tab) + 1] ?? null) : tab);
               }}
               onDrop={(e) => e.preventDefault()}
               data-tab={tab}
             >
               <Dynamic component={PANEL_TAB[tab][1]} size={13} />
-              <Show when={!compact()}>{PANEL_TAB[tab][0]}</Show>
+              <Show when={labelOf(tab)}>{PANEL_TAB[tab][0]}</Show>
             </button>
           )}
         </For>
       </div>
+      <Show when={tabMenu()} keyed>
+        {(at) => {
+          const close = () => setTabMenu(null);
+          const check = (on: boolean) => <Check size={13} class={on ? "" : "invisible"} />;
+          return (
+            <Popup at={at} onClose={close} class="min-w-[12rem]">
+              <div role="menu">
+                <div class="px-2.5 pb-1 pt-1.5 text-xs font-medium text-fg-3">Tabs</div>
+                <For each={panelTabs()}>
+                  {(t) => (
+                    <PopupItem
+                      icon={check(!panelTabHidden(t))}
+                      label={PANEL_TAB[t][0] + (available(t) ? "" : " (no CI config here)")}
+                      run={() => hideTab(t)}
+                      close={close}
+                    />
+                  )}
+                </For>
+                <div class="my-1 h-px bg-line" />
+                <div class="px-2.5 pb-1 pt-1.5 text-xs font-medium text-fg-3">Labels</div>
+                <For each={TAB_LABELS}>{([v, label]) => <PopupItem icon={check(panelTabLabels() === v)} label={label} run={() => setPanelTabLabels(v)} close={close} />}</For>
+              </div>
+            </Popup>
+          );
+        }}
+      </Show>
       <div class="flex min-h-0 flex-1 flex-col overflow-y-auto">
-        <Show when={panelTab() === "ci"}>
-          <Show
-            when={p.ws.ci}
-            fallback={
-              <Empty icon={<Pipeline size={20} />} title={p.ws.git ? "No .gitlab-ci.yml" : "Not a git repository"}>
-                <span class="text-sm">
-                  {p.ws.git ? "The repo has no .gitlab-ci.yml at its root, so there is no pipeline to run here." : "Local pipelines run the .gitlab-ci.yml of a git repo. This workspace is not in one."}
-                </span>
-              </Empty>
-            }
-          >
-            <LocalPipelines ws={p.ws} />
-          </Show>
+        <Show when={current() === "ci"}>
+          <LocalPipelines ws={p.ws} />
         </Show>
-        <Show when={panelTab() === "files"}>
+        <Show when={current() === "files"}>
           <FileTree ws={p.ws} marks={marks()} />
         </Show>
-        <Show when={panelTab() === "agents"}>
+        <Show when={current() === "agents"}>
           <div class="flex justify-center px-3 pt-3">
             <div class="flex rounded-lg bg-hover p-0.5 text-sm" role="tablist">
               <For each={[["sessions", "Sessions", History], ["memory", "Memory", Bot]] as const}>
@@ -478,102 +531,72 @@ function SidePanel(p: { ws: Workspace }) {
             <MemoryPanel ws={p.ws} />
           </Show>
         </Show>
-        <Show when={panelTab() === "git"}>
-          <Show when={p.ws.mr}>
-            {(mr) => (
-              <section class="border-b border-line p-3">
-                <div class="mb-2 flex items-center px-1">
-                  <SectionTitle>Merge request</SectionTitle>
-                  <a href={mr().url} target="_blank" rel="noopener" class="ml-auto text-fg-3 hover:text-fg" title="Open in GitLab">
-                    <External size={12} />
-                  </a>
-                </div>
-                <button class="block w-full rounded-lg px-2 py-1.5 text-left hover:bg-hover" onClick={() => go({ view: "gitlab", key: mr().key })} title="Threads, pipeline and description">
-                  <div class="flex items-center gap-1.5 text-base font-medium text-fg">
-                    <span class="text-fg-3">!{mr().iid}</span>
-                    <span class="truncate">{mr().title}</span>
-                  </div>
-                  <div class="mt-1 flex flex-wrap items-center gap-1.5">
-                    <Show when={mr().draft}>
-                      <Badge>Draft</Badge>
-                    </Show>
-                    <Show when={mr().pipeline}>
-                      <Badge tone={pipelineTone(mr().pipeline)}>
-                        <Pipeline size={11} /> {mr().pipeline}
-                      </Badge>
-                    </Show>
-                    <Show when={mr().threads.length}>
-                      <Badge tone="waiting">{mr().threads.length} open threads</Badge>
-                    </Show>
-                  </div>
-                </button>
-              </section>
-            )}
-          </Show>
-
+        <Show when={current() === "git"}>
           <Show when={g()}>
-            <section class="border-b border-line p-3">
-              <div class="mb-2 px-1">
-                <SectionTitle>Branch</SectionTitle>
-              </div>
-              <div class="mb-2 px-1 text-sm">
+            <section class="border-b border-line px-3 py-2">
+              <div class="flex items-center gap-1">
                 <button
-                  class="flex max-w-full items-center gap-1.5 rounded font-mono text-fg hover:text-accent disabled:opacity-60"
+                  class="flex min-w-0 flex-1 items-center gap-1.5 rounded-md px-1.5 py-1 font-mono text-sm text-fg hover:bg-hover disabled:opacity-60"
                   disabled={isBusy(`switch_branch:${p.ws.name}`)}
                   onClick={switchBranch}
                   title="Switch to another branch in this checkout"
                 >
-                  <Branch size={12} class="shrink-0" />
+                  <Show when={isBusy(`switch_branch:${p.ws.name}`)} fallback={<Branch size={12} class="shrink-0" />}>
+                    <Spinner size={12} />
+                  </Show>
                   <span class="truncate">{g()!.branch ?? `HEAD @ ${g()!.commit ?? "?"}`}</span>
                   <Show when={g()!.base}>
                     <span class="shrink-0 text-fg-3">← {g()!.base}</span>
                   </Show>
+                  <ChevronDown size={12} class="ml-auto shrink-0 text-fg-3" />
                 </button>
-                <Show when={g()!.base}>
-                  <div class="mt-0.5 text-fg-2">
-                    {g()!.base_ahead
-                      ? `${g()!.base_ahead} commit${plural(g()!.base_ahead)} to merge into ${g()!.base}` + (g()!.base_behind ? `, which has ${g()!.base_behind} new` : "")
-                      : `Started from ${g()!.base}. Nothing to merge yet.`}
-                  </div>
+                <Show when={isBusy(`start_branch:${p.ws.name}`)}>
+                  <Spinner size={12} />
                 </Show>
+                <MenuButton label="Branch actions" icon={<More size={14} />} size="sm" align="right" items={branchItems()} />
               </div>
-              <Show when={g()!.base && g()!.base_ahead}>
-                <Button size="sm" class="mb-2 w-full" loading={isBusy(`merge_back:${p.ws.name}`)} onClick={mergeBack}>
-                  <Check size={13} /> Merge back into {g()!.base}
+              <Show when={g()!.base}>
+                <div class="px-1.5 text-xs text-fg-3">
+                  {g()!.base_ahead
+                    ? `${g()!.base_ahead} commit${plural(g()!.base_ahead)} to merge into ${g()!.base}` + (g()!.base_behind ? `, which has ${g()!.base_behind} new` : "")
+                    : `Started from ${g()!.base}. Nothing to merge yet.`}
+                </div>
+              </Show>
+              <Show when={p.ws.mr}>
+                {(mr) => (
+                  <div class="mt-1 flex items-center gap-1">
+                    <button
+                      class="flex min-w-0 flex-1 items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-sm hover:bg-hover"
+                      onClick={() => go({ view: "gitlab", key: mr().key })}
+                      title={`${mr().title}\nThreads, pipeline and description`}
+                    >
+                      <span class="shrink-0 text-fg-3">!{mr().iid}</span>
+                      <span class="min-w-0 truncate text-fg">{mr().title}</span>
+                      <Show when={mr().draft}>
+                        <Badge>Draft</Badge>
+                      </Show>
+                      <Show when={mr().pipeline}>
+                        <Badge tone={pipelineTone(mr().pipeline)} title={`Pipeline ${mr().pipeline}`}>
+                          <Pipeline size={11} />
+                        </Badge>
+                      </Show>
+                      <Show when={mr().threads.length}>
+                        <Badge tone="waiting" title={`${mr().threads.length} open threads`}>
+                          {mr().threads.length}
+                        </Badge>
+                      </Show>
+                    </button>
+                    <a href={mr().url} target="_blank" rel="noopener" class="grid size-7 shrink-0 place-items-center rounded-md text-fg-3 hover:bg-hover hover:text-fg" title="Open in GitLab">
+                      <External size={12} />
+                    </a>
+                  </div>
+                )}
+              </Show>
+              <Show when={canOpenMr()}>
+                <Button size="sm" variant="secondary" class="mt-1.5 w-full" loading={isBusy(`open_mr:${p.ws.name}`)} onClick={openMr}>
+                  <Plus size={13} /> Open draft MR
                 </Button>
               </Show>
-              <Button size="sm" variant="secondary" class="mb-2 w-full" loading={isBusy(`switch_branch:${p.ws.name}`)} onClick={switchBranch} title="Checks out another branch in this checkout, or makes a new one here.">
-                <Branch size={13} /> Switch branch…
-              </Button>
-              <Show when={g()!.branch}>
-                <Button size="sm" variant="secondary" class="w-full" loading={isBusy(`start_branch:${p.ws.name}`)} onClick={newBranch} title={`Opens a branch in its own worktree, or makes a new one from ${g()!.branch} and starts an agent there. This checkout stays as it is.`}>
-                  <Plus size={13} /> Worktree branch…
-                </Button>
-              </Show>
-            </section>
-          </Show>
-
-          <Show when={canOpenMr()}>
-            <section class="border-b border-line p-3">
-              <div class="mb-2 px-1">
-                <SectionTitle>Merge request</SectionTitle>
-              </div>
-              <Button
-                size="sm"
-                variant="secondary"
-                class="w-full"
-                loading={isBusy(`open_mr:${p.ws.name}`)}
-                onClick={() =>
-                  ask({
-                    title: `Open a draft merge request for ${g()!.branch}?`,
-                    body: "The title and description come from the commits.",
-                    confirm: "Open",
-                    run: () => act({ type: "open_mr", workspace: p.ws.name }, { key: `open_mr:${p.ws.name}` }),
-                  })
-                }
-              >
-                <Plus size={13} /> Open draft MR
-              </Button>
             </section>
           </Show>
 
@@ -682,6 +705,14 @@ function SidePanel(p: { ws: Workspace }) {
               </div>
             </Show>
           </section>
+
+          <Show when={g()?.base && g()!.base_ahead}>
+            <section class="border-b border-line p-3">
+              <Button size="sm" class="w-full" loading={isBusy(`merge_back:${p.ws.name}`)} onClick={mergeBack}>
+                <Check size={13} /> Merge back into {g()!.base}
+              </Button>
+            </section>
+          </Show>
 
           <Show when={g()}>
             <Stashes ws={p.ws} />
