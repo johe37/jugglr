@@ -46,7 +46,7 @@ pub fn sweep() {
     let Ok(list) = tmux::call(&["list-sessions", "-F", "#{session_name}"]) else { return };
     for name in list.lines() {
         let Some(pid) = name.strip_prefix("_web").and_then(|r| r.split_once('-')).and_then(|(p, _)| p.parse::<u32>().ok()) else { continue };
-        if pid != std::process::id() && !std::path::Path::new(&format!("/proc/{pid}")).exists() {
+        if pid != std::process::id() && !crate::procs::alive(pid) {
             let _ = tmux::call(&["kill-session", "-t", &format!("={name}")]);
         }
     }

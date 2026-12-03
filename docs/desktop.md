@@ -1,11 +1,12 @@
 # The desktop app
 
-The desktop app shows the web app in a window of its own, for the hub on another machine. It
-works like Remote-SSH in VS Code: the app connects with ssh, copies jugglr to the host, starts
-the server there and forwards a local port to it. The host needs ssh and the tools you already
-work with there: tmux, Claude Code, git. You install nothing on it by hand.
+The desktop app shows the web app in a window of its own, for the hub on this machine or on
+another one. For another machine it works like Remote-SSH in VS Code: the app connects with ssh,
+copies jugglr to the host, starts the server there and forwards a local port to it. The host
+needs ssh and the tools you already work with there: tmux, Claude Code, git. You install nothing
+on it by hand. A host can run Linux or macOS.
 
-The app runs on macOS. It also builds on Linux.
+The app runs on macOS. It also builds and runs on Linux.
 
 ## Install
 
@@ -29,7 +30,12 @@ then run `xattr -dr com.apple.quarantine /Applications/jugglr.app` once.
 
 ## Connect
 
-The window lists the hosts in `~/.ssh/config`, and the ones you connected to before. Click
+**This Mac** (**This computer** on Linux) is first in the window. It runs the hub on this
+machine, without ssh: the app copies jugglr to `~/.jugglr/bin/` here and starts the server. This
+machine needs tmux, Claude Code and git; on a Mac, install tmux with `brew install tmux`. Tick
+**Open at start** to connect to it each time the app starts.
+
+Below it, the window lists the hosts in `~/.ssh/config`, and the ones you connected to before. Click
 **Connect**, or write `user@host` under **Other host**. Each host opens in a window of its own;
 **Open** brings it to the front.
 
@@ -40,7 +46,8 @@ server.
 If Claude Code on the host has no jugglr hooks, the app asks to add them to
 `~/.claude/settings.json` there. Without them, agents show no status.
 
-When the connection drops, the window stays and the title says so. The app connects again,
+When the connection drops, or the server on this machine stops, the window stays and the title
+says so. The app connects again,
 first after a second, then up to every 30 seconds. Close the window to disconnect. Workspaces
 and agents on the host keep running.
 
@@ -107,7 +114,8 @@ connection:
 - Load your key in the agent. On macOS: `ssh-add --apple-use-keychain ~/.ssh/id_ed25519`.
 - Run `ssh <host>` once in a terminal and accept the host key.
 
-The server starts in a login shell on the host, so it finds the programs your terminal finds.
+The server starts in a login shell, on the host and on this machine, so it finds the programs
+your terminal finds.
 A program that only `~/.zshrc` or `~/.bashrc` adds to `PATH` is missing there. Add it to
 `PATH` in `~/.zprofile` or `~/.profile` too.
 
@@ -115,10 +123,11 @@ A program that only `~/.zshrc` or `~/.bashrc` adds to `PATH` is missing there. A
 
 - One local port per host from 7421 up, in `ports.json` in the app's config directory. The
   page keeps its theme, drafts and review findings per port, so the port must stay the same.
+- Whether to open this machine at start, in `settings.json` in the app's config directory.
 - ssh control sockets in `/tmp/jugglr-app-<uid>/`.
 
-On the host: `~/.jugglr/bin/jugglr`, and the server's socket, token and log in
-`~/.local/state/jugglr/`.
+On the host, and on this machine when you use it: `~/.jugglr/bin/jugglr`, and the server's
+socket, token and log in `~/.local/state/jugglr/`.
 
 ## Build
 
@@ -127,7 +136,8 @@ Install Rust with rustup, Node.js, zig and `cargo-zigbuild`, and the Tauri CLI
 (`libwebkit2gtk-4.1-dev` or `webkit2gtk4.1-devel`).
 
 ```sh
-scripts/build-linux.sh            # the jugglr binaries the app copies to hosts
+scripts/build-linux.sh            # the Linux jugglr binaries the app installs
+scripts/build-macos.sh            # on a Mac: the macOS jugglr binary
 cd desktop/app
 cargo tauri dev                   # run it
 cargo tauri build                 # jugglr.app and a .dmg in desktop/target/release/bundle/
@@ -142,5 +152,5 @@ cargo build                       # in the repository root: the jugglr the test 
 cd desktop && cargo test
 ```
 
-The test connects to this machine through `remote/tests/fake_ssh.py`, which plays ssh. It
-needs python3, tar and tmux.
+One test connects to this machine through `remote/tests/fake_ssh.py`, which plays ssh; another
+runs the hub here without ssh. They need python3, tar and tmux.

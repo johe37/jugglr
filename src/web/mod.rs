@@ -204,7 +204,7 @@ pub fn run(mut cfg: Config, listen: Listen, open: bool) -> ExitCode {
         println!("jugglr runs at {url}");
         println!("Press Ctrl+C to stop. Workspaces and agents keep running.");
         if open && port.is_some() {
-            let _ = std::process::Command::new("xdg-open").arg(&url).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn();
+            let _ = std::process::Command::new(crate::procs::OPENER).arg(&url).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn();
         }
 
         let app = Router::new()

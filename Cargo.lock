@@ -775,6 +775,7 @@ version = "0.20.0"
 dependencies = [
  "axum",
  "futures-util",
+ "libc",
  "mime_guess",
  "portable-pty",
  "ratatui",

@@ -163,14 +163,11 @@ fn running(pid: u32) -> Option<String> {
     if pid == 0 {
         return None;
     }
-    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
-    // Fields after the command name, which is in parentheses and can hold spaces: state is first, tpgid sixth.
-    let tpgid: u32 = stat.rsplit_once(')')?.1.split_whitespace().nth(5)?.parse().ok()?;
+    let tpgid = crate::procs::tpgid(pid)?;
     if tpgid == 0 || tpgid == pid {
         return None;
     }
-    let raw = std::fs::read(format!("/proc/{tpgid}/cmdline")).ok()?;
-    let mut args = raw.split(|b| *b == 0).filter(|a| !a.is_empty()).map(|a| String::from_utf8_lossy(a).into_owned());
+    let mut args = crate::procs::args(tpgid).into_iter();
     let program = args.next()?;
     let program = program.rsplit('/').next().unwrap_or(&program).to_string();
     let line = std::iter::once(program).chain(args).collect::<Vec<_>>().join(" ");

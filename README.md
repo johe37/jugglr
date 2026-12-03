@@ -29,8 +29,8 @@ for every repo and every agent you run.
   live terminals, diffs and notifications.
 - **Keeps running.** Close the terminal, run `jugglr` again, and everything is where you
   left it.
-- **macOS app.** The web app in a window of its own, for a hub on another machine. It connects
-  over ssh, like Remote-SSH in VS Code; the host needs nothing but ssh.
+- **macOS app.** The web app in a window of its own, for a hub on the Mac itself or on another
+  machine. It connects over ssh, like Remote-SSH in VS Code; the host needs nothing but ssh.
 
 ## Install
 
@@ -59,8 +59,8 @@ curl -fsSL https://raw.githubusercontent.com/johe37/jugglr/master/scripts/instal
 ```
 
 This installs `jugglr.app` from the [latest release](https://github.com/johe37/jugglr/releases/latest)
-in `/Applications` and starts it; run it again to update. Pick a host from `~/.ssh/config` and
-click **Connect**. The app copies jugglr to the host. See [the desktop app](docs/desktop.md).
+in `/Applications` and starts it; run it again to update. Click **Connect** on **This Mac**, or
+on a host from `~/.ssh/config`; the app copies jugglr to the host. See [the desktop app](docs/desktop.md).
 
 ## Get started
 
@@ -91,7 +91,7 @@ Press `n` to open your first workspace, then `c` to start Claude in it.
 - [GitLab](docs/gitlab.md): merge requests, review threads, reviews and issues
 - [Local pipelines](docs/ci.md): run a GitLab CI pipeline on your machine before you push
 - [The web app](docs/web.md): the hub in the browser
-- [The desktop app](docs/desktop.md): the web app in a window, for a hub on another machine over ssh
+- [The desktop app](docs/desktop.md): the web app in a window, for a hub here or on another machine over ssh
 - [Configuration](docs/configuration.md): every setting, and which sections the list shows
 - [How it works](docs/how-it-works.md): hooks, tmux, previews, restart and stop
 - [Development](docs/development.md): tests, the demo and releases

@@ -2,10 +2,13 @@ const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
 
 const list = document.getElementById("hosts");
+const localList = document.getElementById("local");
 const error = document.getElementById("error");
 const LABELS = { idle: "Connect", failed: "Retry", connected: "Disconnect", connecting: "Cancel", reconnecting: "Disconnect" };
 
-function render(hosts) {
+function render(all) {
+  localList.replaceChildren(...all.filter((h) => h.local).map(row));
+  const hosts = all.filter((h) => !h.local);
   list.replaceChildren();
   if (hosts.length === 0) {
     const li = document.createElement("li");
@@ -14,36 +17,38 @@ function render(hosts) {
     list.append(li);
     return;
   }
-  for (const h of hosts) {
-    const li = document.createElement("li");
-    li.className = h.status;
-    const dot = document.createElement("span");
-    dot.className = "dot";
-    const info = document.createElement("div");
-    info.className = "info";
-    const name = document.createElement("div");
-    name.className = "name";
-    name.textContent = h.name;
-    const text = document.createElement("div");
-    text.className = "text";
-    text.textContent = h.text;
-    info.append(name, text);
-    const button = document.createElement("button");
-    button.textContent = LABELS[h.status] ?? "Connect";
-    if (h.status === "idle" || h.status === "failed") button.className = "primary";
-    button.onclick = () => (h.status === "idle" || h.status === "failed" ? connect(h.name) : invoke("disconnect", { host: h.name }));
-    li.ondblclick = () => connect(h.name);
-    li.append(dot, info);
-    if (h.window) {
-      const open = document.createElement("button");
-      open.textContent = "Open";
-      open.className = "primary";
-      open.onclick = () => invoke("show", { host: h.name });
-      li.append(open);
-    }
-    li.append(button);
-    list.append(li);
+  list.append(...hosts.map(row));
+}
+
+function row(h) {
+  const li = document.createElement("li");
+  li.className = h.status;
+  const dot = document.createElement("span");
+  dot.className = "dot";
+  const info = document.createElement("div");
+  info.className = "info";
+  const name = document.createElement("div");
+  name.className = "name";
+  name.textContent = h.name;
+  const text = document.createElement("div");
+  text.className = "text";
+  text.textContent = h.text || (h.local ? "Run jugglr here, without ssh" : "");
+  info.append(name, text);
+  const button = document.createElement("button");
+  button.textContent = LABELS[h.status] ?? "Connect";
+  if (h.status === "idle" || h.status === "failed") button.className = "primary";
+  button.onclick = () => (h.status === "idle" || h.status === "failed" ? connect(h.name) : invoke("disconnect", { host: h.name }));
+  li.ondblclick = () => connect(h.name);
+  li.append(dot, info);
+  if (h.window) {
+    const open = document.createElement("button");
+    open.textContent = "Open";
+    open.className = "primary";
+    open.onclick = () => invoke("show", { host: h.name });
+    li.append(open);
   }
+  li.append(button);
+  return li;
 }
 
 async function connect(host) {
@@ -80,3 +85,7 @@ listen("no-hooks", (e) => {
   banner.hidden = false;
 });
 invoke("hosts").then(render);
+
+const openAtStart = document.getElementById("open-at-start");
+invoke("open_at_start").then((on) => { openAtStart.checked = on; });
+openAtStart.onchange = () => invoke("set_open_at_start", { on: openAtStart.checked }).catch((e) => { error.textContent = String(e); });
