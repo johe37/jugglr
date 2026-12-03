@@ -34,6 +34,14 @@ function row(h) {
   text.className = "text";
   text.textContent = h.text || (h.local ? "Run jugglr here, without ssh" : "");
   info.append(name, text);
+  const live = h.status === "connected" || h.status === "reconnecting";
+  if (live || h.server) {
+    const actions = document.createElement("div");
+    actions.className = "actions";
+    if (live) actions.append(action("Restart server", "restart_server", h.name));
+    actions.append(action("Stop server", "stop_server", h.name));
+    info.append(actions);
+  }
   const button = document.createElement("button");
   button.textContent = LABELS[h.status] ?? "Connect";
   if (h.status === "idle" || h.status === "failed") button.className = "primary";
@@ -47,18 +55,13 @@ function row(h) {
     open.onclick = () => invoke("show", { host: h.name });
     li.append(open);
   }
-  if (h.status === "connected" || h.status === "reconnecting") {
-    li.append(action("Restart server", "restart_server", h.name));
-  }
-  if (h.status === "connected" || h.status === "reconnecting" || h.server) {
-    li.append(action("Stop server", "stop_server", h.name));
-  }
   li.append(button);
   return li;
 }
 
 function action(label, command, host) {
   const b = document.createElement("button");
+  b.className = "link";
   b.textContent = label;
   b.title = "Workspaces and agents keep running";
   b.onclick = async () => {
