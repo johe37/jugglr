@@ -5,10 +5,14 @@ import { act, chatWorkspace, readStored, writeStored, closeChat, closeDiff, pinD
 import { setSidebarNav, showFiveHour, showTokens, showWeekly, sidebarHidden, sidebarNav, tabsMode, toggleSidebarHidden, type SidebarItem } from "../settings";
 import { MenuItem, Popup } from "./Commits";
 import { alive, keyText, cls, tokens, until, worst } from "../util";
-import { Bot, Branch, Chart, Chat, Check, ChevronDown, diffIcon, Cog, Folder, Git, History, Keyboard, PanelLeft, Plus, Search, X } from "./icons";
+import { Bot, Branch, Chart, Chat, Check, ChevronDown, diffIcon, Cog, Folder, Git, History, Keyboard, PanelLeft, Plus, Refresh, Search, X } from "./icons";
 import { stored, toggleNav } from "../layout";
+import { desktop } from "../keymap";
 import { attention } from "../gitlab";
 import { IconButton, Kbd, Spinner, StatusDot, WindowIcon, kindIcon, SectionTitle, Ago } from "./ui";
+
+/** The desktop app and an installed web app have no reload button of their own. */
+const chromeless = desktop || matchMedia("(display-mode: standalone)").matches;
 
 const [showClosed, setShowClosed] = stored("show-closed", false);
 const toggleClosed = () => setShowClosed(!showClosed());
@@ -226,14 +230,14 @@ export function Sidebar(p: { onNavigate?: () => void }) {
         </button>
         <button
           type="button"
-          onClick={(e) => (e.altKey ? location.reload() : reconnect())}
+          onClick={reconnect}
           class={cls(
             "ml-auto flex h-5 shrink-0 items-center gap-1.5 rounded-full text-xs font-medium hover:bg-hover",
             connection() === "live" ? "px-1" : "px-2",
             connection() === "connecting" && "bg-waiting-soft text-waiting",
             connection() === "offline" && "bg-danger-soft text-danger",
           )}
-          title={`${connection() === "live" ? "Live" : connection() === "connecting" ? "Connecting" : "Offline: reconnecting"}. Click to reconnect, ${keyText("Alt")}-click to reload the page.`}
+          title={`${connection() === "live" ? "Live" : connection() === "connecting" ? "Connecting" : "Offline: reconnecting"}. Click to reconnect.`}
         >
           <span class="relative flex size-2">
             <Show when={connection() !== "live"}>
@@ -243,6 +247,11 @@ export function Sidebar(p: { onNavigate?: () => void }) {
           </span>
           <Show when={connection() !== "live"}>{connection() === "connecting" ? "Connecting" : "Offline"}</Show>
         </button>
+        <Show when={chromeless}>
+          <IconButton label="Reload the page" onClick={() => location.reload()} class="size-7">
+            <Refresh size={15} />
+          </IconButton>
+        </Show>
         <Show when={!sidebarHidden("shortcuts")}>
           <IconButton label={`Shortcuts (${keyText("Ctrl .")})`} onClick={() => setPrefix("")} class="size-7">
             <Keyboard size={15} />
