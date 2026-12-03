@@ -223,8 +223,13 @@ export function App() {
           </div>
         </Show>
         <Show when={connection() === "offline"}>
-          <div class="border-b border-danger/30 bg-danger-soft px-4 py-1.5 text-center text-sm text-danger animate-fade-in">
-            Lost the connection to jugglr. Reconnecting… Is <code class="font-mono">jugglr web</code> still running?
+          <div class="flex items-center justify-center gap-3 border-b border-danger/30 bg-danger-soft px-4 py-1.5 text-center text-sm text-danger animate-fade-in">
+            <span>
+              Lost the connection to jugglr. Reconnecting… Is <code class="font-mono">jugglr web</code> still running?
+            </span>
+            <button type="button" class="shrink-0 rounded-md px-1.5 font-medium underline underline-offset-2 hover:bg-danger/10" onClick={() => location.reload()}>
+              Reload
+            </button>
           </div>
         </Show>
         <main class={cls("min-h-0 flex-1", route().view === "workspace" || route().view === "agent" ? "overflow-hidden" : "overflow-y-auto")}>
