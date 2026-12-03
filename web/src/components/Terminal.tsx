@@ -202,6 +202,9 @@ export function Terminal(p: { window: string; index?: number; focus?: boolean })
   const onVisible = () => document.visibilityState === "visible" && retry();
   document.addEventListener("visibilitychange", onVisible);
   onCleanup(() => document.removeEventListener("visibilitychange", onVisible));
+  const reattach = () => setAttempt((n) => n + 1);
+  window.addEventListener("jugglr-reconnect", reattach);
+  onCleanup(() => window.removeEventListener("jugglr-reconnect", reattach));
   createEffect(() => {
     const t = theme().term;
     if (term) term.options.theme = t;

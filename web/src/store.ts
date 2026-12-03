@@ -400,12 +400,21 @@ function reconnectNow() {
   if (!document.hidden && socket?.readyState === WebSocket.CLOSED) connect();
 }
 
-// A socket can stay open on a network that dropped it without a close, such as after sleep.
-function checkSilent() {
-  if (document.hidden || socket?.readyState !== WebSocket.OPEN || Date.now() - heardAt < SILENT_MS) return;
+/** Opens the events socket again at once, and the terminals' sockets with it. */
+export function reconnect() {
   const old = socket;
+  retry = 0;
   connect();
-  old.close();
+  old?.close();
+  window.dispatchEvent(new Event("jugglr-reconnect"));
+}
+
+// A socket can stay open on a network that dropped it without a close, such as after sleep.
+// An attempt through such a network can also stay connecting.
+function checkSilent() {
+  const s = socket?.readyState;
+  if (document.hidden || (s !== WebSocket.OPEN && s !== WebSocket.CONNECTING) || Date.now() - heardAt < SILENT_MS) return;
+  reconnect();
 }
 setInterval(checkSilent, 5000);
 
@@ -414,8 +423,14 @@ document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible" && socket?.readyState === WebSocket.OPEN) socket.send("refresh");
   reconnectNow();
 });
-window.addEventListener("focus", reconnectNow);
+// WKWebView does not always send visibilitychange when the Mac wakes.
+window.addEventListener("focus", () => {
+  checkSilent();
+  reconnectNow();
+});
 window.addEventListener("online", reconnectNow);
+// The desktop app sends this when the computer wakes and when its ssh connection is back.
+window.addEventListener("jugglr-wake", reconnect);
 
 // ---- Browser notifications for agents that start waiting for you
 

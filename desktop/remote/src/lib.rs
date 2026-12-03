@@ -113,6 +113,14 @@ impl Connection {
         self.link.stop();
     }
 
+    /// The computer woke from sleep. An ssh connection from before is likely dead but can take
+    /// ServerAlive's 45 s to show it, so it starts again now.
+    pub fn wake(&self) {
+        if let Link::Ssh(ssh) = &*self.link {
+            ssh.kill_master();
+        }
+    }
+
     pub fn install_hooks(&self) -> Result<(), String> {
         let out = self.link.run(&format!("{REMOTE_BIN} install-hooks -y"), None)?;
         check(&out, "install-hooks")
@@ -361,6 +369,8 @@ fn keep_up(opts: &Options, link: &Link, stop: &AtomicBool, on_event: &dyn Fn(Eve
                 if stop.load(Ordering::SeqCst) {
                     break;
                 }
+                // Only `wake` ends a working connection without an error.
+                let error = if error.is_empty() { "the computer woke from sleep".into() } else { error };
                 on_event(Event::Lost { error, retry_in: delay });
             }
             Err(_) if stop.load(Ordering::SeqCst) => break,

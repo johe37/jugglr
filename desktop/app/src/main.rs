@@ -9,6 +9,7 @@ mod menu;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime};
 
 use jugglr_remote::{Connection, Dist, Event, Options, Ports, Target};
 use serde::Serialize;
@@ -119,9 +120,10 @@ fn on_event(app: &AppHandle, host: &str, port: u16, event: Event) {
         Event::Connected { url, version } => {
             set_status(app, host, "connected", format!("jugglr {version}"));
             match window {
-                // The page reconnects by itself; loading it again would drop what is typed in it.
+                // Loading the page again would drop what is typed in it; it only opens its sockets again.
                 Some(w) => {
                     let _ = w.set_title(&format!("{host} — jugglr"));
+                    nudge(&w);
                 }
                 None => open_window(app, host, port, &url),
             }
@@ -141,6 +143,37 @@ fn on_event(app: &AppHandle, host: &str, port: u16, event: Event) {
             show_launcher(app);
         }
         Event::Stopped => {}
+    }
+}
+
+/// Makes the page open its sockets again now, not after its backoff or silence check.
+fn nudge(w: &WebviewWindow) {
+    let _ = w.eval("window.dispatchEvent(new Event('jugglr-wake'))");
+}
+
+/// Instant stops while the computer sleeps and SystemTime does not, on macOS and on Linux.
+fn watch_sleep(app: AppHandle) {
+    std::thread::spawn(move || loop {
+        let (mono, wall) = (Instant::now(), SystemTime::now());
+        std::thread::sleep(Duration::from_secs(5));
+        let slept = wall.elapsed().unwrap_or_default().saturating_sub(mono.elapsed());
+        if slept > Duration::from_secs(10) {
+            on_wake(&app);
+        }
+    });
+}
+
+fn on_wake(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    let ports: Vec<u16> = {
+        let live = state.live.lock().unwrap();
+        live.values().for_each(|l| l.conn.wake());
+        live.values().map(|l| l.port).collect()
+    };
+    for port in ports {
+        if let Some(w) = app.get_webview_window(&window_label(port)) {
+            nudge(&w);
+        }
     }
 }
 
@@ -331,6 +364,7 @@ fn main() {
                 control_dir: control_dir(),
             });
             keys::watch(app.handle().clone());
+            watch_sleep(app.handle().clone());
             if open_at_start(app.handle().clone()) {
                 // A failure shows in the launcher.
                 let _ = connect(app.handle().clone(), LOCAL.into());
