@@ -48,6 +48,10 @@
   }
   button:hover { border-color: var(--fg-3); }
   li button + button { margin-left: -4px; }
+  .actions { display: flex; gap: 12px; margin-top: 2px; }
+  button.link { border: 0; background: none; padding: 0; color: var(--fg-3); font-size: 12px; }
+  button.link:hover { color: var(--accent); }
+  button.link:disabled { opacity: .5; cursor: default; }
   button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
   form { display: flex; gap: 8px; }
   input {
