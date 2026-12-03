@@ -11,6 +11,7 @@ mod hooks;
 mod input;
 mod insights;
 mod kept;
+mod machine;
 mod migrate;
 mod past;
 mod picker;

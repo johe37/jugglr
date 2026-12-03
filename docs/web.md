@@ -35,7 +35,12 @@ Safari cut them to a rounded square.
   command or the diff of the edit, so you can approve or deny it there. Text you send instead
   of an answer declines the tool and goes to Claude as your next prompt. Below the inbox: the
   agents that work now, and the ones that finished a turn.
-- **Insights** (`g i`). Usage over the last 7, 30 or 90 days, compared with the period
+- **Insights: Now** (`g i`). What the machine and the agents do right now: CPU, memory,
+  load and disk, with the last 10 minutes. Per agent: what it does, for how long, and the
+  CPU and memory of every process it started. Then a forecast of the plan limits at the pace
+  of the last hours, which agents and terminals use the CPU, the busiest processes, the local
+  glci pipelines that run and the ports your processes listen on.
+- **Insights: History.** Usage over the last 7, 30 or 90 days, compared with the period
   before: tokens per day and model, what they would cost at API prices, cache hits, prompts
   and sessions. Below that: the plan limits over time, tables per model and per repository,
   the most used tools and the programs Claude runs in Bash, a heatmap of when you work and

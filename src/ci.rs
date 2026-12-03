@@ -172,6 +172,14 @@ fn ps() -> Ps {
     ps
 }
 
+/// Pipelines that run now in any work dir: (work dir, id, job → status).
+pub fn running() -> Vec<(PathBuf, u64, HashMap<String, String>)> {
+    if !installed() {
+        return vec![];
+    }
+    ps().pipelines.into_iter().filter(|(_, (s, _))| live(s)).map(|((dir, id), (_, jobs))| (dir, id, jobs)).collect()
+}
+
 fn parse_ps(v: &Value) -> Ps {
     let mut out = Ps { daemon: v["daemon_running"] == true, ..Default::default() };
     for p in v["pipelines"].as_array().into_iter().flatten() {
