@@ -28,9 +28,8 @@
     "category": "DeveloperTool",
     "icon": ["icons/icon.png", "icons/icon.icns"],
     "resources": {
-      "../../target/dist/VERSION": "linux/VERSION",
-      "../../target/dist/jugglr-x86_64-linux.tar.gz": "linux/jugglr-x86_64-linux.tar.gz",
-      "../../target/dist/jugglr-aarch64-linux.tar.gz": "linux/jugglr-aarch64-linux.tar.gz"
+      "../../target/dist/VERSION": "dist/VERSION",
+      "../../target/dist/jugglr-*.tar.gz": "dist/"
     },
     "macOS": {
       "minimumSystemVersion": "12.0",

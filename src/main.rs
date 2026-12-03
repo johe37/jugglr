@@ -14,6 +14,7 @@ mod kept;
 mod migrate;
 mod past;
 mod picker;
+mod procs;
 mod prompts;
 mod screens;
 mod shell;

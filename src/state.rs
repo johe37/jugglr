@@ -208,7 +208,7 @@ pub struct Live {
     pub background: bool,
 }
 
-// shortcut: ~/.claude/sessions is Claude Code's internal registry, not a public API; if its format changes, outside agents without hooks vanish and adopting needs a fallback (e.g. scanning /proc for claude).
+// shortcut: ~/.claude/sessions is Claude Code's internal registry, not a public API; if its format changes, outside agents without hooks vanish and adopting needs a fallback (e.g. scanning processes for claude).
 pub fn live_claudes() -> Vec<Live> {
     let Ok(rd) = std::fs::read_dir(home().join(".claude/sessions")) else { return vec![] };
     rd.flatten()
@@ -221,15 +221,12 @@ pub fn live_claudes() -> Vec<Live> {
             }
             let pid = u32::try_from(v["pid"].as_u64()?).ok()?;
             // The registry outlives crashed processes, and pids get reused.
-            if std::fs::read_to_string(format!("/proc/{pid}/comm")).ok()?.trim() != "claude" {
+            if crate::procs::name(pid)? != "claude" {
                 return None;
             }
             let session_id = opt(&v["sessionId"]).filter(|id| valid_id(id))?;
-            let environ = std::fs::read(format!("/proc/{pid}/environ")).unwrap_or_default();
-            let var = |name: &str| {
-                let prefix = format!("{name}=");
-                environ.split(|&b| b == 0).find_map(|kv| kv.strip_prefix(prefix.as_bytes())).map(|v| String::from_utf8_lossy(v).into_owned())
-            };
+            let environ = crate::procs::env(pid);
+            let var = |name: &str| crate::procs::var(&environ, name);
             let tmux = var("TMUX").and_then(|t| t.split(',').next().map(String::from)).zip(var("TMUX_PANE"));
             let status = match v["status"].as_str() {
                 Some("busy") => Status::Working,

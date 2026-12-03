@@ -1,7 +1,7 @@
 name: Build
 
-# The Linux binaries and the macOS app, as artifacts "linux" and "macos". Release and Desktop
-# preview call this and publish what it builds.
+# The Linux binaries and the macOS app, as artifacts "linux" and "macos". The app holds the
+# Linux binaries and a macOS one. Release and Desktop preview call this and publish what it builds.
 on:
   workflow_call:
 
@@ -43,9 +43,17 @@ jobs:
           name: linux
           path: target/dist
       - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: desktop
+          workspaces: |
+            .
+            desktop
+      - run: scripts/build-macos.sh target/dist
       - run: cargo install tauri-cli --version '^2' --locked
       - name: Build jugglr.app for Apple silicon and Intel
         working-directory: desktop/app

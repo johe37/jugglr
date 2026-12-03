@@ -102,16 +102,11 @@ pub type Res = Result<(), Fail>;
 
 pub fn socket_path() -> String {
     let base = std::env::var("TMUX_TMPDIR").unwrap_or_else(|_| "/tmp".into());
-    let uid = uid();
+    let uid = crate::procs::uid();
     let p = format!("{base}/tmux-{uid}/{SOCKET_NAME}");
     std::fs::canonicalize(&p).map(|p| p.display().to_string()).unwrap_or(p)
 }
 
-fn uid() -> u32 {
-    use std::os::unix::fs::MetadataExt;
-    // The owner of /proc/self is the real uid; avoids a libc dependency.
-    std::fs::metadata("/proc/self").map(|m| m.uid()).unwrap_or(0)
-}
 
 pub fn inside_hub_server() -> bool {
     let current = std::env::var("TMUX").unwrap_or_default();
@@ -735,14 +730,13 @@ pub fn adopt(pid: u32, session_id: &str, path: &str) -> Res {
     if !crate::hooks::valid_id(session_id) {
         return Err(Fail::Error(format!("Odd session id {session_id:?}, not adopting it")));
     }
-    let proc_dir = PathBuf::from(format!("/proc/{pid}"));
     let killed = Command::new("kill").args(["-TERM", &pid.to_string()]).status().is_ok_and(|s| s.success());
-    if !killed && proc_dir.exists() {
+    if !killed && crate::procs::alive(pid) {
         return Err(Fail::Error("Could not stop the agent, so it was not adopted".into()));
     }
     let start = std::time::Instant::now();
     // Two processes writing one transcript would garble it, so resume only once the old one is gone.
-    while proc_dir.exists() {
+    while crate::procs::alive(pid) {
         if start.elapsed() > std::time::Duration::from_secs(5) {
             return Err(Fail::Error("The agent did not stop within 5 s, so it was not adopted".into()));
         }

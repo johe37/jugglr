@@ -1,5 +1,5 @@
-//! The jugglr desktop app: a launcher that lists ssh hosts, and one window per connected host
-//! with the hub's web app in it. The connection itself is in jugglr-remote.
+//! The jugglr desktop app: a launcher that lists this machine and the ssh hosts, and one window
+//! per connected host with the hub's web app in it. The connection itself is in jugglr-remote.
 
 mod keys;
 // Built everywhere so a Linux build checks it; only macOS shows it.
@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use jugglr_remote::{Connection, Dist, Event, Options, Ports};
+use jugglr_remote::{Connection, Dist, Event, Options, Ports, Target};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, RunEvent, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_opener::OpenerExt;
@@ -29,6 +29,8 @@ struct AppState {
     ports: Ports,
     dist: Dist,
     control_dir: PathBuf,
+    /// Holds `open_at_start`: connect to this machine when the app starts.
+    settings: PathBuf,
 }
 
 #[derive(Clone, Serialize)]
@@ -37,7 +39,11 @@ struct HostView {
     status: &'static str,
     text: String,
     window: bool,
+    local: bool,
 }
+
+/// This machine's entry in the host list. The space keeps it apart from any ssh host name.
+const LOCAL: &str = if cfg!(target_os = "macos") { "This Mac" } else { "This computer" };
 
 fn window_label(port: u16) -> String {
     format!("host-{port}")
@@ -47,17 +53,23 @@ fn host_list(app: &AppHandle) -> Vec<HostView> {
     let state = app.state::<AppState>();
     let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
     let live = state.live.lock().unwrap();
-    let mut names = jugglr_remote::hosts(&home);
-    for name in state.ports.hosts().into_iter().chain(live.keys().cloned()) {
+    let mut names = vec![LOCAL.to_string()];
+    for name in jugglr_remote::hosts(&home).into_iter().chain(state.ports.hosts()).chain(live.keys().cloned()) {
         if !names.contains(&name) {
             names.push(name);
         }
     }
     names
         .into_iter()
-        .map(|name| match live.get(&name) {
-            Some(l) => HostView { status: l.status, text: l.text.clone(), window: app.get_webview_window(&window_label(l.port)).is_some(), name },
-            None => HostView { name, status: "idle", text: String::new(), window: false },
+        .map(|name| {
+            let local = name == LOCAL;
+            match live.get(&name) {
+                Some(l) => {
+                    let window = app.get_webview_window(&window_label(l.port)).is_some();
+                    HostView { status: l.status, text: l.text.clone(), window, local, name }
+                }
+                None => HostView { name, status: "idle", text: String::new(), window: false, local },
+            }
         })
         .collect()
 }
@@ -199,7 +211,7 @@ fn hosts(app: AppHandle) -> Vec<HostView> {
 #[tauri::command]
 fn connect(app: AppHandle, host: String) -> Result<(), String> {
     let host = host.trim().to_string();
-    if host.is_empty() || host.starts_with('-') || host.contains(char::is_whitespace) {
+    if host != LOCAL && (host.is_empty() || host.starts_with('-') || host.contains(char::is_whitespace)) {
         return Err("Write a host name from ~/.ssh/config or user@host".into());
     }
     let state = app.state::<AppState>();
@@ -213,8 +225,16 @@ fn connect(app: AppHandle, host: String) -> Result<(), String> {
     let port = state.ports.port(&host)?;
     let handle = app.clone();
     let name = host.clone();
+    let target = match host.as_str() {
+        LOCAL => Target::Local,
+        _ => Target::Ssh { host: host.clone(), ssh: ssh_binary(), control_dir: state.control_dir.clone() },
+    };
     let conn = Arc::new(Connection::open(
-        Options { host: host.clone(), port, dist: state.dist.clone(), ssh: ssh_binary(), control_dir: state.control_dir.clone() },
+        Options {
+            target,
+            port,
+            dist: state.dist.clone(),
+        },
         move |e| on_event(&handle, &name, port, e),
     ));
     let old = state.live.lock().unwrap().insert(host, Live { conn, port, status: "connecting", text: String::new() });
@@ -250,6 +270,23 @@ async fn install_hooks(app: AppHandle, host: String) -> Result<(), String> {
     conn.ok_or("not connected")?.install_hooks()
 }
 
+fn read_settings(path: &PathBuf) -> serde_json::Value {
+    std::fs::read(path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_else(|| serde_json::json!({}))
+}
+
+#[tauri::command]
+fn open_at_start(app: AppHandle) -> bool {
+    read_settings(&app.state::<AppState>().settings)["open_at_start"].as_bool().unwrap_or(false)
+}
+
+#[tauri::command]
+fn set_open_at_start(app: AppHandle, on: bool) -> Result<(), String> {
+    let path = &app.state::<AppState>().settings;
+    let mut settings = read_settings(path);
+    settings["open_at_start"] = on.into();
+    std::fs::write(path, settings.to_string()).map_err(|e| format!("{}: {e}", path.display()))
+}
+
 /// A Mac app started from the Dock gets a short PATH; ssh is always in /usr/bin there.
 fn ssh_binary() -> PathBuf {
     let system = PathBuf::from("/usr/bin/ssh");
@@ -265,7 +302,8 @@ fn control_dir() -> PathBuf {
     dir
 }
 
-/// The Linux binaries to copy to hosts. A dev build takes them from scripts/build-linux.sh's output.
+/// The jugglr binaries to install, here or on hosts. A dev build takes them from the output of
+/// scripts/build-linux.sh and scripts/build-macos.sh.
 fn dist_dir(app: &AppHandle) -> PathBuf {
     if let Some(dir) = std::env::var_os("JUGGLR_DIST") {
         return dir.into();
@@ -273,7 +311,7 @@ fn dist_dir(app: &AppHandle) -> PathBuf {
     if cfg!(debug_assertions) {
         return PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/dist");
     }
-    app.path().resource_dir().map(|d| d.join("linux")).unwrap_or_default()
+    app.path().resource_dir().map(|d| d.join("dist")).unwrap_or_default()
 }
 
 fn main() {
@@ -284,6 +322,7 @@ fn main() {
         .setup(|app| {
             let config = app.path().app_config_dir()?;
             app.manage(AppState {
+                settings: config.join("settings.json"),
                 keys: keys::Keys::new(config.clone()),
                 live: Mutex::default(),
                 last_host_window: Mutex::default(),
@@ -292,6 +331,10 @@ fn main() {
                 control_dir: control_dir(),
             });
             keys::watch(app.handle().clone());
+            if open_at_start(app.handle().clone()) {
+                // A failure shows in the launcher.
+                let _ = connect(app.handle().clone(), LOCAL.into());
+            }
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -304,7 +347,7 @@ fn main() {
                 let _ = window.hide();
             }
         })
-        .invoke_handler(tauri::generate_handler![hosts, connect, show, disconnect, install_hooks])
+        .invoke_handler(tauri::generate_handler![hosts, connect, show, disconnect, install_hooks, open_at_start, set_open_at_start])
         .build(tauri::generate_context!())
         .expect("cannot start jugglr");
     app.run(|app, event| match event {

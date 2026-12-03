@@ -1016,8 +1016,12 @@ impl App {
 
     /// Open url in a browser on this machine; without a display (over SSH) point to the clickable link instead.
     fn open_url(&mut self, url: &str) {
-        let display = std::env::var_os("DISPLAY").is_some() || std::env::var_os("WAYLAND_DISPLAY").is_some();
-        if !(display && std::process::Command::new("xdg-open").arg(url).spawn().is_ok()) {
+        let display = if cfg!(target_os = "macos") {
+            std::env::var_os("SSH_CONNECTION").is_none()
+        } else {
+            std::env::var_os("DISPLAY").is_some() || std::env::var_os("WAYLAND_DISPLAY").is_some()
+        };
+        if !(display && std::process::Command::new(crate::procs::OPENER).arg(url).spawn().is_ok()) {
             self.notify("No browser on this machine. Ctrl+click to open it on yours:", false);
             if let Some(t) = &mut self.toast {
                 t.link = Some(url.to_string());
