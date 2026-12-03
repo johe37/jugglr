@@ -61,7 +61,10 @@ fn read_info() -> Option<Value> {
     serde_json::from_slice(&std::fs::read(info_path()).ok()?).ok()
 }
 
-pub fn run() -> ExitCode {
+pub fn run(args: &[String]) -> ExitCode {
+    if args.first().map(String::as_str) == Some("stop") {
+        return stop();
+    }
     match ensure() {
         Ok(line) => {
             println!("{line}");
@@ -80,8 +83,9 @@ fn ensure() -> Result<Value, String> {
     let pid = match running {
         Some(info) if info["version"] == VERSION => info["pid"].as_u64().unwrap_or(0),
         old => {
+            // A server from an older binary would serve the old page and actions.
             if let Some(pid) = old.and_then(|i| i["pid"].as_u64()) {
-                stop_old(pid, &socket)?;
+                stop_pid(pid, &socket)?;
             }
             start(&socket)?
         }
@@ -89,10 +93,24 @@ fn ensure() -> Result<Value, String> {
     Ok(json!({"version": VERSION, "protocol": PROTOCOL, "socket": socket, "token": super::token()?, "pid": pid}))
 }
 
-/// A server from an older binary: it would serve the old page and actions.
-fn stop_old(pid: u64, socket: &Path) -> Result<(), String> {
+fn stop() -> ExitCode {
+    let socket = socket_path();
+    let Some(pid) = alive(&socket).then(read_info).flatten().and_then(|i| i["pid"].as_u64()) else {
+        println!("The server is not running.");
+        return ExitCode::SUCCESS;
+    };
+    match stop_pid(pid, &socket) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("jugglr: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn stop_pid(pid: u64, socket: &Path) -> Result<(), String> {
     let _ = Command::new("kill").args(["-TERM", &pid.to_string()]).status();
-    wait(Duration::from_secs(5), || !alive(socket)).then_some(()).ok_or_else(|| format!("the old server (pid {pid}) does not stop"))
+    wait(Duration::from_secs(5), || !alive(socket)).then_some(()).ok_or_else(|| format!("the server (pid {pid}) does not stop"))
 }
 
 fn start(socket: &Path) -> Result<u64, String> {

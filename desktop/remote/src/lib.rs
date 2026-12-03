@@ -99,6 +99,7 @@ impl Connection {
                 host: host.clone(),
                 control: control_dir.join(format!("{}", opts.port)),
                 master: Mutex::default(),
+                dropped: Mutex::default(),
             }),
             Target::Local => Link::Local(Local::default()),
         });
@@ -117,8 +118,28 @@ impl Connection {
     /// ServerAlive's 45 s to show it, so it starts again now.
     pub fn wake(&self) {
         if let Link::Ssh(ssh) = &*self.link {
-            ssh.kill_master();
+            ssh.drop_master("the computer woke from sleep");
         }
+    }
+
+    /// Stops the server and connects again, which starts a new one.
+    pub fn restart_server(&self) -> Result<(), String> {
+        let out = self.link.run(&server_cmd("stop"), None)?;
+        check(&out, "stopping the server")?;
+        // Over ssh the master outlives the server; locally `wait_lost` sees the socket go.
+        if let Link::Ssh(ssh) = &*self.link {
+            ssh.drop_master("the server restarts");
+        }
+        Ok(())
+    }
+
+    /// Stops the server and this connection. Workspaces and agents keep running.
+    pub fn stop_server(&self) -> Result<(), String> {
+        // First, or the connection starts the server again when it sees it go.
+        self.stop.store(true, Ordering::SeqCst);
+        let out = self.link.run(&server_cmd("stop"), None);
+        self.link.stop();
+        check(&out?, "stopping the server")
     }
 
     pub fn install_hooks(&self) -> Result<(), String> {
@@ -131,6 +152,20 @@ impl Drop for Connection {
     fn drop(&mut self) {
         self.stop();
     }
+}
+
+/// Whether a server runs on this machine, with or without the app.
+pub fn local_server_running() -> bool {
+    let state = std::env::var_os("XDG_STATE_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/state")));
+    state.is_some_and(|d| UnixStream::connect(d.join("jugglr/web.sock")).is_ok())
+}
+
+/// Stops the server on this machine when the app has no connection to it.
+pub fn stop_local_server() -> Result<(), String> {
+    let out = Link::Local(Local::default()).run(&server_cmd("stop"), None)?;
+    check(&out, "stopping the server")
 }
 
 enum Link {
@@ -250,6 +285,8 @@ struct Ssh {
     host: String,
     control: PathBuf,
     master: Mutex<Option<Child>>,
+    /// Why `drop_master` ended a working master, for the user.
+    dropped: Mutex<Option<String>>,
 }
 
 impl Ssh {
@@ -278,6 +315,11 @@ impl Ssh {
             let _ = child.kill();
             let _ = child.wait();
         }
+    }
+
+    fn drop_master(&self, why: &str) {
+        *self.dropped.lock().unwrap() = Some(why.into());
+        self.kill_master();
     }
 
     fn control(&self, op: &str) -> Result<Output, String> {
@@ -331,8 +373,11 @@ impl Ssh {
             if let Some(error) = self.master_exited() {
                 return error;
             }
-            if stop.load(Ordering::SeqCst) || self.master.lock().unwrap().is_none() {
+            if stop.load(Ordering::SeqCst) {
                 return String::new();
+            }
+            if self.master.lock().unwrap().is_none() {
+                return self.dropped.lock().unwrap().take().unwrap_or_else(|| "the connection dropped".into());
             }
             std::thread::sleep(Duration::from_millis(250));
         }
@@ -369,8 +414,6 @@ fn keep_up(opts: &Options, link: &Link, stop: &AtomicBool, on_event: &dyn Fn(Eve
                 if stop.load(Ordering::SeqCst) {
                     break;
                 }
-                // Only `wake` ends a working connection without an error.
-                let error = if error.is_empty() { "the computer woke from sleep".into() } else { error };
                 on_event(Event::Lost { error, retry_in: delay });
             }
             Err(_) if stop.load(Ordering::SeqCst) => break,
@@ -427,7 +470,7 @@ fn connect(opts: &Options, link: &Link, on_event: &dyn Fn(Event)) -> Result<Setu
     on_event(Event::Step("Starting the jugglr server".into()));
     // A login shell gives the server the PATH the user has in a terminal: it runs tmux, claude, git and glab.
     // A Mac app started from the Dock has only a short PATH of its own.
-    let out = link.run(&format!("exec \"${{SHELL:-sh}}\" -l -c \"exec {REMOTE_BIN} server\""), None)?;
+    let out = link.run(&server_cmd(""), None)?;
     check(&out, "starting the server")?;
     let info = server_line(&String::from_utf8_lossy(&out.stdout))?;
     let (Some(socket), Some(token)) = (info["socket"].as_str(), info["token"].as_str()) else {
@@ -439,6 +482,11 @@ fn connect(opts: &Options, link: &Link, on_event: &dyn Fn(Event)) -> Result<Setu
         version: info["version"].as_str().unwrap_or_default().to_string(),
         hooks,
     })
+}
+
+/// A login shell gives the server the PATH and XDG directories the user has in a terminal.
+fn server_cmd(arg: &str) -> String {
+    format!("exec \"${{SHELL:-sh}}\" -l -c \"exec {REMOTE_BIN} server {arg}\"")
 }
 
 /// The JSON line of `jugglr server`. Login shells can print other lines first.

@@ -41,6 +41,8 @@ struct HostView {
     text: String,
     window: bool,
     local: bool,
+    /// A server runs here although the app has no connection to it.
+    server: bool,
 }
 
 /// This machine's entry in the host list. The space keeps it apart from any ssh host name.
@@ -67,9 +69,13 @@ fn host_list(app: &AppHandle) -> Vec<HostView> {
             match live.get(&name) {
                 Some(l) => {
                     let window = app.get_webview_window(&window_label(l.port)).is_some();
-                    HostView { status: l.status, text: l.text.clone(), window, local, name }
+                    HostView { status: l.status, text: l.text.clone(), window, local, server: false, name }
                 }
-                None => HostView { name, status: "idle", text: String::new(), window: false, local },
+                None => {
+                    let server = local && jugglr_remote::local_server_running();
+                    let text = if server { "The server runs, without a window".into() } else { String::new() };
+                    HostView { name, status: "idle", text, window: false, local, server }
+                }
             }
         })
         .collect()
@@ -297,10 +303,43 @@ fn disconnect(app: AppHandle, host: String) {
     disconnect_host(&app, &host);
 }
 
+/// The host that a host window shows.
+fn host_of_window(app: &AppHandle, label: &str) -> Option<String> {
+    let state = app.state::<AppState>();
+    let live = state.live.lock().unwrap();
+    live.iter().find(|(_, l)| window_label(l.port) == label).map(|(h, _)| h.clone())
+}
+
+fn live_conn(app: &AppHandle, host: &str) -> Option<Arc<Connection>> {
+    app.state::<AppState>().live.lock().unwrap().get(host).map(|l| Arc::clone(&l.conn))
+}
+
+#[tauri::command]
+async fn restart_server(app: AppHandle, host: String) -> Result<(), String> {
+    let conn = live_conn(&app, &host).ok_or("not connected")?;
+    set_status(&app, &host, "reconnecting", "Restarting the server".into());
+    conn.restart_server()
+}
+
+/// Workspaces and agents keep running; only the web server stops.
+#[tauri::command]
+async fn stop_server(app: AppHandle, host: String) -> Result<(), String> {
+    let result = match live_conn(&app, &host) {
+        Some(conn) => {
+            let result = conn.stop_server();
+            disconnect_host(&app, &host);
+            result
+        }
+        None if host == LOCAL => jugglr_remote::stop_local_server(),
+        None => Err("not connected".into()),
+    };
+    publish(&app);
+    result
+}
+
 #[tauri::command]
 async fn install_hooks(app: AppHandle, host: String) -> Result<(), String> {
-    let conn = app.state::<AppState>().live.lock().unwrap().get(&host).map(|l| Arc::clone(&l.conn));
-    conn.ok_or("not connected")?.install_hooks()
+    live_conn(&app, &host).ok_or("not connected")?.install_hooks()
 }
 
 fn read_settings(path: &PathBuf) -> serde_json::Value {
@@ -381,7 +420,7 @@ fn main() {
                 let _ = window.hide();
             }
         })
-        .invoke_handler(tauri::generate_handler![hosts, connect, show, disconnect, install_hooks, open_at_start, set_open_at_start])
+        .invoke_handler(tauri::generate_handler![hosts, connect, show, disconnect, restart_server, stop_server, install_hooks, open_at_start, set_open_at_start])
         .build(tauri::generate_context!())
         .expect("cannot start jugglr");
     app.run(|app, event| match event {

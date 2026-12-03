@@ -55,6 +55,17 @@ The host list hides when a host window opens. A click on the Dock icon brings ba
 window you used last. It shows the host list only when no host window is open; ⌘⇧H always
 shows it.
 
+## Restart or stop the server
+
+The app starts a server on the host, and on this machine for **This Mac**. The server stays
+when you close the window or quit the app. **Restart server** and **Stop server** are in the
+host list, next to each connected host, and in the **jugglr** menu for the window in front.
+Neither closes workspaces or agents. When a server runs on this machine without a window, the
+host list says so under **This Mac** and shows **Stop server**.
+
+`~/.jugglr/bin/jugglr server stop` does the same in a terminal. To close all workspaces and
+agents too, run `~/.jugglr/bin/jugglr stop`.
+
 ## Keys
 
 In the app, ⌘ shortcuts work everywhere: in the lists, in text boxes and in terminals. A
