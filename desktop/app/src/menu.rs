@@ -2,7 +2,7 @@
 //! which closes the tmux window. The Edit menu must stay: without it ⌘C and ⌘V do nothing in the page.
 
 use tauri::menu::{AboutMetadata, Menu, MenuEvent, MenuItemBuilder, SubmenuBuilder};
-use tauri::{AppHandle, Manager, Wry};
+use tauri::{AppHandle, Emitter, Manager, Wry};
 use tauri_plugin_opener::OpenerExt;
 
 pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
@@ -12,6 +12,9 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         .separator()
         .item(&item("keys", "Keyboard Shortcuts…", "Cmd+Alt+K")?)
         .item(&item("hosts", "Hosts…", "Cmd+Shift+H")?)
+        .separator()
+        .item(&MenuItemBuilder::new("Restart Server").id("restart-server").build(app)?)
+        .item(&MenuItemBuilder::new("Stop Server").id("stop-server").build(app)?)
         .separator()
         .services()
         .separator()
@@ -44,6 +47,21 @@ pub fn on_event(app: &AppHandle, event: MenuEvent) {
             if let Some(w) = focused().filter(|w| w.label().starts_with("host-")) {
                 let _ = w.eval("location.reload()");
             }
+        }
+        id @ ("restart-server" | "stop-server") => {
+            let Some(host) = focused().and_then(|w| crate::host_of_window(app, w.label())) else {
+                crate::show_launcher(app);
+                return;
+            };
+            let app = app.clone();
+            let restart = id == "restart-server";
+            tauri::async_runtime::spawn(async move {
+                let result = if restart { crate::restart_server(app.clone(), host).await } else { crate::stop_server(app.clone(), host).await };
+                if let Err(e) = result {
+                    let _ = app.emit_to("main", "error", e);
+                    crate::show_launcher(&app);
+                }
+            });
         }
         "close" => {
             if let Some(w) = focused() {

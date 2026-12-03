@@ -34,7 +34,7 @@ use std::process::ExitCode;
 use ratatui::crossterm::event::{DisableMouseCapture, EnableMouseCapture};
 use ratatui::crossterm::execute;
 
-const USAGE: &str = "usage: jugglr [<dir> | <query>] | ui [--no-mouse] | web [--port N | --socket PATH] [--no-open] | server | restart | stop [-y] | report | statusline | install-hooks [-y]
+const USAGE: &str = "usage: jugglr [<dir> | <query>] | ui [--no-mouse] | web [--port N | --socket PATH] [--no-open] | server [stop] | restart | stop [-y] | report | statusline | install-hooks [-y]
 
 Open the jugglr workspace manager. Give a directory to open a workspace there,
 or a search query to open the picker with it.
@@ -42,7 +42,7 @@ or a search query to open the picker with it.
   ui              run the hub UI in the current terminal, without the tmux engine
   web             run the hub as a web app on 127.0.0.1 (default port 7420) and open it
   server          start the web app on a Unix socket for a client over ssh, if it does not run,
-                  and print its version, socket and token as JSON
+                  and print its version, socket and token as JSON; `server stop` stops it
   restart         restart a frozen hub UI; workspaces and agents keep running
   stop            stop the tmux engine and close all workspaces and agents
   report          hook handler: read hook JSON from stdin
@@ -213,7 +213,7 @@ fn main() -> ExitCode {
             println!("jugglr {}", web::daemon::VERSION);
             ExitCode::SUCCESS
         }
-        Some("server") => web::daemon::run(),
+        Some("server") => web::daemon::run(&args[1..]),
         Some("restart") => restart(),
         Some("web") => run_web(&args[1..]),
         Some("stop") => stop(args.iter().any(|a| a == "-y" || a == "--yes")),

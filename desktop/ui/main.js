@@ -47,8 +47,31 @@ function row(h) {
     open.onclick = () => invoke("show", { host: h.name });
     li.append(open);
   }
+  if (h.status === "connected" || h.status === "reconnecting") {
+    li.append(action("Restart server", "restart_server", h.name));
+  }
+  if (h.status === "connected" || h.status === "reconnecting" || h.server) {
+    li.append(action("Stop server", "stop_server", h.name));
+  }
   li.append(button);
   return li;
+}
+
+function action(label, command, host) {
+  const b = document.createElement("button");
+  b.textContent = label;
+  b.title = "Workspaces and agents keep running";
+  b.onclick = async () => {
+    error.textContent = "";
+    b.disabled = true;
+    try {
+      await invoke(command, { host });
+    } catch (e) {
+      error.textContent = String(e);
+    }
+    b.disabled = false;
+  };
+  return b;
 }
 
 async function connect(host) {
@@ -79,6 +102,7 @@ document.getElementById("hooks-yes").onclick = async () => {
 document.getElementById("hooks-no").onclick = () => { banner.hidden = true; };
 
 listen("hosts", (e) => render(e.payload));
+listen("error", (e) => { error.textContent = String(e.payload); });
 listen("no-hooks", (e) => {
   hooksHost = e.payload;
   document.getElementById("hooks-host").textContent = hooksHost;

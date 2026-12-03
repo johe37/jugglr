@@ -200,7 +200,7 @@ not run yet. It prints one line of JSON with the version, the socket and the tok
 `http://127.0.0.1:7420/?token=<token>`. Any local port works behind the socket.
 
 A server from another version of jugglr is stopped and started again on the new binary. The
-server writes its output to `~/.local/state/jugglr/web.log`.
+server writes its output to `~/.local/state/jugglr/web.log`. `jugglr server stop` stops it.
 
 ## Security
 
