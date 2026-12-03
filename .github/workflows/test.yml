@@ -36,7 +36,7 @@ jobs:
             .
             desktop
       - run: brew install tmux
-      - run: cargo test --locked -- procs:: machine::
+      - run: 'cargo test --locked -- procs:: machine::'
       - name: Test the desktop app's connection
         run: |
           cargo build --locked
