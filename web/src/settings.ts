@@ -164,6 +164,34 @@ export const [showFiveHour, setShowFiveHour, showFiveHourMeta] = setting<boolean
 export const [showWeekly, setShowWeekly, showWeeklyMeta] = setting<boolean>("show-weekly", "show_weekly", true);
 export const [showTokens, setShowTokens, showTokensMeta] = setting<boolean>("show-tokens", "show_tokens", true);
 
+/** A comma-separated subset of items, kept as a string so config.toml holds it as one value. */
+function listSetting<T extends string>(key: string, configKey: string, items: readonly T[], keepOne = false) {
+  const valid = (v: unknown) => {
+    const xs = (v as string).split(",").filter(Boolean);
+    return xs.every((x) => items.includes(x as T)) && !(keepOne && items.every((i) => xs.includes(i)));
+  };
+  const [get, set, meta] = setting<string>(key, configKey, "", valid, `a comma-separated list of ${items.join(", ")}`);
+  const list = () => get().split(",").filter(Boolean) as T[];
+  const has = (x: T) => list().includes(x);
+  const toggle = (x: T) => {
+    const next = has(x) ? list().filter((y) => y !== x) : [...list(), x];
+    if (keepOne && items.every((i) => next.includes(i))) return;
+    set(items.filter((i) => next.includes(i)).join(","));
+  };
+  return [has, toggle, meta] as const;
+}
+
+export const PANEL_TAB_IDS = ["agents", "files", "git", "ci"] as const;
+export const [panelTabHidden, togglePanelTabHidden, panelTabsHiddenMeta] = listSetting("panel-tabs-hidden", "panel_tabs_hidden", PANEL_TAB_IDS, true);
+export type TabLabels = "auto" | "labels" | "icons";
+export const [panelTabLabels, setPanelTabLabels, panelTabLabelsMeta] = setting<TabLabels>("panel-tab-labels", "panel_tab_labels", "auto", oneOf("auto", "labels", "icons"), quoted("auto", "labels", "icons"));
+
+export const SIDEBAR_ITEMS = ["insights", "gitlab", "shortcuts"] as const;
+export type SidebarItem = (typeof SIDEBAR_ITEMS)[number];
+export const [sidebarHidden, toggleSidebarHidden, sidebarHiddenMeta] = listSetting("sidebar-hidden", "sidebar_hidden", SIDEBAR_ITEMS);
+export type SidebarNav = "list" | "icons";
+export const [sidebarNav, setSidebarNav, sidebarNavMeta] = setting<SidebarNav>("sidebar-nav", "sidebar_nav", "list", oneOf("list", "icons"), quoted("list", "icons"));
+
 /** How shortcut keys show: names like Cmd and Shift, or symbols like ⌘ and ⇧. */
 export type KeyLabels = "words" | "symbols";
 export const [keyLabels, setKeyLabels, keyLabelsMeta] = setting<KeyLabels>("key-labels", "key_labels", "words", oneOf("words", "symbols"), quoted("words", "symbols"));

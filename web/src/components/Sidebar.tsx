@@ -2,9 +2,10 @@ import { type JSX, For, Show, createMemo, createSignal, onCleanup } from "solid-
 import { Dynamic } from "solid-js/web";
 import type { Agent, ClosedWorkspace, UsageWindow, Win, Workspace } from "../api";
 import { act, chatWorkspace, readStored, writeStored, closeChat, closeDiff, pinDiff, diffId, diffLabel, diffTabs, closeWindow, closeWorkspace, connection, creating, go, href, now, isBusy, newChat, openPalette, reconnect, reopen, route, setPrefix, setSettingsOpen, state, store } from "../store";
-import { showFiveHour, showTokens, showWeekly, tabsMode } from "../settings";
+import { setSidebarNav, showFiveHour, showTokens, showWeekly, sidebarHidden, sidebarNav, tabsMode, toggleSidebarHidden, type SidebarItem } from "../settings";
+import { MenuItem, Popup } from "./Commits";
 import { alive, keyText, cls, tokens, until, worst } from "../util";
-import { Bot, Branch, Chart, Chat, ChevronDown, diffIcon, Cog, Folder, Git, History, Keyboard, PanelLeft, Plus, Search, X } from "./icons";
+import { Bot, Branch, Chart, Chat, Check, ChevronDown, diffIcon, Cog, Folder, Git, History, Keyboard, PanelLeft, Plus, Search, X } from "./icons";
 import { stored, toggleNav } from "../layout";
 import { attention } from "../gitlab";
 import { IconButton, Kbd, Spinner, StatusDot, WindowIcon, kindIcon, SectionTitle, Ago } from "./ui";
@@ -40,6 +41,26 @@ const isExpanded = (name: string) => (tabsMode() === "tree" ? !collapsed().has(n
 const toggleTree = (name: string) => (tabsMode() === "tree" ? toggleCollapsed(name) : toggleExpanded(name));
 
 function NavItem(p: { to: Parameters<typeof href>[0]; icon: any; label: string; count?: number; tone?: "waiting"; active: boolean; onNavigate?: () => void }) {
+  const badge = (c: string) => (
+    <span class={cls("min-w-5 rounded-full px-1.5 text-center text-xs font-semibold tabular-nums leading-5", c, p.tone === "waiting" ? "bg-waiting text-waiting-fg" : "bg-hover text-fg-2")}>{p.count}</span>
+  );
+  if (sidebarNav() === "icons")
+    return (
+      <a
+        href={href(p.to)}
+        onClick={() => p.onNavigate?.()}
+        title={p.label}
+        aria-label={p.label}
+        aria-current={p.active ? "page" : undefined}
+        class={cls(
+          "flex h-8 flex-1 items-center justify-center gap-1.5 rounded-lg px-2 transition-colors",
+          p.active ? "bg-hover text-fg" : "text-fg-3 hover:bg-hover/70 hover:text-fg",
+        )}
+      >
+        {p.icon}
+        <Show when={p.count}>{badge("")}</Show>
+      </a>
+    );
   return (
     <a
       href={href(p.to)}
@@ -51,16 +72,7 @@ function NavItem(p: { to: Parameters<typeof href>[0]; icon: any; label: string; 
     >
       <span class={cls(p.active ? "text-fg" : "text-fg-3")}>{p.icon}</span>
       {p.label}
-      <Show when={p.count}>
-        <span
-          class={cls(
-            "ml-auto min-w-5 rounded-full px-1.5 text-center text-xs font-semibold tabular-nums leading-5",
-            p.tone === "waiting" ? "bg-waiting text-waiting-fg" : "bg-hover text-fg-2",
-          )}
-        >
-          {p.count}
-        </span>
-      </Show>
+      <Show when={p.count}>{badge("ml-auto")}</Show>
     </a>
   );
 }
@@ -112,8 +124,32 @@ function Meter(p: { label: string; w: UsageWindow }) {
   );
 }
 
+const HIDEABLE: [SidebarItem, string][] = [
+  ["insights", "Insights"],
+  ["gitlab", "GitLab"],
+  ["shortcuts", "Shortcuts button"],
+];
+
+function SidebarMenu(p: { at: { x: number; y: number }; onClose: () => void }) {
+  const check = (on: boolean) => <Check size={13} class={on ? "" : "invisible"} />;
+  return (
+    <Popup at={p.at} onClose={p.onClose} class="min-w-[12rem]">
+      <div role="menu">
+        <div class="px-2.5 pb-1 pt-1.5 text-xs font-medium text-fg-3">Show in the sidebar</div>
+        <For each={HIDEABLE.filter(([k]) => k !== "gitlab" || state.gitlab.enabled)}>
+          {([k, label]) => <MenuItem icon={check(!sidebarHidden(k))} label={label} run={() => toggleSidebarHidden(k)} close={p.onClose} />}
+        </For>
+        <div class="my-1 h-px bg-line" />
+        <MenuItem icon={check(sidebarNav() === "icons")} label="Views as icons" run={() => setSidebarNav(sidebarNav() === "icons" ? "list" : "icons")} close={p.onClose} />
+      </div>
+    </Popup>
+  );
+}
+
 export function Sidebar(p: { onNavigate?: () => void }) {
   const r = route;
+  const [menu, setMenu] = createSignal<{ x: number; y: number } | null>(null);
+  const openMenu = (e: MouseEvent) => (e.preventDefault(), setMenu({ x: e.clientX, y: e.clientY }));
   const workspaces = createMemo(() => state.workspaces.filter((w) => w.path !== state.chat_dir).sort((a, b) => a.name.localeCompare(b.name)));
   // A worktree branch sits under the workspace where its base is checked out. Only one level deep,
   // so a chain or a loop of bases still shows every workspace.
@@ -207,9 +243,11 @@ export function Sidebar(p: { onNavigate?: () => void }) {
           </span>
           <Show when={connection() !== "live"}>{connection() === "connecting" ? "Connecting" : "Offline"}</Show>
         </button>
-        <IconButton label={`Shortcuts (${keyText("Ctrl .")})`} onClick={() => setPrefix("")} class="size-7">
-          <Keyboard size={15} />
-        </IconButton>
+        <Show when={!sidebarHidden("shortcuts")}>
+          <IconButton label={`Shortcuts (${keyText("Ctrl .")})`} onClick={() => setPrefix("")} class="size-7">
+            <Keyboard size={15} />
+          </IconButton>
+        </Show>
         <IconButton
           label="Settings (,)"
           onClick={() => {
@@ -236,7 +274,10 @@ export function Sidebar(p: { onNavigate?: () => void }) {
         </button>
       </div>
 
-      <nav class="flex flex-col gap-0.5 px-3 py-1">
+      <Show when={menu()} keyed>
+        {(at) => <SidebarMenu at={at} onClose={() => setMenu(null)} />}
+      </Show>
+      <nav onContextMenu={openMenu} class={cls("flex gap-0.5 px-3 py-1", sidebarNav() === "icons" ? "flex-row" : "flex-col")}>
         <NavItem
           to={{ view: "agents" }}
           icon={<Bot size={15} />}
@@ -246,8 +287,10 @@ export function Sidebar(p: { onNavigate?: () => void }) {
           active={r().view === "agents" || r().view === "agent"}
           onNavigate={p.onNavigate}
         />
-        <NavItem to={{ view: "insights" }} icon={<Chart size={15} />} label="Insights" active={r().view === "insights"} onNavigate={p.onNavigate} />
-        <Show when={state.gitlab.enabled}>
+        <Show when={!sidebarHidden("insights")}>
+          <NavItem to={{ view: "insights" }} icon={<Chart size={15} />} label="Insights" active={r().view === "insights"} onNavigate={p.onNavigate} />
+        </Show>
+        <Show when={state.gitlab.enabled && !sidebarHidden("gitlab")}>
           <NavItem
             to={{ view: "gitlab", key: null }}
             icon={<Git size={15} />}

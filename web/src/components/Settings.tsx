@@ -60,6 +60,20 @@ import {
   showWeekly,
   tabsMode,
   termFontSize,
+  PANEL_TAB_IDS,
+  SIDEBAR_ITEMS,
+  panelTabHidden,
+  panelTabLabels,
+  panelTabLabelsMeta,
+  panelTabsHiddenMeta,
+  setPanelTabLabels,
+  setSidebarNav,
+  sidebarHidden,
+  sidebarHiddenMeta,
+  sidebarNav,
+  sidebarNavMeta,
+  togglePanelTabHidden,
+  toggleSidebarHidden,
 } from "../settings";
 import { cls, keyText } from "../util";
 import { X } from "./icons";
@@ -135,6 +149,25 @@ function AccentPicker() {
           Theme default
         </Button>
       </Show>
+    </div>
+  );
+}
+
+/** Each chip shows or hides one item. */
+function Chips<T extends string>(p: { items: readonly T[]; labels: Record<T, string>; hidden: (x: T) => boolean; toggle: (x: T) => void; label: string }) {
+  return (
+    <div class="flex flex-wrap gap-1.5" role="group" aria-label={p.label}>
+      <For each={p.items}>
+        {(x) => (
+          <button
+            aria-pressed={!p.hidden(x)}
+            class={cls("rounded-lg border px-2.5 py-1 text-sm", p.hidden(x) ? "border-line text-fg-3 line-through hover:bg-hover hover:text-fg-2" : "border-accent bg-accent/10 text-fg")}
+            onClick={() => p.toggle(x)}
+          >
+            {p.labels[x]}
+          </button>
+        )}
+      </For>
     </div>
   );
 }
@@ -461,6 +494,35 @@ export function Settings() {
                     ["both", "Both"],
                     ["tabs", "Tabs"],
                     ["tree", "Tree"],
+                  ]}
+                />
+              </Row>
+              <Row label="Sidebar items" hint="Hidden items stay in the palette and keep their keys" meta={sidebarHiddenMeta}>
+                <Chips label="Sidebar items" items={SIDEBAR_ITEMS} labels={{ insights: "Insights", gitlab: "GitLab", shortcuts: "Shortcuts" }} hidden={sidebarHidden} toggle={toggleSidebarHidden} />
+              </Row>
+              <Row label="Sidebar views" hint="Agents, Insights and GitLab as a list or a row of icons" meta={sidebarNavMeta}>
+                <Segmented
+                  label="Sidebar views"
+                  value={sidebarNav()}
+                  onChange={setSidebarNav}
+                  options={[
+                    ["list", "List"],
+                    ["icons", "Icons"],
+                  ]}
+                />
+              </Row>
+              <Row label="Side panel tabs" hint="Pipelines shows only where there is a CI config" meta={panelTabsHiddenMeta}>
+                <Chips label="Side panel tabs" items={PANEL_TAB_IDS} labels={{ agents: "Agents", files: "Files", git: "Git", ci: "Pipelines" }} hidden={panelTabHidden} toggle={togglePanelTabHidden} />
+              </Row>
+              <Row label="Side panel labels" hint="Auto shows text when it fits" meta={panelTabLabelsMeta}>
+                <Segmented
+                  label="Side panel labels"
+                  value={panelTabLabels()}
+                  onChange={setPanelTabLabels}
+                  options={[
+                    ["auto", "Auto"],
+                    ["labels", "Text"],
+                    ["icons", "Icons"],
                   ]}
                 />
               </Row>

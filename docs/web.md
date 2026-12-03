@@ -61,7 +61,8 @@ Safari cut them to a rounded square.
   Each diff gets its own tab; opening one again shows its tab. `Esc` goes back to the window
   you came from.
   **Pipelines** at the top of the side panel runs the repo's `.gitlab-ci.yml` on this machine
-  before you push, and lists the pipelines that ran here. See [local pipelines](ci.md).
+  before you push, and lists the pipelines that ran here. See [local pipelines](ci.md). The
+  tab shows only in a repo with that file.
   **Files** at the top of the side panel switches it to a tree of the checkout's files, without
   the ignored ones; `f` finds a file by name. Click a file to read it in a tab; select lines to
   ask Claude about them or open them in `$EDITOR`.
@@ -111,6 +112,10 @@ Safari cut them to a rounded square.
 - **Command palette** (`Ctrl+K`). Go to any workspace or agent, open any repo, run any action.
 - **Notifications.** Click the bell. The browser then tells you when an agent needs you or
   finishes, while the page is in the background. The tab title and icon show how many wait.
+- **Hide what you do not use.** Right-click the tabs of the side panel to hide a tab or to
+  show the tabs as icons. Right-click the views at the top of the sidebar, or its bottom row,
+  to hide Insights, GitLab or the shortcuts button, or to show the views as a row of icons.
+  Settings → Layout has the same choices. A hidden item stays in the palette and keeps its key.
 - **Themes.** Click the sun or moon in the sidebar, or run "Change theme…" in the palette.
   The theme under the cursor shows at once; `Enter` keeps it. The pick goes where the settings
   save changes.
@@ -182,7 +187,7 @@ at in both places changes size when you switch between them.
 The other shortcuts go to the terminal program too. Press `Ctrl+.` first: the page shows a
 menu of the main shortcuts, and the next key or a click in the menu runs one (`c`, `t`, `[`,
 `w`, `g a` …). `Esc` or a click outside cancels it. `Ctrl+.` works outside a terminal too,
-and the keyboard button at the top of the sidebar opens the same menu. `Alt+1–9` and
+and the keyboard button in the sidebar header opens the same menu. `Alt+1–9` and
 `Alt+Shift+←/→` switch windows from a terminal without the prefix.
 
 ## On another machine
