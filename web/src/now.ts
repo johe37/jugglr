@@ -29,7 +29,9 @@ export interface Now {
   history: [number, number, number, number][];
   agents: Record<string, { cpu: number; rss: number; procs: number; busy: Proc[] }>;
   shares: { owner: Owner; cpu: number; rss: number }[];
+  /** The busiest processes by CPU and by memory. */
   top: Proc[];
+  top_mem: Proc[];
   ports: { port: number; pid: number; name: string; public: boolean; cwd: string | null; workspace: string | null; owner: Owner | null; age: number | null }[];
   pipelines: { dir: string; workspace: string | null; id: number; jobs: [string, string][] }[];
   /** [time, 5-hour %, weekly %] */

@@ -71,13 +71,14 @@ struct Sampler {
     disk: Option<(u64, u64)>,
     watched: Option<Instant>,
     sampled: bool,
+    minute: crate::hostlog::Bucket,
 }
 
 static SAMPLER: LazyLock<Mutex<Sampler>> = LazyLock::new(Default::default);
 static START: Once = Once::new();
 
-/// The latest sample, or None before the first two: CPU use needs two.
-pub fn current() -> Option<Machine> {
+/// Starts the sampler, which also records the load over time.
+pub fn start() {
     START.call_once(|| {
         SAMPLER.lock().unwrap().host = host();
         std::thread::spawn(|| {
@@ -90,6 +91,11 @@ pub fn current() -> Option<Machine> {
             }
         });
     });
+}
+
+/// The latest sample, or None before the first two: CPU use needs two.
+pub fn current() -> Option<Machine> {
+    start();
     let mut s = SAMPLER.lock().unwrap();
     s.watched = Some(Instant::now());
     s.sampled.then(|| Machine {
@@ -126,7 +132,11 @@ fn sample() {
             _ => procs.iter().map(|p| p.cpu).sum::<f64>() / cores as f64,
         }
         .clamp(0.0, 100.0);
-        s.history.push_back(Sample { at: now(), cpu, mem_used, load: load[0] });
+        let at = now();
+        s.history.push_back(Sample { at, cpu, mem_used, load: load[0] });
+        if let Some(m) = s.minute.add(at, cpu, mem_used, load[0], mem_total, &procs) {
+            crate::hostlog::append(&m);
+        }
         while s.history.len() > KEEP {
             s.history.pop_front();
         }

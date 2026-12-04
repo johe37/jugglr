@@ -1,5 +1,6 @@
 import { type JSX, For, Show, createMemo, createSignal, onCleanup } from "solid-js";
 import { Portal } from "solid-js/web";
+import { type Band, nearest, segments } from "../host";
 import { niceTicks } from "../insights";
 import { cls } from "../util";
 
@@ -260,6 +261,137 @@ export function StepLines(p: { from: number; until: number; series: StepSeries[]
                 return <TipRow color={s.color} label={s.name} value={v() === null ? "—" : `${Math.round(v()!)}%`} />;
               }}
             </For>
+          </Tip>
+        )}
+      </Show>
+    </div>
+  );
+}
+
+export interface BandSeries {
+  name: string;
+  color: string;
+  /** Sorted; the band reaches from the mean up to the peak. */
+  points: Band[];
+  /** Draw the mean only. */
+  flat?: boolean;
+}
+
+/** Means over time as lines, peaks as a band above them, with gaps where no data is. */
+export function BandChart(p: {
+  from: number;
+  until: number;
+  step: number;
+  series: BandSeries[];
+  max: number;
+  format: (v: number) => string;
+  ticks: { t: number; label: string }[];
+  /** A dashed line, such as the number of cores on a load chart. */
+  limit?: { value: number; label: string };
+  rows?: (t: number) => JSX.Element;
+  height?: number;
+  label: string;
+}) {
+  const [ref, width] = useWidth();
+  const [hover, setHover] = createSignal<{ t: number; x: number; y: number } | null>(null);
+  const height = () => p.height ?? 180;
+  const plotH = () => height() - AXIS - 8;
+  const area = () => Math.max(1, width() - GUTTER - 6);
+  const yTicks = createMemo(() => niceTicks(Math.max(p.max, p.limit?.value ?? 0), height() < 120 ? 2 : 4));
+  const top = () => yTicks()[yTicks().length - 1] || 1;
+  const x = (t: number) => GUTTER + ((t - p.from) / (p.until - p.from)) * area();
+  // A point covers its whole step; it sits in the middle of it.
+  const xm = (t: number) => x(t + p.step / 2);
+  const y = (v: number) => 8 + plotH() - (Math.min(top(), Math.max(0, v)) / top()) * plotH();
+  const paths = (s: BandSeries) =>
+    segments(s.points, p.step).map((run) => {
+      const line = run.map(([t, v], i) => `${i ? "L" : "M"}${xm(t).toFixed(1)},${y(v).toFixed(1)}`).join("");
+      const up = run.map(([t, , m], i) => `${i ? "L" : "M"}${xm(t).toFixed(1)},${y(m).toFixed(1)}`).join("");
+      const down = [...run].reverse().map(([t, v]) => `L${xm(t).toFixed(1)},${y(v).toFixed(1)}`).join("");
+      return { line, band: s.flat ? "" : `${up}${down}Z`, dot: run.length === 1 ? run[0] : null };
+    });
+  const move = (e: MouseEvent) => {
+    const r = (e.currentTarget as SVGElement).getBoundingClientRect();
+    const px = Math.min(Math.max(e.clientX - r.left, GUTTER), GUTTER + area());
+    setHover({ t: p.from + ((px - GUTTER) / area()) * (p.until - p.from), x: e.clientX, y: e.clientY });
+  };
+  // Every n-th label, so that labels on a narrow chart do not run into each other.
+  const xTicks = () => {
+    const every = Math.max(1, Math.ceil((p.ticks.length * 72) / area()));
+    return p.ticks.filter((_, i) => i % every === 0);
+  };
+  const at = (s: BandSeries, t: number) => nearest(s.points, t - p.step / 2, p.step);
+  const when = (t: number) => new Date(t * 1000).toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  const value = (s: BandSeries, pt: Band | null) => (!pt ? "No data" : s.flat ? p.format(pt[1]) : `${p.format(pt[1])} · peak ${p.format(pt[2])}`);
+
+  return (
+    <div ref={ref} class="relative w-full select-none" onMouseLeave={() => setHover(null)}>
+      <Show when={width() > 0}>
+        <svg width={width()} height={height()} role="img" aria-label={p.label} class="block overflow-visible" onMouseMove={move}>
+          <For each={yTicks()}>
+            {(v) => (
+              <g>
+                <line x1={GUTTER} x2={width()} y1={y(v)} y2={y(v)} stroke="var(--line)" stroke-dasharray={v ? "2 3" : undefined} />
+                <text x={GUTTER - 8} y={y(v)} dy="0.32em" text-anchor="end" class="fill-fg-3 text-xs tabular-nums">
+                  {p.format(v)}
+                </text>
+              </g>
+            )}
+          </For>
+          <Show when={p.limit}>
+            {(l) => (
+              <g>
+                <line x1={GUTTER} x2={width()} y1={y(l().value)} y2={y(l().value)} stroke="var(--fg-3)" stroke-dasharray="6 4" />
+                <text x={width() - 4} y={y(l().value) - 5} text-anchor="end" class="fill-fg-3 text-xs">
+                  {l().label}
+                </text>
+              </g>
+            )}
+          </Show>
+          <For each={xTicks()}>
+            {(t) => (
+              <text x={x(t.t)} y={height() - 6} text-anchor="middle" class="fill-fg-3 text-xs tabular-nums">
+                {t.label}
+              </text>
+            )}
+          </For>
+          <For each={p.series}>
+            {(s) => (
+              <For each={paths(s)}>
+                {(d) => (
+                  <>
+                    <Show when={d.band}>
+                      <path d={d.band} fill={`color-mix(in oklab, ${s.color} 22%, transparent)`} />
+                    </Show>
+                    <path d={d.line} fill="none" stroke={s.color} stroke-width="1.75" stroke-linejoin="round" />
+                    <Show when={d.dot}>{(pt) => <circle cx={xm(pt()[0])} cy={y(pt()[1])} r="2.5" fill={s.color} />}</Show>
+                  </>
+                )}
+              </For>
+            )}
+          </For>
+          <Show when={hover()}>
+            {(h) => (
+              <>
+                <line x1={x(h().t)} x2={x(h().t)} y1={8} y2={8 + plotH()} stroke="var(--fg-3)" stroke-dasharray="3 3" />
+                <For each={p.series}>
+                  {(s) => (
+                    <Show when={at(s, h().t)} keyed>
+                      {(pt) => <circle cx={xm(pt[0])} cy={y(pt[1])} r="4" fill={s.color} stroke="var(--panel)" stroke-width="2" />}
+                    </Show>
+                  )}
+                </For>
+              </>
+            )}
+          </Show>
+        </svg>
+      </Show>
+      <Show when={hover()}>
+        {(h) => (
+          <Tip x={h().x} y={h().y}>
+            <div class="mb-1 font-medium text-fg">{when(h().t)}</div>
+            <For each={p.series}>{(s) => <TipRow color={s.color} label={s.name} value={value(s, at(s, h().t))} />}</For>
+            {p.rows?.(h().t)}
           </Tip>
         )}
       </Show>

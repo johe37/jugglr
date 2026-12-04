@@ -35,17 +35,20 @@ Safari cut them to a rounded square.
   command or the diff of the edit, so you can approve or deny it there. Text you send instead
   of an answer declines the tool and goes to Claude as your next prompt. Below the inbox: the
   agents that work now, and the ones that finished a turn.
-- **Insights: Now** (`g i`). What the machine and the agents do right now: CPU, memory,
-  load and disk, with the last 10 minutes. Per agent: what it does, for how long, and the
-  CPU and memory of every process it started. Then a forecast of the plan limits at the pace
-  of the last hours, which agents and terminals use the CPU, the busiest processes, the local
-  glci pipelines that run and the ports your processes listen on.
-- **Insights: History.** Usage over the last 7, 30 or 90 days, compared with the period
-  before: tokens per day and model, what they would cost at API prices, cache hits, prompts
-  and sessions. Below that: the plan limits over time, tables per model and per repository,
-  the most used tools and the programs Claude runs in Bash, a heatmap of when you work and
-  how long agents worked and waited for you. Click a model or a repository to show only its
-  usage. Click the limit meters in the sidebar to open the page.
+- **Insights: Live** (`g i`). What happens right now, in two parts. **Host**: CPU, memory,
+  load and disk, with the last 10 minutes, the processes that use the most CPU and memory, which agents and terminals
+  use the CPU, the local glci pipelines that run and the ports your processes listen on.
+  **Agents**: what each agent does, for how long, the CPU and memory of every process it
+  started, and a forecast of the plan limits at the pace of the last hours.
+- **Insights: History.** The same two parts over time. **Host**: CPU, memory and load over
+  the last 24 hours, 7 or 30 days, with the mean and the peak, how many agents worked at the
+  same time, and the busiest moments with the process that used the most CPU then.
+  **Agents**: usage over the last 7, 30 or 90 days, compared with the period before: tokens
+  per day and model, what they would cost at API prices, cache hits, prompts and sessions.
+  Below that: the plan limits over time, tables per model and per repository, the most used
+  tools and the programs Claude runs in Bash, a heatmap of when you work and how long agents
+  worked and waited for you. Click a model or a repository to show only its usage. Click the
+  limit meters in the sidebar to open the page.
 - **Activity.** On the Insights page: one lane per agent over the last 1, 4, 8 or 24 hours:
   when it worked and when it waited for you. The graph above the lanes shows how many agents
   worked and waited at once. Hover a span for its times; click a lane to open the agent. The

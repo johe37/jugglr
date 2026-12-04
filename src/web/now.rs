@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use axum::extract::State;
+use axum::extract::{Query, State};
 use axum::response::Json;
 use serde_json::{Value, json};
 
@@ -11,7 +11,8 @@ use super::Hub;
 use crate::machine::{Machine, Port, Proc};
 use crate::snapshot::Snapshot;
 
-const TOP: usize = 12;
+/// Always this many, so the table keeps its height.
+const TOP: usize = 10;
 const BUSY: usize = 4;
 
 #[derive(Clone, PartialEq, Eq, Hash)]
@@ -40,7 +41,7 @@ pub async fn now(State(hub): State<Arc<Hub>>) -> Json<Value> {
         let snap = hub.snapshot();
         report(&m, &ports, &pipelines, &snap)
     };
-    let pids: Vec<u32> = report["top"].as_array().into_iter().flatten().chain(report["agents"].as_object().into_iter().flat_map(|a| a.values()).flat_map(|a| a["busy"].as_array().into_iter().flatten())).filter_map(|p| p["pid"].as_u64()).map(|p| p as u32).collect();
+    let pids: Vec<u32> = report["top"].as_array().into_iter().flatten().chain(report["top_mem"].as_array().into_iter().flatten()).chain(report["agents"].as_object().into_iter().flat_map(|a| a.values()).flat_map(|a| a["busy"].as_array().into_iter().flatten())).filter_map(|p| p["pid"].as_u64()).map(|p| p as u32).collect();
     let args = tokio::task::spawn_blocking(move || crate::machine::args(&pids)).await.unwrap_or_default();
     let add_args = |list: &mut Value| {
         for p in list.as_array_mut().into_iter().flatten() {
@@ -50,11 +51,45 @@ pub async fn now(State(hub): State<Arc<Hub>>) -> Json<Value> {
         }
     };
     add_args(&mut report["top"]);
+    add_args(&mut report["top_mem"]);
     for a in report["agents"].as_object_mut().into_iter().flat_map(|a| a.values_mut()) {
         add_args(&mut a["busy"]);
     }
     report["limits"] = json!(limits);
     Json(report)
+}
+
+/// The machine's load over the last `hours`, in steps that keep the chart near a thousand points.
+pub async fn history(Query(q): Query<HashMap<String, String>>) -> Json<Value> {
+    let hours = q.get("hours").and_then(|h| h.parse::<u64>().ok()).unwrap_or(24).clamp(1, 30 * 24);
+    let step = match hours {
+        ..=24 => 60,
+        ..=168 => 600,
+        _ => 1800,
+    };
+    let until = crate::state::now();
+    let from = until - hours * 3600;
+    let (points, first) = tokio::task::spawn_blocking(move || crate::hostlog::history(from, until, step)).await.unwrap_or_default();
+    let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+    Json(json!({
+        "from": from,
+        "until": until,
+        "step": step,
+        "first": first,
+        "cores": cores,
+        "points": points.iter().map(|m| json!([
+            m.at,
+            m.cpu,
+            m.cpu_max,
+            m.mem,
+            m.mem_max,
+            m.load,
+            m.load_max,
+            m.mem_total,
+            m.top.as_ref().map(|t| &t.0),
+            m.top.as_ref().map(|t| t.1),
+        ])).collect::<Vec<_>>(),
+    }))
 }
 
 fn report(m: &Machine, ports: &[Port], pipelines: &[(std::path::PathBuf, u64, HashMap<String, String>)], snap: &Snapshot) -> Value {
@@ -101,9 +136,12 @@ fn report(m: &Machine, ports: &[Port], pipelines: &[(std::path::PathBuf, u64, Ha
         })
         .collect();
 
-    let mut top: Vec<&Proc> = m.procs.iter().filter(|p| p.cpu >= 0.5).collect();
-    top.sort_by(|a, b| b.cpu.total_cmp(&a.cpu));
+    let mut top: Vec<&Proc> = m.procs.iter().collect();
+    top.sort_by(|a, b| b.cpu.total_cmp(&a.cpu).then(b.rss.cmp(&a.rss)));
     top.truncate(TOP);
+    let mut top_mem: Vec<&Proc> = m.procs.iter().collect();
+    top_mem.sort_by(|a, b| b.rss.cmp(&a.rss).then(b.cpu.total_cmp(&a.cpu)));
+    top_mem.truncate(TOP);
 
     let mut shares: Vec<(Owner, (f64, u64))> = shares.into_iter().collect();
     shares.sort_by(|a, b| b.1.0.total_cmp(&a.1.0));
@@ -129,6 +167,7 @@ fn report(m: &Machine, ports: &[Port], pipelines: &[(std::path::PathBuf, u64, Ha
         "agents": agents,
         "shares": shares.iter().map(|(o, (cpu, rss))| json!({"owner": o.json(), "cpu": cpu, "rss": rss})).collect::<Vec<_>>(),
         "top": top.iter().map(|p| proc(p, owners.get(&p.pid))).collect::<Vec<_>>(),
+        "top_mem": top_mem.iter().map(|p| proc(p, owners.get(&p.pid))).collect::<Vec<_>>(),
         // Claude Code itself listens on a few loopback ports of its own; they are not servers you run.
         "ports": ports.iter().filter(|p| !matches!(roots.get(&p.pid), Some(Owner::Agent(_)))).map(|p| json!({
             "port": p.port,

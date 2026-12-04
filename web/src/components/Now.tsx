@@ -5,7 +5,8 @@ import { type Route, agentRoute, go, now, sortAgents, state } from "../store";
 import { STATUS, alive, cls } from "../util";
 import { JobMark } from "./MrPipeline";
 import { ShareBar } from "./charts";
-import { Card, StatusDot } from "./ui";
+import { Bot, Monitor } from "./icons";
+import { Card, PageSection, StatusDot } from "./ui";
 
 const POLL = 2000;
 const WINDOW = 600;
@@ -47,7 +48,7 @@ function Meter(p: { value: number; max: number }) {
   );
 }
 
-function Tile(p: { label: string; value: string; sub?: string; title?: string; children?: JSX.Element }) {
+export function Tile(p: { label: string; value: string; sub?: string; title?: string; children?: JSX.Element }) {
   return (
     <div class="min-w-0 bg-panel px-4 py-3" title={p.title}>
       <div class="text-sm text-fg-2">{p.label}</div>
@@ -138,7 +139,7 @@ function Busy(p: { proc: Proc }) {
 function Agents(p: { d: NowData }) {
   const list = createMemo(() => sortAgents(state.agents.filter((a) => alive(a.status))).sort((a, b) => busyFirst(a.status) - busyFirst(b.status)));
   return (
-    <Card title="Agents" hint="What each agent does now, and what its processes use. 100% is one full core.">
+    <Card title="Running agents" hint="What each agent does now, and what its processes use. 100% is one full core.">
       <Show when={list().length} fallback={<p class="text-sm text-fg-3">No agents run now.</p>}>
         <ul class="-mx-2 flex flex-col">
           <For each={list()}>
@@ -215,7 +216,7 @@ function Limits(p: { d: NowData }) {
   const week = () => state.usage?.seven_day ?? null;
   return (
     <Card title="Plan limits" hint="Where the limits go at the pace of the last hours">
-      <div class="flex flex-col gap-5">
+      <div class="grid gap-5 sm:grid-cols-2 sm:gap-8">
         <ForecastRow label="5-hour limit" w={five()} f={five() && forecast(points(1), five()!.used, five()!.resets_at, 5 * 3600, at(), 3600)} />
         <ForecastRow label="Weekly limit" w={week()} f={week() && forecast(points(2), week()!.used, week()!.resets_at, 7 * 86400, at(), 6 * 3600)} />
       </div>
@@ -256,43 +257,45 @@ function Shares(p: { d: NowData }) {
   );
 }
 
-function Top(p: { d: NowData }) {
+const SHOWN = 5;
+
+/** The busiest processes by one measure. The two lists share `more`, so their cards stay the same height. */
+function Top(p: { title: string; hint: string; list: Proc[]; by: "cpu" | "rss"; more: boolean; onMore: () => void }) {
   return (
-    <Card title="Busiest processes" hint="Over the last two seconds. 100% is one full core.">
-      <Show when={p.d.top.length} fallback={<p class="text-sm text-fg-3">The machine is quiet.</p>}>
-        <div class="-mx-1 overflow-x-auto">
-          <table class="w-full min-w-[36rem] table-fixed text-sm">
-            <thead class="text-left text-xs text-fg-3">
-              <tr>
-                <th class="w-[40%] px-1 pb-2 font-medium">Process</th>
-                <th class="px-1 pb-2 font-medium">Started by</th>
-                <th class="w-16 px-1 pb-2 text-right font-medium">CPU</th>
-                <th class="w-20 px-1 pb-2 text-right font-medium">Memory</th>
-                <th class="w-20 px-1 pb-2 text-right font-medium">Running</th>
+    <Card title={p.title} hint={p.hint}>
+      <table class="w-full table-fixed text-sm">
+        <thead class="text-left text-xs text-fg-3">
+          <tr>
+            <th class="w-[38%] px-1 pb-2 font-medium">Process</th>
+            <th class="px-1 pb-2 font-medium">Started by</th>
+            <th class="w-14 px-1 pb-2 text-right font-medium">CPU</th>
+            <th class="w-16 px-1 pb-2 text-right font-medium">Memory</th>
+          </tr>
+        </thead>
+        <tbody>
+          <For each={p.list.slice(0, p.more ? p.list.length : SHOWN)}>
+            {(t) => (
+              <tr class="border-t border-line/60">
+                <td class="truncate px-1 py-1.5" title={t.args ?? t.name}>
+                  <span class="font-mono text-fg">{t.name}</span>
+                  <Show when={t.args && t.args !== t.name}>
+                    <span class="ml-2 font-mono text-xs text-fg-3">{t.args}</span>
+                  </Show>
+                </td>
+                <td class="truncate px-1 py-1.5">
+                  <OwnerLink owner={t.owner} />
+                </td>
+                <td class={cls("px-1 py-1.5 text-right tabular-nums", p.by === "cpu" ? "font-medium text-fg" : "text-fg-3")}>{pct(t.cpu)}</td>
+                <td class={cls("px-1 py-1.5 text-right tabular-nums", p.by === "rss" ? "font-medium text-fg" : "text-fg-3")}>{bytes(t.rss)}</td>
               </tr>
-            </thead>
-            <tbody>
-              <For each={p.d.top}>
-                {(t) => (
-                  <tr class="border-t border-line/60">
-                    <td class="truncate px-1 py-1.5" title={t.args ?? t.name}>
-                      <span class="font-mono text-fg">{t.name}</span>
-                      <Show when={t.args && t.args !== t.name}>
-                        <span class="ml-2 font-mono text-xs text-fg-3">{t.args}</span>
-                      </Show>
-                    </td>
-                    <td class="truncate px-1 py-1.5">
-                      <OwnerLink owner={t.owner} />
-                    </td>
-                    <td class="px-1 py-1.5 text-right tabular-nums text-fg">{pct(t.cpu)}</td>
-                    <td class="px-1 py-1.5 text-right tabular-nums text-fg-2">{bytes(t.rss)}</td>
-                    <td class="px-1 py-1.5 text-right tabular-nums text-fg-3">{span(t.age)}</td>
-                  </tr>
-                )}
-              </For>
-            </tbody>
-          </table>
-        </div>
+            )}
+          </For>
+        </tbody>
+      </table>
+      <Show when={p.list.length > SHOWN}>
+        <button class="mt-2 px-1 text-sm text-fg-3 hover:text-fg" onClick={() => p.onMore()}>
+          {p.more ? "Show fewer" : `Show ${p.list.length - SHOWN} more`}
+        </button>
       </Show>
     </Card>
   );
@@ -380,6 +383,7 @@ function Ports(p: { d: NowData }) {
 
 export function Now() {
   const [data, setData] = createSignal<NowData | null>(null);
+  const [more, setMore] = createSignal(false);
   let timer: number | undefined;
   let disposed = false;
   const load = async () => {
@@ -402,20 +406,23 @@ export function Now() {
       }
     >
       {(d) => (
-        <div class="flex flex-col gap-4">
-          <Machine d={d()} />
-          <div class="grid items-start gap-4 lg:grid-cols-[3fr_2fr]">
-            <Agents d={d()} />
-            <div class="flex min-w-0 flex-col gap-4">
-              <Limits d={d()} />
-              <Shares d={d()} />
+        <div class="flex flex-col gap-10">
+          <PageSection icon={<Monitor size={16} />} title="Host" hint="What this machine does: CPU, memory, processes and servers">
+            <Machine d={d()} />
+            <div class="grid gap-4 lg:grid-cols-2">
+              <Top title="Most CPU" hint="Over the last two seconds. 100% is one full core." list={d().top} by="cpu" more={more()} onMore={() => setMore(!more())} />
+              <Top title="Most memory" hint="Resident memory of each process" list={d().top_mem} by="rss" more={more()} onMore={() => setMore(!more())} />
             </div>
-          </div>
-          <Top d={d()} />
-          <div class="grid items-start gap-4 lg:grid-cols-2">
+            <div class="grid gap-4 lg:grid-cols-2">
+              <Shares d={d()} />
+              <Ports d={d()} />
+            </div>
             <Pipelines d={d()} />
-            <Ports d={d()} />
-          </div>
+          </PageSection>
+          <PageSection icon={<Bot size={16} />} title="Agents" hint="What each agent does, and where the plan limits go">
+            <Agents d={d()} />
+            <Limits d={d()} />
+          </PageSection>
         </div>
       )}
     </Show>

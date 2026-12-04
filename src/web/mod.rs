@@ -172,6 +172,7 @@ pub fn run(mut cfg: Config, listen: Listen, open: bool) -> ExitCode {
         };
         let hub = Arc::new(Hub { snap: RwLock::default(), cmd: Mutex::new(cmd), token, port, state: state_tx, events, asked: AtomicU64::new(0), served: watch::channel(0).0, viewers: Mutex::new(0) });
 
+        crate::machine::start();
         let bridge = Arc::clone(&hub);
         std::thread::spawn(move || {
             for snap in snaps {
@@ -229,6 +230,7 @@ pub fn run(mut cfg: Config, listen: Listen, open: bool) -> ExitCode {
             .route("/api/timeline", get(timeline))
             .route("/api/insights", get(insights))
             .route("/api/now", get(now::now))
+            .route("/api/host-history", get(now::history))
             .route("/api/mr/changes", get(review::mr_changes))
             .route("/api/mr/drafts", get(review::mr_drafts))
             .route("/api/mr/review_prompt", get(review::mr_review_prompt))

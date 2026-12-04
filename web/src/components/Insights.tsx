@@ -4,11 +4,12 @@ import { DAY, type Report, type Summary, SLOTS, cacheHit, cost, dayStart, days, 
 import { now, readStored, state, writeStored } from "../store";
 import { cls, modelName, money, until } from "../util";
 import { Activity } from "./Activity";
+import { HostHistory, HostRange, useHostHours } from "./HostHistory";
 import { Now } from "./Now";
 import { type Column, Heatmap, ShareBar, StackedBars, StepLines, Swatch } from "./charts";
-import { Chart, X } from "./icons";
+import { Bot, Chart, Monitor, X } from "./icons";
 import { Segmented } from "./Settings";
-import { Card, Spinner } from "./ui";
+import { Card, PageSection, Spinner } from "./ui";
 
 const RANGES: [number, string][] = [
   [7, "7 days"],
@@ -127,7 +128,7 @@ function Limits(p: { report: Report; until: number; from: number }) {
   });
   return (
     <Card title="Plan limits" hint="How much of the 5-hour and weekly limits you used" right={<Legend items={series()} />}>
-      <div class="mb-5 flex flex-col gap-5 sm:flex-row sm:gap-8">
+      <div class="mb-5 grid gap-5 sm:grid-cols-2 sm:gap-8">
         <LimitNow label="5-hour limit" w={state.usage?.five_hour ?? null} color="var(--series-1)" />
         <LimitNow label="Weekly limit" w={state.usage?.seven_day ?? null} color="var(--series-2)" />
       </div>
@@ -485,78 +486,88 @@ function History() {
   });
   const filtered = () => !!(repo() || model());
 
+  const [hostHours, setHostHours] = useHostHours();
+
   return (
-    <>
-      <div class="mb-4 flex flex-wrap items-center justify-end gap-3">
-        <Show when={repo()}>
-          <FilterChip label={repo()!} onClear={() => setRepo(null)} />
-        </Show>
-        <Show when={model()}>
-          <FilterChip label={label(model()!)} onClear={() => setModel(null)} />
-        </Show>
-        <Segmented label="Period" value={span()} onChange={setSpan} options={RANGES} />
-      </div>
-
-      <Show when={report()?.ready === false}>
-        <div class="mb-4 flex items-center gap-2 rounded-xl border border-line bg-panel px-4 py-3 text-sm text-fg-2">
-          <Spinner size={14} /> Reading your Claude transcripts for the first time…
-        </div>
-      </Show>
-
-      <Show
-        when={sum()}
-        fallback={
-          <div class="grid gap-4">
-            <div class="skeleton h-[84px]" />
-            <div class="skeleton h-72" />
+    <div class="flex flex-col gap-10">
+      <PageSection icon={<Monitor size={16} />} title="Host" hint="How hard this machine worked" right={<HostRange hours={hostHours()} onChange={setHostHours} />}>
+        <HostHistory hours={hostHours()} />
+      </PageSection>
+      <PageSection
+        icon={<Bot size={16} />}
+        title="Agents"
+        hint="Tokens, limits and agent time for every Claude session"
+        right={
+          <div class="flex flex-wrap items-center gap-3">
+            <Show when={repo()}>
+              <FilterChip label={repo()!} onClear={() => setRepo(null)} />
+            </Show>
+            <Show when={model()}>
+              <FilterChip label={label(model()!)} onClear={() => setModel(null)} />
+            </Show>
+            <Segmented label="Period" value={span()} onChange={setSpan} options={RANGES} />
           </div>
         }
       >
-        {(s) => (
-          <div class="flex flex-col gap-4">
-            <div class="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-line bg-line md:grid-cols-3 xl:grid-cols-6">
-              <Kpi label="Tokens" value={fmt(total(s().cur.tokens))} cur={total(s().cur.tokens)} prev={total(s().prev.tokens)} span={span()} title="Input, output, cache writes and cache reads" />
-              <Kpi label="Output" value={fmt(s().cur.tokens.output)} cur={s().cur.tokens.output} prev={s().prev.tokens.output} span={span()} title="Tokens the models wrote" />
-              <Kpi label="API value" value={usd(s().cur.cost)} cur={s().cur.cost} prev={s().prev.cost} span={span()} title="What the tokens would cost at API list prices. A subscription is billed differently." />
-              <Kpi label="Cache hits" value={pct(cacheHit(s().cur.tokens))} cur={cacheHit(s().cur.tokens)} prev={cacheHit(s().prev.tokens)} span={span()} title="Share of the prompt read from the cache: higher is cheaper and faster" />
-              <Kpi label="Prompts" value={model() ? "—" : fmt(s().cur.prompts)} cur={s().cur.prompts} prev={s().prev.prompts} span={span()} title="Messages you sent" />
-              <Kpi label="Sessions" value={model() ? "—" : fmt(s().cur.sessions)} cur={s().cur.sessions} prev={s().prev.sessions} span={span()} title="Claude sessions started" />
+        <Show when={report()?.ready === false}>
+          <div class="flex items-center gap-2 rounded-xl border border-line bg-panel px-4 py-3 text-sm text-fg-2">
+            <Spinner size={14} /> Reading your Claude transcripts for the first time…
+          </div>
+        </Show>
+
+        <Show
+          when={sum()}
+          fallback={
+            <div class="grid gap-4">
+              <div class="skeleton h-[84px]" />
+              <div class="skeleton h-72" />
             </div>
+          }
+        >
+          {(s) => (
+            <div class="flex flex-col gap-4">
+              <div class="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-line bg-line md:grid-cols-3 xl:grid-cols-6">
+                <Kpi label="Tokens" value={fmt(total(s().cur.tokens))} cur={total(s().cur.tokens)} prev={total(s().prev.tokens)} span={span()} title="Input, output, cache writes and cache reads" />
+                <Kpi label="Output" value={fmt(s().cur.tokens.output)} cur={s().cur.tokens.output} prev={s().prev.tokens.output} span={span()} title="Tokens the models wrote" />
+                <Kpi label="API value" value={usd(s().cur.cost)} cur={s().cur.cost} prev={s().prev.cost} span={span()} title="What the tokens would cost at API list prices. A subscription is billed differently." />
+                <Kpi label="Cache hits" value={pct(cacheHit(s().cur.tokens))} cur={cacheHit(s().cur.tokens)} prev={cacheHit(s().prev.tokens)} span={span()} title="Share of the prompt read from the cache: higher is cheaper and faster" />
+                <Kpi label="Prompts" value={model() ? "—" : fmt(s().cur.prompts)} cur={s().cur.prompts} prev={s().prev.prompts} span={span()} title="Messages you sent" />
+                <Kpi label="Sessions" value={model() ? "—" : fmt(s().cur.sessions)} cur={s().cur.sessions} prev={s().prev.sessions} span={span()} title="Claude sessions started" />
+              </div>
 
-            <TokensByDay sum={s()} span={span()} />
+              <TokensByDay sum={s()} span={span()} />
 
-            <Show when={!filtered()}>
-              <Limits report={report()!} until={untilT()} from={s().from} />
-            </Show>
+              <Show when={!filtered()}>
+                <Limits report={report()!} until={untilT()} from={s().from} />
+              </Show>
 
-            <div class="grid items-start gap-4 lg:grid-cols-2">
-              <div class="flex min-w-0 flex-col gap-4">
-                <Models sum={s()} selected={model()} onSelect={setModel} />
+              <Models sum={s()} selected={model()} onSelect={setModel} />
+              <div class="grid gap-4 lg:grid-cols-2">
                 <Tools sum={s()} filtered={filtered()} />
                 <Commands sum={s()} byModel={!!model()} />
               </div>
               <Repos sum={s()} selected={repo()} onSelect={setRepo} />
+
+              <Card title="When you work" hint="Replies by weekday and hour, in your time zone">
+                <Heatmap cells={s().heat} unit="replies" format={fmt} />
+              </Card>
+
+              <AgentTime span={span()} until={untilT()} />
+
+              <div class="mt-2">
+                <Activity />
+              </div>
+
+              <p class="px-1 text-xs text-fg-3">
+                <Chart size={12} class="mr-1 inline -translate-y-px" />
+                Read from the transcripts in ~/.claude/projects, so sessions outside jugglr count too. jugglr keeps the sums after Claude Code removes old transcripts. Cost uses
+                API list prices; a subscription is billed differently.
+              </p>
             </div>
-
-            <Card title="When you work" hint="Replies by weekday and hour, in your time zone">
-              <Heatmap cells={s().heat} unit="replies" format={fmt} />
-            </Card>
-
-            <AgentTime span={span()} until={untilT()} />
-
-            <div class="mt-2">
-              <Activity />
-            </div>
-
-            <p class="px-1 text-xs text-fg-3">
-              <Chart size={12} class="mr-1 inline -translate-y-px" />
-              Read from the transcripts in ~/.claude/projects, so sessions outside jugglr count too. jugglr keeps the sums after Claude Code removes old transcripts. Cost uses
-              API list prices; a subscription is billed differently.
-            </p>
-          </div>
-        )}
-      </Show>
-    </>
+          )}
+        </Show>
+      </PageSection>
+    </div>
   );
 }
 
@@ -572,7 +583,7 @@ export function Insights() {
         <div class="mr-auto">
           <h1 class="text-xl font-semibold tracking-[-0.02em] text-fg">Insights</h1>
           <p class="mt-0.5 text-fg-2">
-            {tab() === "now" ? "What this machine and your agents do right now." : "Tokens, limits and agent time for every Claude session on this machine."}
+            {tab() === "now" ? "What this machine and your agents do right now." : "How this machine and your agents worked over time."}
           </p>
         </div>
         <Segmented
@@ -580,7 +591,7 @@ export function Insights() {
           value={tab()}
           onChange={setTab}
           options={[
-            ["now", "Now"],
+            ["now", "Live"],
             ["history", "History"],
           ]}
         />

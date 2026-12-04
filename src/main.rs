@@ -8,6 +8,7 @@ mod git;
 mod history;
 mod gitlab;
 mod hooks;
+mod hostlog;
 mod input;
 mod insights;
 mod kept;
