@@ -4,94 +4,149 @@
 <meta charset="utf-8">
 <title>jugglr</title>
 <style>
+  /* The web app's default theme, so the picker looks like the same app. */
   :root {
-    color-scheme: dark;
-    --bg: #0b0d12; --panel: #12151c; --raised: #1a1e27; --line: #252a35;
-    --fg: #e6eaf2; --fg-2: #a9b1c2; --fg-3: #6b7385;
-    --accent: #7aa2ff; --ok: #5fd38d; --warn: #f2c14e; --bad: #ff6b6b;
+    color-scheme: light;
+    --bg: #fbfbfa; --panel: #ffffff; --raised: #ffffff; --hover: #f1f1ef; --line: #e9e8e4; --line-strong: #d9d7d1;
+    --fg: #1b1a18; --fg-2: #5b5853; --fg-3: #8e8a83; --accent: #c15f3c; --accent-fg: #ffffff; --accent-soft: #f7e6de;
+    --idle: #2f855a; --idle-soft: #e3f4ea; --waiting: #b7791f; --waiting-soft: #fdf3dc; --danger: #d64545; --danger-soft: #fbe5e5;
+    --shadow: 0 1px 2px rgb(0 0 0 / 0.04), 0 4px 16px rgb(0 0 0 / 0.06);
+    --shadow-lg: 0 8px 24px rgb(0 0 0 / 0.08), 0 24px 64px rgb(0 0 0 / 0.12);
   }
-  @media (prefers-color-scheme: light) {
+  @media (prefers-color-scheme: dark) {
     :root {
-      color-scheme: light;
-      --bg: #f6f7f9; --panel: #ffffff; --raised: #eef0f4; --line: #dde1e8;
-      --fg: #14171f; --fg-2: #4a5263; --fg-3: #8a92a3;
-      --accent: #2f5fd0; --ok: #1f9d55; --warn: #b7791f; --bad: #d64545;
+      color-scheme: dark;
+      --bg: #0c0c0e; --panel: #121215; --raised: #18181c; --hover: #1e1e23; --line: #24242a; --line-strong: #33333b;
+      --fg: #ececf1; --fg-2: #a3a3ad; --fg-3: #6c6c77; --accent: #e07b53; --accent-fg: #160d08; --accent-soft: #2e1d16;
+      --idle: #5cc98a; --idle-soft: #14281d; --waiting: #f0b44c; --waiting-soft: #2d2413; --danger: #f2706a; --danger-soft: #33171a;
+      --shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 4px 16px rgb(0 0 0 / 0.3);
+      --shadow-lg: 0 12px 32px rgb(0 0 0 / 0.5), 0 32px 80px rgb(0 0 0 / 0.5);
     }
   }
   * { box-sizing: border-box; }
+  html, body { height: 100%; }
   body {
-    margin: 0; padding: 20px 16px; background: var(--bg); color: var(--fg);
-    font: 13px/1.45 -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
+    margin: 0; display: flex; flex-direction: column; background: var(--bg); color: var(--fg);
+    font: 13px/1.45 "Inter Variable", "Inter", -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", sans-serif;
     -webkit-user-select: none; user-select: none; cursor: default;
   }
-  header { display: flex; align-items: center; gap: 10px; margin: 0 4px 18px; }
-  header img { width: 28px; height: 28px; }
-  header h1 { font-size: 15px; font-weight: 600; margin: 0; }
-  header span { color: var(--fg-3); }
-  h2 { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--fg-3); margin: 0 4px 6px; }
-  ul { list-style: none; margin: 0 0 18px; padding: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
-  li { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-top: 1px solid var(--line); }
-  li:first-child { border-top: 0; }
-  li:hover { background: var(--raised); }
-  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--line); flex: none; }
-  .connected .dot { background: var(--ok); }
-  .connecting .dot, .reconnecting .dot { background: var(--warn); animation: pulse 1s ease-in-out infinite alternate; }
-  .failed .dot { background: var(--bad); }
-  @keyframes pulse { to { opacity: .35; } }
-  .name { font-weight: 500; }
-  .text { color: var(--fg-3); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .failed .text { color: var(--bad); white-space: normal; -webkit-user-select: text; user-select: text; }
+  button, input { font: inherit; color: inherit; }
+
+  header { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 22px 20px 14px; }
+  header img { width: 44px; height: 44px; }
+  header h1 { margin: 0; font-size: 18px; font-weight: 600; letter-spacing: -0.01em; }
+  header p { margin: 0; color: var(--fg-3); }
+
+  .search {
+    display: flex; align-items: center; gap: 8px; margin: 0 20px 14px; height: 38px; padding: 0 12px;
+    background: var(--raised); border: 1px solid var(--line-strong); border-radius: 10px; box-shadow: var(--shadow);
+  }
+  .search:focus-within { border-color: color-mix(in srgb, var(--accent) 60%, transparent); }
+  .search svg { color: var(--fg-3); flex: none; }
+  .search input { flex: 1; min-width: 0; border: 0; outline: none; background: none; font-size: 14px; }
+  .search input::placeholder { color: var(--fg-3); }
+  .kbd {
+    font: 10.5px/1 ui-monospace, "JetBrains Mono", monospace; padding: 3px 5px; border-radius: 5px;
+    border: 1px solid var(--line-strong); border-bottom-width: 2px; color: var(--fg-2); background: var(--panel);
+  }
+
+  main { flex: 1; min-height: 0; overflow-y: auto; padding: 0 20px 12px; scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
+  h2 { margin: 14px 4px 6px; font-size: 11.5px; font-weight: 500; color: var(--fg-3); }
+  h2:first-child { margin-top: 2px; }
+  .list { display: flex; flex-direction: column; gap: 6px; }
+
+  .host {
+    position: relative; display: flex; align-items: center; gap: 12px; padding: 10px 10px 10px 12px;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 10px; transition: border-color .12s, background .12s;
+  }
+  .host:hover { background: var(--hover); }
+  .host.selected { border-color: color-mix(in srgb, var(--accent) 55%, transparent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .icon { display: grid; place-items: center; width: 32px; height: 32px; flex: none; border-radius: 8px; background: var(--hover); color: var(--fg-2); }
+  .host.connected .icon, .host.reconnecting .icon { background: var(--idle-soft); color: var(--idle); }
+  .host.failed .icon { background: var(--danger-soft); color: var(--danger); }
+  .host.connecting .icon { background: var(--waiting-soft); color: var(--waiting); }
   .info { flex: 1; min-width: 0; }
-  button {
-    font: inherit; border: 1px solid var(--line); background: var(--raised); color: var(--fg);
-    border-radius: 6px; padding: 4px 12px; cursor: pointer; flex: none;
+  .top { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .name { font-weight: 500; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .text { color: var(--fg-3); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .failed .text { color: var(--danger); }
+  .details {
+    margin-top: 6px; padding: 8px 10px; border-radius: 8px; background: var(--danger-soft); color: var(--danger);
+    font: 11.5px/1.45 ui-monospace, "JetBrains Mono", monospace; white-space: pre-wrap; word-break: break-word;
+    -webkit-user-select: text; user-select: text; cursor: text;
   }
-  button:hover { border-color: var(--fg-3); }
-  li button + button { margin-left: -4px; }
-  .actions { display: flex; gap: 12px; margin-top: 2px; }
-  button.link { border: 0; background: none; padding: 0; color: var(--fg-3); font-size: 12px; }
-  button.link:hover { color: var(--accent); }
-  button.link:disabled { opacity: .5; cursor: default; }
-  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-  form { display: flex; gap: 8px; }
-  input {
-    flex: 1; min-width: 0; font: inherit; color: var(--fg); background: var(--panel);
-    border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; outline: none;
+  .links { display: flex; gap: 12px; margin-top: 2px; }
+
+  .pill { display: inline-flex; align-items: center; gap: 5px; flex: none; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 500; }
+  .pill::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  .pill.connected, .pill.reconnecting { background: var(--idle-soft); color: var(--idle); }
+  .pill.connecting { background: var(--waiting-soft); color: var(--waiting); }
+  .pill.connecting::before, .pill.reconnecting::before { animation: pulse 1s ease-in-out infinite alternate; }
+  .pill.failed { background: var(--danger-soft); color: var(--danger); }
+  .pill.server { background: var(--hover); color: var(--fg-2); }
+  @keyframes pulse { to { opacity: .3; } }
+
+  .btn {
+    flex: none; height: 30px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--line-strong);
+    background: var(--raised); font-weight: 500; cursor: pointer; transition: background .12s, border-color .12s;
   }
-  input:focus { border-color: var(--accent); }
-  .empty { color: var(--fg-3); padding: 12px; }
-  .banner { background: var(--panel); border: 1px solid var(--warn); border-radius: 8px; padding: 10px 12px; margin-bottom: 18px; }
-  .banner p { margin: 0 0 8px; }
+  .btn:hover { background: var(--hover); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
+  .btn.primary:hover { filter: brightness(1.06); }
+  .more { width: 30px; padding: 0; display: grid; place-items: center; color: var(--fg-3); border-color: transparent; background: none; }
+  .more:hover { color: var(--fg); }
+  .link { border: 0; background: none; padding: 0; color: var(--fg-3); font-size: 12px; cursor: pointer; }
+  .link:hover { color: var(--accent); }
+
+  .menu {
+    position: fixed; z-index: 10; min-width: 170px; padding: 4px; border-radius: 10px;
+    background: var(--raised); border: 1px solid var(--line-strong); box-shadow: var(--shadow-lg);
+  }
+  .menu button { display: block; width: 100%; padding: 6px 10px; border: 0; border-radius: 6px; background: none; text-align: left; cursor: pointer; }
+  .menu button:hover { background: var(--hover); }
+  .menu button.danger { color: var(--danger); }
+  .menu .note { padding: 4px 10px 6px; color: var(--fg-3); font-size: 11.5px; }
+
+  .empty { padding: 14px 12px; color: var(--fg-3); text-align: center; border: 1px dashed var(--line-strong); border-radius: 10px; }
+
+  .banner { margin: 0 20px 14px; padding: 12px; border-radius: 10px; background: var(--waiting-soft); border: 1px solid color-mix(in srgb, var(--waiting) 35%, transparent); }
+  .banner p { margin: 0 0 10px; }
+  .banner code { font: 12px ui-monospace, "JetBrains Mono", monospace; }
   .banner div { display: flex; gap: 8px; }
-  .check { display: flex; align-items: center; gap: 6px; color: var(--fg-2); margin: -10px 4px 18px; }
-  .check input { flex: none; margin: 0; }
-  .error { color: var(--bad); margin: 6px 4px 0; min-height: 1em; }
+
+  footer { display: flex; align-items: center; gap: 12px; padding: 10px 20px; border-top: 1px solid var(--line); color: var(--fg-3); font-size: 12px; }
+  footer label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+  footer input { margin: 0; accent-color: var(--accent); }
+  footer .hint { margin-left: auto; display: flex; align-items: center; gap: 4px; }
+  .error { margin: 0 20px 10px; padding: 8px 12px; border-radius: 8px; background: var(--danger-soft); color: var(--danger); -webkit-user-select: text; user-select: text; }
+  .error:empty { display: none; }
 </style>
 </head>
 <body>
 <header>
   <img src="logo.png" alt="">
   <h1>jugglr</h1>
-  <span>Pick a machine</span>
+  <p>Choose a machine to juggle on</p>
 </header>
+
+<label class="search">
+  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+  <input id="q" placeholder="Search hosts or type user@host" autocomplete="off" spellcheck="false" autofocus>
+  <span class="kbd">↵</span>
+</label>
 
 <div id="hooks" class="banner" hidden>
   <p>Claude Code on <b id="hooks-host"></b> has no jugglr hooks, so agents show no status. Add them to <code>~/.claude/settings.json</code> there?</p>
-  <div><button id="hooks-yes" class="primary">Add hooks</button><button id="hooks-no">Not now</button></div>
+  <div><button id="hooks-yes" class="btn primary">Add hooks</button><button id="hooks-no" class="btn">Not now</button></div>
 </div>
 
-<h2>Here</h2>
-<ul id="local"></ul>
-<label class="check"><input type="checkbox" id="open-at-start"> Open at start</label>
-<h2>Hosts</h2>
-<ul id="hosts"><li class="empty">Reading ~/.ssh/config…</li></ul>
-
-<h2>Other host</h2>
-<form id="other">
-  <input id="other-host" placeholder="user@host" autocomplete="off" spellcheck="false">
-  <button class="primary">Connect</button>
-</form>
 <p id="error" class="error"></p>
+<main id="list"></main>
+
+<footer>
+  <label><input type="checkbox" id="open-at-start"> Open at start</label>
+  <span class="hint"><span class="kbd">↑</span><span class="kbd">↓</span> pick <span class="kbd">↵</span> connect</span>
+</footer>
 
 <script src="main.js"></script>
 </body>
