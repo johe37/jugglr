@@ -14,11 +14,11 @@ import { MemoryPanel } from "./Memory";
 import { questionsOf } from "../questions";
 import { AgentHistory, SessionPane, showAgentHistory } from "./AgentHistory";
 import { LocalPipelines, PipelinePane, RunPane, showPipelines } from "./LocalPipelines";
-import { Archive, ArrowDown, ArrowUp, Bot, Check, ChevronDown, Hand, Done, History, More, Branch, Chat, External, File, Layers, Maximize, Minimize, Minus, PanelRight, Pipeline, Plus, Refresh, Rename, Terminal as TermIcon, Trash, Undo, X } from "./icons";
-import { Badge, Button, Edge, Empty, IconButton, MenuButton, Spinner, StatusPill, WindowIcon, kindIcon, SectionTitle, Resizer, type MenuItem } from "./ui";
-import { agentsView, setAgentsView, focus, groupOf, movePanelTab, panelTab, panelTabs, panelWidth, setPanelTab, showNav, splitWith, type PanelTab, showPanel, toggleFocus, togglePanel } from "../layout";
+import { Archive, ArrowDown, ArrowUp, Bot, Check, ChevronDown, Hand, Done, History, More, Branch, Chat, External, File, Layers, Maximize, Minimize, Minus, Pipeline, Plus, Refresh, Rename, Terminal as TermIcon, Trash, Undo, X } from "./icons";
+import { Badge, Button, Edge, Empty, IconButton, MenuButton, RailBadge, RailMark, Spinner, railItem, StatusPill, WindowIcon, kindIcon, SectionTitle, Resizer, type MenuItem } from "./ui";
+import { agentsView, setAgentsView, focus, groupOf, movePanelTab, panelTab, panelTabs, panelWidth, setPanelTab, showTree, splitWith, type PanelTab, showPanel, toggleFocus, togglePanel } from "../layout";
 import { type Edge as Side, type Node } from "../splits";
-import { panelTabHidden, panelTabLabels, setLastAgentView, setPanelTabLabels, tabsMode, togglePanelTabHidden, type TabLabels } from "../settings";
+import { panelTabHidden, setLastAgentView, tabsMode, togglePanelTabHidden } from "../settings";
 import { TabHost, nextPane, type HostWindows } from "./TabHost";
 
 const Terminal = lazy(() => import("./Terminal").then((m) => ({ default: m.Terminal })));
@@ -188,35 +188,37 @@ function ChangeGroup(p: { ws: Workspace; side: "staged" | "unstaged"; files: Git
   );
 }
 
-const PANEL_TAB = { git: ["Git", Branch], files: ["Files", File], agents: ["Agents", History], ci: ["Pipelines", Pipeline] } as const satisfies Record<PanelTab, unknown>;
-const TAB_LABELS: [TabLabels, string][] = [
-  ["auto", "Text when it fits"],
-  ["labels", "Always text"],
-  ["icons", "Icons, text on the current tab"],
-];
+const PANEL_TAB = { git: ["Git", Branch], files: ["Files", File], agents: ["Agents", Bot], ci: ["Pipelines", Pipeline] } as const satisfies Record<PanelTab, unknown>;
 const [draggingTab, setDraggingTab] = createSignal<PanelTab | null>(null);
 
-function SidePanel(p: { ws: Workspace }) {
-  const g = () => p.ws.git;
-  // A narrow panel shows the tabs as icons only. need is the row's width with labels, measured while they show.
-  const [narrow, setNarrow] = createSignal(false);
-  let need = 0;
-  const fitTabs = (row: HTMLElement) => {
-    const ro = new ResizeObserver(() => {
-      if (!narrow()) need = row.scrollWidth;
-      setNarrow(need > row.clientWidth);
-    });
-    ro.observe(row);
-    onCleanup(() => ro.disconnect());
-  };
-  const labelOf = (tab: PanelTab) => panelTabLabels() === "labels" || (panelTabLabels() === "icons" ? panelTab() === tab : !narrow());
+/** The tabs a workspace's side panel shows, and the one on screen. */
+function panelTabsOf(ws: () => Workspace) {
   // A hidden tab still shows while it is the current one, so a jump to it from elsewhere lands somewhere visible.
-  const available = (t: PanelTab) => t !== "ci" || !!p.ws.ci;
+  const available = (t: PanelTab) => t !== "ci" || !!ws().ci;
   const tabs = createMemo(() => {
     const shown = panelTabs().filter((t) => available(t) && (!panelTabHidden(t) || t === panelTab()));
     return shown.length ? shown : (["git"] as PanelTab[]);
   });
   const current = () => (tabs().includes(panelTab()) ? panelTab() : tabs()[0]);
+  return { available, tabs, current };
+}
+
+/**
+ * The column of tab icons at the right edge, as in VS Code. It stays when the panel is collapsed,
+ * so the counts on the icons still show. A click on the open tab collapses the panel.
+ */
+function PanelRail(p: { ws: Workspace }) {
+  const { available, tabs, current } = panelTabsOf(() => p.ws);
+  const g = () => p.ws.git;
+  const waiting = () => (store.byWorkspace().get(p.ws.name) ?? []).filter((a) => a.status === "waiting").length;
+  const pipeline = () => p.ws.ci?.latest;
+  const pick = (t: PanelTab) => {
+    if (!showPanel()) {
+      setPanelTab(t);
+      togglePanel();
+    } else if (current() === t) togglePanel();
+    else setPanelTab(t);
+  };
   const hideTab = (t: PanelTab) => {
     const hiding = !panelTabHidden(t);
     togglePanelTabHidden(t);
@@ -225,7 +227,96 @@ function SidePanel(p: { ws: Workspace }) {
       if (next) setPanelTab(next);
     }
   };
-  const [tabMenu, setTabMenu] = createSignal<{ x: number; y: number } | null>(null);
+  const [menu, setMenu] = createSignal<{ x: number; y: number } | null>(null);
+  return (
+    <div
+      class="flex h-full w-12 shrink-0 flex-col items-center gap-1 border-l border-line bg-panel py-3"
+      role="tablist"
+      aria-orientation="vertical"
+      onContextMenu={(e) => (e.preventDefault(), setMenu({ x: e.clientX, y: e.clientY }))}
+    >
+      <For each={tabs()}>
+        {(tab) => {
+          const on = () => showPanel() && current() === tab;
+          return (
+            <button
+              role="tab"
+              aria-selected={on()}
+              aria-label={PANEL_TAB[tab][0]}
+              title={`${PANEL_TAB[tab][0]}. Drag to reorder. Right-click to hide tabs`}
+              draggable="true"
+              class={cls(railItem(on()), draggingTab() === tab && "opacity-50")}
+              onClick={() => pick(tab)}
+              onDragStart={(e) => {
+                e.dataTransfer!.effectAllowed = "move";
+                e.dataTransfer!.setData("text/plain", tab);
+                setDraggingTab(tab);
+              }}
+              onDragEnd={() => setDraggingTab(null)}
+              onDragOver={(e) => {
+                const from = draggingTab();
+                if (!from) return;
+                e.preventDefault();
+                if (from === tab) return;
+                const all = panelTabs();
+                const after = all.indexOf(tab) > all.indexOf(from);
+                // Move only past the middle of the icon, so it does not flip back and forth.
+                const r = e.currentTarget.getBoundingClientRect();
+                if (after ? e.clientY > r.top + r.height / 2 : e.clientY < r.top + r.height / 2) movePanelTab(from, after ? (all[all.indexOf(tab) + 1] ?? null) : tab);
+              }}
+              onDrop={(e) => e.preventDefault()}
+            >
+              <RailMark on={on()} side="right" />
+              <Dynamic component={PANEL_TAB[tab][1]} size={18} />
+              <Show when={tab === "agents"}>
+                <RailBadge count={waiting()} tone="waiting" />
+              </Show>
+              <Show when={tab === "git"}>
+                <RailBadge count={g()?.files.length} />
+              </Show>
+              <Show when={tab === "ci" && pipeline()}>
+                {(l) => (
+                  <span class="pointer-events-none absolute -right-0.5 -top-0.5 grid place-items-center rounded-full bg-panel p-[2px]" title={`Local pipeline #${l().id}: ${l().status}`}>
+                    <Show when={l().status === "running" || l().status === "pending"} fallback={<span class={cls("size-2 rounded-full", l().status === "success" ? "bg-idle" : l().status === "failed" ? "bg-danger" : "bg-fg-3")} />}>
+                      <Spinner size={9} />
+                    </Show>
+                  </span>
+                )}
+              </Show>
+            </button>
+          );
+        }}
+      </For>
+      <Show when={menu()} keyed>
+        {(at) => {
+          const close = () => setMenu(null);
+          const check = (on: boolean) => <Check size={13} class={on ? "" : "invisible"} />;
+          return (
+            <Popup at={at} onClose={close} class="min-w-[12rem]">
+              <div role="menu">
+                <div class="px-2.5 pb-1 pt-1.5 text-xs font-medium text-fg-3">Tabs</div>
+                <For each={panelTabs()}>
+                  {(t) => (
+                    <PopupItem
+                      icon={check(!panelTabHidden(t))}
+                      label={PANEL_TAB[t][0] + (available(t) ? "" : " (no CI config here)")}
+                      run={() => hideTab(t)}
+                      close={close}
+                    />
+                  )}
+                </For>
+              </div>
+            </Popup>
+          );
+        }}
+      </Show>
+    </div>
+  );
+}
+
+function SidePanel(p: { ws: Workspace }) {
+  const g = () => p.ws.git;
+  const { current } = panelTabsOf(() => p.ws);
   // A new branch tracks the one it was made from, like origin/main, until its first push.
   const pushed = () => !!g()?.branch && !!g()!.upstream?.endsWith(`/${g()!.branch}`);
   const canPush = () => !!g()?.branch && g()!.remotes.length > 0 && (!pushed() || g()!.ahead > 0);
@@ -430,79 +521,6 @@ function SidePanel(p: { ws: Workspace }) {
   return (
     <aside class="relative flex h-full shrink-0 flex-col border-l border-line bg-panel" style={{ width: `${panelWidth.width()}px` }}>
       <Resizer size={panelWidth} side="left" label="Side panel width" />
-      <div
-        ref={fitTabs}
-        class={cls("flex shrink-0 justify-center gap-1 border-b border-line px-3 py-1.5", panelTabLabels() === "labels" ? "flex-wrap" : "overflow-hidden")}
-        role="tablist"
-        onContextMenu={(e) => (e.preventDefault(), setTabMenu({ x: e.clientX, y: e.clientY }))}
-      >
-        <For each={tabs()}>
-          {(tab) => (
-            <button
-              role="tab"
-              aria-selected={current() === tab}
-              draggable="true"
-              title={labelOf(tab) ? "Drag to reorder. Right-click to hide tabs" : `${PANEL_TAB[tab][0]}. Drag to reorder. Right-click to hide tabs`}
-              aria-label={PANEL_TAB[tab][0]}
-              class={cls(
-                "flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1 text-sm",
-                current() === tab ? "bg-hover text-fg" : "text-fg-3 hover:text-fg",
-                draggingTab() === tab && "opacity-50",
-              )}
-              onClick={() => setPanelTab(tab)}
-              onDragStart={(e) => {
-                e.dataTransfer!.effectAllowed = "move";
-                e.dataTransfer!.setData("text/plain", tab);
-                setDraggingTab(tab);
-              }}
-              onDragEnd={() => setDraggingTab(null)}
-              onDragOver={(e) => {
-                const from = draggingTab();
-                if (!from) return;
-                e.preventDefault();
-                if (from === tab) return;
-                const all = panelTabs();
-                const after = all.indexOf(tab) > all.indexOf(from);
-                // Move only once the pointer would still be on the dragged tab after the move, so tabs of other widths do not flip back and forth.
-                const r = e.currentTarget.getBoundingClientRect();
-                const width = e.currentTarget.parentElement!.querySelector<HTMLElement>(`[data-tab="${from}"]`)!.offsetWidth;
-                if (after ? e.clientX > r.right - width : e.clientX < r.left + width) movePanelTab(from, after ? (all[all.indexOf(tab) + 1] ?? null) : tab);
-              }}
-              onDrop={(e) => e.preventDefault()}
-              data-tab={tab}
-            >
-              <Dynamic component={PANEL_TAB[tab][1]} size={13} />
-              <Show when={labelOf(tab)}>{PANEL_TAB[tab][0]}</Show>
-            </button>
-          )}
-        </For>
-      </div>
-      <Show when={tabMenu()} keyed>
-        {(at) => {
-          const close = () => setTabMenu(null);
-          const check = (on: boolean) => <Check size={13} class={on ? "" : "invisible"} />;
-          return (
-            <Popup at={at} onClose={close} class="min-w-[12rem]">
-              <div role="menu">
-                <div class="px-2.5 pb-1 pt-1.5 text-xs font-medium text-fg-3">Tabs</div>
-                <For each={panelTabs()}>
-                  {(t) => (
-                    <PopupItem
-                      icon={check(!panelTabHidden(t))}
-                      label={PANEL_TAB[t][0] + (available(t) ? "" : " (no CI config here)")}
-                      run={() => hideTab(t)}
-                      close={close}
-                    />
-                  )}
-                </For>
-                <div class="my-1 h-px bg-line" />
-                <div class="px-2.5 pb-1 pt-1.5 text-xs font-medium text-fg-3">Labels</div>
-                <For each={TAB_LABELS}>{([v, label]) => <PopupItem icon={check(panelTabLabels() === v)} label={label} run={() => setPanelTabLabels(v)} close={close} />}</For>
-              </div>
-            </Popup>
-          );
-        }}
-      </Show>
       <div class="flex min-h-0 flex-1 flex-col overflow-y-auto">
         <Show when={current() === "ci"}>
           <LocalPipelines ws={p.ws} />
@@ -801,7 +819,7 @@ export function WorkspaceView(p: { name: string; window: string | null }) {
     });
 
   // With the tree only, the sidebar lists the windows. Without the sidebar (hidden, or a phone) the tabs come back.
-  const tabsHidden = () => tabsMode() === "tree" && showNav();
+  const tabsHidden = () => tabsMode() === "tree" && showTree();
   // Alt-click opens it in a split, to the right of the focused pane; with Shift, below it.
   const openFromMenu = (kind: "agent" | "shell", e?: MouseEvent) => {
     const id = p.window;
@@ -1019,9 +1037,6 @@ export function WorkspaceView(p: { name: string; window: string | null }) {
                   <Minimize size={15} />
                 </Show>
               </IconButton>
-              <IconButton label={showPanel() ? "Hide the side panel (\\)" : "Show the side panel (\\)"} active={showPanel()} onClick={togglePanel} class="hidden lg:inline-grid">
-                <PanelRight size={15} />
-              </IconButton>
             </div>
           </header>
 
@@ -1042,17 +1057,23 @@ export function WorkspaceView(p: { name: string; window: string | null }) {
               </Show>
             )}
             side={
-              <Show
-                when={showPanel() && atLeastLg()}
-                fallback={
-                  <div class="hidden lg:flex">
-                    <Edge side="right" label={focus() ? "Leave focus mode (Z)" : "Show the side panel (\\)"} onClick={togglePanel} />
+              <Show when={atLeastLg()}>
+                <Show when={!focus()} fallback={<Edge side="right" label="Leave focus mode (Z)" onClick={togglePanel} />}>
+                  <div class="flex h-full">
+                    {/* A collapsed panel keeps its edge, so a drag out brings it back. */}
+                    <Show
+                      when={showPanel()}
+                      fallback={
+                        <div class="relative">
+                          <Resizer size={panelWidth} side="left" label="Side panel width" />
+                        </div>
+                      }
+                    >
+                      <SidePanel ws={w()} />
+                    </Show>
+                    <PanelRail ws={w()} />
                   </div>
-                }
-              >
-                <div class="hidden lg:block">
-                  <SidePanel ws={w()} />
-                </div>
+                </Show>
               </Show>
             }
           />

@@ -1,4 +1,4 @@
-import { type JSX, For, Show, createMemo, createSignal, onCleanup } from "solid-js";
+import { type JSX, For, Show, createMemo, createRoot, createSignal, onCleanup } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import type { Agent, ClosedWorkspace, UsageWindow, Win, Workspace } from "../api";
 import { act, chatWorkspace, readStored, writeStored, closeChat, closeDiff, pinDiff, diffId, diffLabel, diffTabs, closeWindow, closeWorkspace, connection, creating, go, href, now, isBusy, newChat, openPalette, reopen, route, setPrefix, setSettingsOpen, state, store } from "../store";
@@ -6,10 +6,10 @@ import { setSidebarNav, showFiveHour, showTokens, showWeekly, sidebarHidden, sid
 import { MenuItem, Popup } from "./Commits";
 import { alive, keyText, cls, tokens, until, worst } from "../util";
 import { Bot, Branch, Chart, Chat, Check, ChevronDown, diffIcon, Cog, Folder, Git, History, Keyboard, PanelLeft, Plus, Refresh, Search, X } from "./icons";
-import { stored, toggleNav } from "../layout";
+import { RAIL_WIDTH, navWidth, setPeek, stored, toggleNav } from "../layout";
 import { desktop } from "../keymap";
 import { attention } from "../gitlab";
-import { IconButton, Kbd, Spinner, StatusDot, WindowIcon, kindIcon, SectionTitle, Ago } from "./ui";
+import { IconButton, Kbd, RailBadge, RailMark, Spinner, StatusDot, WindowIcon, kindIcon, SectionTitle, Ago, railItem } from "./ui";
 
 /** The desktop app and an installed web app have no reload button of their own. */
 const chromeless = desktop || matchMedia("(display-mode: standalone)").matches;
@@ -134,7 +134,7 @@ const HIDEABLE: [SidebarItem, string][] = [
   ["shortcuts", "Shortcuts button"],
 ];
 
-function SidebarMenu(p: { at: { x: number; y: number }; onClose: () => void }) {
+function SidebarMenu(p: { at: { x: number; y: number }; onClose: () => void; rail?: boolean }) {
   const check = (on: boolean) => <Check size={13} class={on ? "" : "invisible"} />;
   return (
     <Popup at={p.at} onClose={p.onClose} class="min-w-[12rem]">
@@ -143,17 +143,18 @@ function SidebarMenu(p: { at: { x: number; y: number }; onClose: () => void }) {
         <For each={HIDEABLE.filter(([k]) => k !== "gitlab" || state.gitlab.enabled)}>
           {([k, label]) => <MenuItem icon={check(!sidebarHidden(k))} label={label} run={() => toggleSidebarHidden(k)} close={p.onClose} />}
         </For>
-        <div class="my-1 h-px bg-line" />
-        <MenuItem icon={check(sidebarNav() === "icons")} label="Views as icons" run={() => setSidebarNav(sidebarNav() === "icons" ? "list" : "icons")} close={p.onClose} />
+        <Show when={!p.rail}>
+          <div class="my-1 h-px bg-line" />
+          <MenuItem icon={check(sidebarNav() === "icons")} label="Views as icons" run={() => setSidebarNav(sidebarNav() === "icons" ? "list" : "icons")} close={p.onClose} />
+        </Show>
       </div>
     </Popup>
   );
 }
 
-export function Sidebar(p: { onNavigate?: () => void }) {
-  const r = route;
-  const [menu, setMenu] = createSignal<{ x: number; y: number } | null>(null);
-  const openMenu = (e: MouseEvent) => (e.preventDefault(), setMenu({ x: e.clientX, y: e.clientY }));
+type ClosedRow = { kind: "workspace"; c: ClosedWorkspace; ts: number } | { kind: "chat"; a: Agent; ts: number };
+
+const { workspaces, nesting, chats, closedItems, workspaceAgents, chatAgents } = createRoot(() => {
   const workspaces = createMemo(() => state.workspaces.filter((w) => w.path !== state.chat_dir).sort((a, b) => a.name.localeCompare(b.name)));
   // A worktree branch sits under the workspace where its base is checked out. Only one level deep,
   // so a chain or a loop of bases still shows every workspace.
@@ -187,7 +188,6 @@ export function Sidebar(p: { onNavigate?: () => void }) {
   const closedChats = createMemo(() =>
     state.agents.filter((a) => a.id && !a.workspace && !alive(a.status) && a.path === state.chat_dir),
   );
-  type ClosedRow = { kind: "workspace"; c: ClosedWorkspace; ts: number } | { kind: "chat"; a: Agent; ts: number };
   const closedRows = new WeakMap<object, ClosedRow>();
   const closedRow = (row: ClosedRow) => {
     const src = row.kind === "workspace" ? row.c : row.a;
@@ -204,47 +204,361 @@ export function Sidebar(p: { onNavigate?: () => void }) {
   );
   const workspaceAgents = createMemo(() => workspaces().flatMap((w) => store.byWorkspace().get(w.name) ?? []));
   const chatAgents = createMemo(() => chats().flatMap(({ win }) => store.agentsByKey().get(win.agent ?? "") ?? []));
+  return { workspaces, nesting, chats, closedItems, workspaceAgents, chatAgents };
+});
+
+const active = (name: string) => {
+  const x = route();
+  return x.view === "workspace" && x.name === name;
+};
+
+function WorkspaceList(p: { onNavigate?: () => void }) {
+  const r = route;
+  return (
+    <For each={nesting().roots} fallback={<div class="px-2.5 py-2 text-sm text-fg-3">No workspaces open. Press <Kbd>o</Kbd> to open one.</div>}>
+      {function item(w: Workspace): JSX.Element {
+        const agents = () => store.byWorkspace().get(w.name) ?? [];
+        const waiting = () => agents().filter((a) => a.status === "waiting").length;
+        const tree = () => tabsMode() !== "tabs" && w.windows.length > (tabsMode() === "tree" ? 0 : 1);
+        const open = () => isExpanded(w.name);
+        const kids = () => nesting().kids.get(w.name) ?? [];
+        const nested = () => !!w.parent && !!nesting().kids.get(w.parent)?.includes(w);
+        return (
+          <div>
+            <div
+              data-juggle
+              class={cls(
+                "group flex items-center gap-2.5 rounded-lg pl-2.5 pr-1 transition-colors",
+                active(w.name) ? "bg-hover" : "hover:bg-hover/70",
+              )}
+            >
+              <Show when={tree()} fallback={<span class="grid size-[15px] shrink-0 place-items-center"><StatusDot status={worst(agents())} size={7} /></span>}>
+                <button
+                  class="group/tree grid size-[15px] shrink-0 place-items-center rounded text-fg-3 hover:text-fg"
+                  onClick={() => toggleTree(w.name)}
+                  aria-expanded={open()}
+                  aria-label={`${open() ? "Collapse" : "Expand"} ${w.name}`}
+                >
+                  {/* The chevron takes the dot's place on hover, so the names line up with the views above. */}
+                  <StatusDot status={worst(agents())} size={7} class="group-hover:hidden group-focus-visible/tree:hidden" />
+                  <ChevronDown size={12} class={cls("hidden transition-transform group-hover:block group-focus-visible/tree:block", !open() && "-rotate-90")} />
+                </button>
+              </Show>
+              <a
+                href={href({ view: "workspace", name: w.name, window: null })}
+                onClick={(e) => {
+                  e.preventDefault();
+                  p.onNavigate?.();
+                  go({ view: "workspace", name: w.name, window: null });
+                }}
+                aria-current={active(w.name) ? "page" : undefined}
+                class="flex min-w-0 flex-1 items-center gap-2.5 py-1.5"
+              >
+                <div class="min-w-0 flex-1">
+                  <div class={cls("truncate text-base font-medium", active(w.name) ? "text-fg" : "text-fg-2 group-hover:text-fg")}>{w.name}</div>
+                  <Show when={w.git?.branch}>
+                    <div class="truncate text-xs text-fg-3">
+                      {w.git!.branch}
+                      <Show when={w.git!.base && !nested()}>
+                        <span> ← {w.git!.base}</span>
+                      </Show>
+                      <Show when={w.git!.base && w.git!.base_ahead}>
+                        <span class="text-accent" title={`${w.git!.base_ahead} commit${w.git!.base_ahead === 1 ? "" : "s"} to merge into ${w.git!.base}`}>
+                          {" "}
+                          ↑{w.git!.base_ahead}
+                        </span>
+                      </Show>
+                      <Show when={w.git!.dirty}>
+                        <span class="text-waiting"> · {w.git!.dirty}</span>
+                      </Show>
+                    </div>
+                  </Show>
+                </div>
+                <Show when={w.ci?.latest}>
+                  {(l) => (
+                    <span class="grid w-3.5 shrink-0 place-items-center text-xs font-bold" title={`Local pipeline #${l().id}: ${l().status}`}>
+                      <Show when={l().status === "running" || l().status === "pending"} fallback={<span class={l().status === "success" ? "text-idle" : l().status === "failed" ? "text-danger" : "text-fg-3"}>{l().status === "success" ? "✓" : l().status === "failed" ? "✗" : "–"}</span>}>
+                        <Spinner size={10} />
+                      </Show>
+                    </span>
+                  )}
+                </Show>
+                <Show when={waiting()}>
+                  <span class="rounded-full bg-waiting px-1.5 text-xs font-semibold leading-[18px] text-waiting-fg group-hover:hidden group-focus-within:hidden">{waiting()}</span>
+                </Show>
+              </a>
+              <button
+                class="hidden size-5 shrink-0 place-items-center rounded text-fg-3 hover:bg-hover hover:text-danger group-hover:grid group-focus-within:grid"
+                onClick={() => closeWorkspace(w)}
+                aria-label={`Close workspace ${w.name}`}
+                title="Close workspace"
+              >
+                <X size={12} />
+              </button>
+            </div>
+            <Show when={tree() && open()}>
+              <div class="mb-1 ml-[17px] flex flex-col gap-px border-l border-line pl-1.5">
+                <For each={w.windows}>
+                  {(win) => {
+                    const a = () => (win.agent ? store.agentsByKey().get(win.agent) : undefined);
+                    const on = () => {
+                      const x = r();
+                      return x.view === "workspace" && x.name === w.name && x.window === win.id;
+                    };
+                    return (
+                      <div
+                        class={cls(
+                          "group/win flex h-7 items-center rounded-md pr-1 text-sm transition-colors",
+                          on() ? "bg-hover text-fg" : "text-fg-2 hover:bg-hover/70 hover:text-fg",
+                        )}
+                      >
+                        <a
+                          href={href({ view: "workspace", name: w.name, window: win.id })}
+                          onClick={(e) => {
+                            e.preventDefault();
+                            p.onNavigate?.();
+                            go({ view: "workspace", name: w.name, window: win.id });
+                          }}
+                          onAuxClick={(e) => {
+                            if (e.button !== 1) return;
+                            e.preventDefault();
+                            closeWindow(w, win);
+                          }}
+                          title={win.command}
+                          aria-current={on() ? "page" : undefined}
+                          class="flex h-full min-w-0 flex-1 items-center gap-2 pl-2 pr-1"
+                        >
+                          <WindowIcon status={a()?.status} icon={kindIcon(win, 13)} size={13} active={on()} />
+                          <span class="min-w-0 flex-1 truncate">{a()?.title ?? win.running ?? win.name}</span>
+                        </a>
+                        <button
+                          class="hidden size-5 shrink-0 place-items-center rounded text-fg-3 hover:bg-hover hover:text-danger group-hover/win:grid group-focus-within/win:grid"
+                          onClick={() => closeWindow(w, win)}
+                          aria-label={`Close window ${a()?.title ?? win.running ?? win.name}`}
+                          title="Close window"
+                        >
+                          <X size={12} />
+                        </button>
+                      </div>
+                    );
+                  }}
+                </For>
+                <For each={diffTabs()[w.name] ?? []}>
+                  {(d) => {
+                    const id = diffId(d);
+                    const on = () => {
+                      const x = r();
+                      return x.view === "workspace" && x.name === w.name && x.window === id;
+                    };
+                    return (
+                      <div class={cls("group/win flex h-7 items-center rounded-md pr-1 text-sm transition-colors", on() ? "bg-hover text-fg" : "text-fg-2 hover:bg-hover/70 hover:text-fg")}>
+                        <a
+                          href={href({ view: "workspace", name: w.name, window: id })}
+                          onClick={(e) => {
+                            e.preventDefault();
+                            p.onNavigate?.();
+                            go({ view: "workspace", name: w.name, window: id });
+                          }}
+                          onDblClick={() => pinDiff(w.name, id)}
+                          onAuxClick={(e) => {
+                            if (e.button !== 1) return;
+                            e.preventDefault();
+                            closeDiff(w.name, id);
+                          }}
+                          title={d.title}
+                          aria-current={on() ? "page" : undefined}
+                          class="flex h-full min-w-0 flex-1 items-center gap-2 pl-2 pr-1"
+                        >
+                          <Dynamic component={diffIcon(d)} size={13} class={cls("shrink-0", on() ? "text-accent" : "text-fg-3")} />
+                          <span class={cls("min-w-0 flex-1 truncate", d.preview && "italic")}>{diffLabel(d)}</span>
+                        </a>
+                        <button
+                          class="hidden size-5 shrink-0 place-items-center rounded text-fg-3 hover:bg-hover hover:text-danger group-hover/win:grid group-focus-within/win:grid"
+                          onClick={() => closeDiff(w.name, id)}
+                          aria-label="Close diff"
+                          title="Close diff"
+                        >
+                          <X size={12} />
+                        </button>
+                      </div>
+                    );
+                  }}
+                </For>
+              </div>
+            </Show>
+            <Show when={kids().length || creating()[w.name]}>
+              <div class="mb-1 ml-[17px] flex flex-col gap-px border-l border-line pl-1.5">
+                <For each={kids()}>{item}</For>
+                <Show when={creating()[w.name]?.branch}>
+                  {(branch) => (
+                    <div class="flex h-8 animate-fade-in items-center gap-2 pl-2.5 text-sm text-fg-3" title={`Making ${branch()} from ${w.git?.branch ?? w.name} in a new worktree`}>
+                      <Spinner size={11} />
+                      <Branch size={12} />
+                      <span class="truncate">Creating {branch()}…</span>
+                    </div>
+                  )}
+                </Show>
+              </div>
+            </Show>
+          </div>
+        );
+      }}
+    </For>
+  );
+}
+
+function ChatList(p: { onNavigate?: () => void }) {
+  const r = route;
+  return (
+    <For each={chats()} fallback={<div class="px-2.5 py-1.5 text-sm text-fg-3">No chats. Press <Kbd>Shift c</Kbd> to start one.</div>}>
+      {({ ws, win }) => {
+        const a = () => (win.agent ? store.agentsByKey().get(win.agent) : undefined);
+        const on = () => {
+          const x = r();
+          return x.view === "workspace" && x.name === ws.name && x.window === win.id;
+        };
+        return (
+          <div class={cls("group flex items-center rounded-lg pr-1 transition-colors", on() ? "bg-hover" : "hover:bg-hover/70")}>
+            <a
+              href={href({ view: "workspace", name: ws.name, window: win.id })}
+              onClick={(e) => {
+                e.preventDefault();
+                p.onNavigate?.();
+                go({ view: "workspace", name: ws.name, window: win.id });
+              }}
+              aria-current={on() ? "page" : undefined}
+              class="flex min-w-0 flex-1 items-center gap-2.5 py-1.5 pl-2.5 pr-1"
+            >
+              <span class="grid size-[15px] shrink-0 place-items-center">
+                <WindowIcon status={a()?.status} icon={<Chat size={13} />} size={13} active={on()} />
+              </span>
+              <div class="min-w-0 flex-1">
+                <div class={cls("truncate text-base", on() ? "text-fg" : "text-fg-2 group-hover:text-fg")}>{a()?.title ?? win.name}</div>
+                <Show when={a()}>
+                  <div class="truncate text-xs text-fg-3"><Ago ts={a()!.timestamp} suffix /></div>
+                </Show>
+              </div>
+            </a>
+            <button
+              class="hidden size-5 shrink-0 place-items-center rounded text-fg-3 hover:bg-hover hover:text-danger group-hover:grid group-focus-within:grid"
+              onClick={() => closeChat(ws, win)}
+              aria-label={`Close chat ${a()?.title ?? win.name}`}
+              title="Close chat"
+            >
+              <X size={12} />
+            </button>
+          </div>
+        );
+      }}
+    </For>
+  );
+}
+
+function ClosedList(p: { items: ClosedRow[]; onNavigate?: () => void }) {
   const resume = (a: Agent) => {
     p.onNavigate?.();
     void act({ type: "resume", agent: a.key }, { key: `resume:${a.key}` }).then((r) => r.ok && r.workspace && r.window && go({ view: "workspace", name: r.workspace, window: r.window }));
   };
-  const active = (name: string) => {
-    const x = r();
-    return x.view === "workspace" && x.name === name;
-  };
+  return (
+    <For each={p.items}>
+      {(item) =>
+        item.kind === "workspace" ? (
+          <div class="group flex items-center gap-1 rounded-lg hover:bg-hover/70">
+            <button
+              class="flex min-w-0 flex-1 items-center gap-2.5 px-2.5 py-1.5 text-left"
+              title={`Open ${item.c.short_path} again with ${item.c.windows.length} window${item.c.windows.length === 1 ? "" : "s"}${item.c.windows.some((w) => w.resume) ? "; its agents resume" : ""}`}
+              disabled={isBusy(`reopen:${item.c.id}`)}
+              onClick={() => {
+                p.onNavigate?.();
+                void reopen(item.c.id);
+              }}
+            >
+              <span class="grid size-[15px] shrink-0 place-items-center">
+                <Show when={isBusy(`reopen:${item.c.id}`)} fallback={<Folder size={13} class="text-fg-3" />}>
+                  <Spinner size={13} />
+                </Show>
+              </span>
+              <div class="min-w-0 flex-1">
+                <div class="truncate text-base text-fg-2 group-hover:text-fg">{item.c.name}</div>
+                <div class="truncate text-xs text-fg-3">
+                  {item.c.windows.length} window{item.c.windows.length === 1 ? "" : "s"} · <Ago ts={item.c.closed_at} suffix />
+                </div>
+              </div>
+            </button>
+            <button
+              class="mr-1 grid size-5 shrink-0 place-items-center rounded text-fg-3 opacity-0 hover:bg-hover hover:text-fg group-hover:opacity-100"
+              onClick={() => act({ type: "forget_closed", id: item.c.id }, { quiet: true })}
+              aria-label={`Remove ${item.c.name} from the list`}
+              title="Remove from the list"
+            >
+              <X size={12} />
+            </button>
+          </div>
+        ) : (
+          <button
+            class="group flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left hover:bg-hover/70"
+            title="Resume this chat"
+            disabled={isBusy(`resume:${item.a.key}`)}
+            onClick={() => resume(item.a)}
+          >
+            <span class="grid size-[15px] shrink-0 place-items-center">
+              <Show when={isBusy(`resume:${item.a.key}`)} fallback={<Chat size={13} class="text-fg-3" />}>
+                <Spinner size={13} />
+              </Show>
+            </span>
+            <div class="min-w-0 flex-1">
+              <div class="truncate text-base text-fg-2 group-hover:text-fg">{item.a.title}</div>
+              <div class="truncate text-xs text-fg-3"><Ago ts={item.a.timestamp} suffix /></div>
+            </div>
+          </button>
+        )
+      }
+    </For>
+  );
+}
+
+function useJuggle() {
   // A new query string per click restarts the animation; the same URL would resume mid-loop.
   const [juggle, setJuggle] = createSignal(0);
-  let juggleTimer: number | undefined;
-  const startJuggle = () => {
+  let timer: number | undefined;
+  const start = () => {
     setJuggle((n) => n + 1);
-    clearTimeout(juggleTimer);
-    juggleTimer = window.setTimeout(() => setJuggle(0), 2400);
+    clearTimeout(timer);
+    timer = window.setTimeout(() => setJuggle(0), 2400);
   };
-  onCleanup(() => clearTimeout(juggleTimer));
+  onCleanup(() => clearTimeout(timer));
+  return [() => (juggle() ? `/logo-juggling.webp?${juggle()}` : "/logo.png"), start] as const;
+}
+
+/** With rail, the icon rail beside it holds the logo, the pages and the buttons. */
+export function Sidebar(p: { onNavigate?: () => void; rail?: boolean }) {
+  const r = route;
+  const [menu, setMenu] = createSignal<{ x: number; y: number } | null>(null);
+  const openMenu = (e: MouseEvent) => (e.preventDefault(), setMenu({ x: e.clientX, y: e.clientY }));
+  const [logo, startJuggle] = useJuggle();
   return (
     <div class="flex h-full w-full flex-col">
+      <Show when={!p.rail}>
       <div class="flex items-center gap-1 px-4 pb-2 pt-4">
-        <button type="button" onClick={startJuggle} class="flex min-w-0 items-center gap-2.5 rounded-lg" aria-label="Juggle">
-          <img src={juggle() ? `/logo-juggling.webp?${juggle()}` : "/logo.png"} alt="" class="size-10 shrink-0" />
+        <button type="button" onClick={startJuggle} class="mr-auto flex min-w-0 items-center gap-2.5 rounded-lg" aria-label="Juggle">
+          <img src={logo()} alt="" class="size-10 shrink-0" />
           <span class="truncate text-lg font-semibold tracking-[-0.01em] text-fg">jugglr</span>
         </button>
-        <span
-          class={cls(
-            "ml-auto flex h-5 shrink-0 items-center gap-1.5 rounded-full text-xs font-medium",
-            connection() === "live" ? "px-1" : "px-2",
-            connection() === "connecting" && "bg-waiting-soft text-waiting",
-            connection() === "offline" && "bg-danger-soft text-danger",
-          )}
-          title={connection() === "live" ? "Live" : connection() === "connecting" ? "Connecting" : "Offline: reconnecting"}
-        >
-          <span class="relative flex size-2">
-            <Show when={connection() !== "live"}>
+        <Show when={connection() !== "live"}>
+          <span
+            class={cls(
+              "flex h-5 shrink-0 items-center gap-1.5 rounded-full px-2 text-xs font-medium",
+              connection() === "connecting" ? "bg-waiting-soft text-waiting" : "bg-danger-soft text-danger",
+            )}
+            title={connection() === "connecting" ? "Connecting" : "Offline: reconnecting"}
+          >
+            <span class="relative flex size-2">
               <span class="absolute inset-0 animate-ping rounded-full bg-current opacity-60" />
-            </Show>
-            <span class={cls("relative size-2 rounded-full", connection() === "live" ? "bg-idle" : "bg-current")} />
+              <span class="relative size-2 rounded-full bg-current" />
+            </span>
+            {connection() === "connecting" ? "Connecting" : "Offline"}
           </span>
-          <Show when={connection() !== "live"}>{connection() === "connecting" ? "Connecting" : "Offline"}</Show>
-        </span>
+        </Show>
         <Show when={chromeless}>
           <IconButton label="Reload the page" onClick={() => location.reload()} class="size-7">
             <Refresh size={15} />
@@ -265,25 +579,30 @@ export function Sidebar(p: { onNavigate?: () => void }) {
         >
           <Cog size={15} />
         </IconButton>
-        <IconButton label="Hide the sidebar (|)" onClick={toggleNav} class="-mr-2 hidden size-7 md:inline-grid">
+        <IconButton label="Collapse the sidebar (|)" onClick={toggleNav} class="-mr-2 hidden size-7 md:inline-grid">
           <PanelLeft size={15} />
         </IconButton>
       </div>
+      </Show>
 
-      <div class="px-3 pb-2">
+      {/* The shortcut hint goes first when the sidebar is narrow, so the label keeps its room. */}
+      <div class={cls("@container px-3 pb-2", p.rail && "pt-3")}>
         <button
           onClick={() => openPalette()}
-          class="flex h-8 w-full items-center gap-2 rounded-lg border border-line bg-raised px-2.5 text-base text-fg-3 shadow-soft transition-colors hover:border-line-strong hover:text-fg-2"
+          class="flex h-8 w-full min-w-0 items-center gap-2 rounded-lg border border-line bg-raised px-2.5 text-base text-fg-3 shadow-soft transition-colors hover:border-line-strong hover:text-fg-2"
         >
-          <Search size={14} />
-          Search or run…
-          <Kbd class="ml-auto">Mod k</Kbd>
+          <Search size={14} class="shrink-0" />
+          <span class="min-w-0 truncate">Search or run…</span>
+          <span class="ml-auto hidden shrink-0 @[14.5rem]:inline-flex">
+            <Kbd>Mod k</Kbd>
+          </span>
         </button>
       </div>
 
       <Show when={menu()} keyed>
         {(at) => <SidebarMenu at={at} onClose={() => setMenu(null)} />}
       </Show>
+      <Show when={!p.rail}>
       <nav onContextMenu={openMenu} class={cls("flex gap-0.5 px-3 py-1", sidebarNav() === "icons" ? "flex-row" : "flex-col")}>
         <NavItem
           to={{ view: "agents" }}
@@ -309,8 +628,9 @@ export function Sidebar(p: { onNavigate?: () => void }) {
           />
         </Show>
       </nav>
+      </Show>
 
-      <div class="mt-4 min-h-0 flex-1 overflow-y-auto px-3 pb-3">
+      <div class={cls("min-h-0 flex-1 overflow-y-auto px-3 pb-3", p.rail ? "mt-2" : "mt-4")}>
         <GroupHeader
           title="Workspaces"
           count={workspaces().length}
@@ -321,196 +641,7 @@ export function Sidebar(p: { onNavigate?: () => void }) {
           onAdd={() => openPalette("open")}
         />
         <Show when={workspacesOpen()}>
-          <For each={nesting().roots} fallback={<div class="px-2.5 py-2 text-sm text-fg-3">No workspaces open. Press <Kbd>o</Kbd> to open one.</div>}>
-            {function item(w: Workspace): JSX.Element {
-              const agents = () => store.byWorkspace().get(w.name) ?? [];
-              const waiting = () => agents().filter((a) => a.status === "waiting").length;
-              const tree = () => tabsMode() !== "tabs" && w.windows.length > (tabsMode() === "tree" ? 0 : 1);
-              const open = () => isExpanded(w.name);
-              const kids = () => nesting().kids.get(w.name) ?? [];
-              const nested = () => !!w.parent && !!nesting().kids.get(w.parent)?.includes(w);
-              return (
-                <div>
-                  <div
-                    data-juggle
-                    class={cls(
-                      "group flex items-center gap-2.5 rounded-lg pl-2.5 pr-1 transition-colors",
-                      active(w.name) ? "bg-hover" : "hover:bg-hover/70",
-                    )}
-                  >
-                    <Show when={tree()} fallback={<span class="grid size-[15px] shrink-0 place-items-center"><StatusDot status={worst(agents())} size={7} /></span>}>
-                      <button
-                        class="group/tree grid size-[15px] shrink-0 place-items-center rounded text-fg-3 hover:text-fg"
-                        onClick={() => toggleTree(w.name)}
-                        aria-expanded={open()}
-                        aria-label={`${open() ? "Collapse" : "Expand"} ${w.name}`}
-                      >
-                        {/* The chevron takes the dot's place on hover, so the names line up with the views above. */}
-                        <StatusDot status={worst(agents())} size={7} class="group-hover:hidden group-focus-visible/tree:hidden" />
-                        <ChevronDown size={12} class={cls("hidden transition-transform group-hover:block group-focus-visible/tree:block", !open() && "-rotate-90")} />
-                      </button>
-                    </Show>
-                    <a
-                      href={href({ view: "workspace", name: w.name, window: null })}
-                      onClick={(e) => {
-                        e.preventDefault();
-                        p.onNavigate?.();
-                        go({ view: "workspace", name: w.name, window: null });
-                      }}
-                      aria-current={active(w.name) ? "page" : undefined}
-                      class="flex min-w-0 flex-1 items-center gap-2.5 py-1.5"
-                    >
-                      <div class="min-w-0 flex-1">
-                        <div class={cls("truncate text-base font-medium", active(w.name) ? "text-fg" : "text-fg-2 group-hover:text-fg")}>{w.name}</div>
-                        <Show when={w.git?.branch}>
-                          <div class="truncate text-xs text-fg-3">
-                            {w.git!.branch}
-                            <Show when={w.git!.base && !nested()}>
-                              <span> ← {w.git!.base}</span>
-                            </Show>
-                            <Show when={w.git!.base && w.git!.base_ahead}>
-                              <span class="text-accent" title={`${w.git!.base_ahead} commit${w.git!.base_ahead === 1 ? "" : "s"} to merge into ${w.git!.base}`}>
-                                {" "}
-                                ↑{w.git!.base_ahead}
-                              </span>
-                            </Show>
-                            <Show when={w.git!.dirty}>
-                              <span class="text-waiting"> · {w.git!.dirty}</span>
-                            </Show>
-                          </div>
-                        </Show>
-                      </div>
-                      <Show when={w.ci?.latest}>
-                        {(l) => (
-                          <span class="grid w-3.5 shrink-0 place-items-center text-xs font-bold" title={`Local pipeline #${l().id}: ${l().status}`}>
-                            <Show when={l().status === "running" || l().status === "pending"} fallback={<span class={l().status === "success" ? "text-idle" : l().status === "failed" ? "text-danger" : "text-fg-3"}>{l().status === "success" ? "✓" : l().status === "failed" ? "✗" : "–"}</span>}>
-                              <Spinner size={10} />
-                            </Show>
-                          </span>
-                        )}
-                      </Show>
-                      <Show when={waiting()}>
-                        <span class="rounded-full bg-waiting px-1.5 text-xs font-semibold leading-[18px] text-waiting-fg group-hover:hidden group-focus-within:hidden">{waiting()}</span>
-                      </Show>
-                    </a>
-                    <button
-                      class="hidden size-5 shrink-0 place-items-center rounded text-fg-3 hover:bg-hover hover:text-danger group-hover:grid group-focus-within:grid"
-                      onClick={() => closeWorkspace(w)}
-                      aria-label={`Close workspace ${w.name}`}
-                      title="Close workspace"
-                    >
-                      <X size={12} />
-                    </button>
-                  </div>
-                  <Show when={tree() && open()}>
-                    <div class="mb-1 ml-[17px] flex flex-col gap-px border-l border-line pl-1.5">
-                      <For each={w.windows}>
-                        {(win) => {
-                          const a = () => (win.agent ? store.agentsByKey().get(win.agent) : undefined);
-                          const on = () => {
-                            const x = r();
-                            return x.view === "workspace" && x.name === w.name && x.window === win.id;
-                          };
-                          return (
-                            <div
-                              class={cls(
-                                "group/win flex h-7 items-center rounded-md pr-1 text-sm transition-colors",
-                                on() ? "bg-hover text-fg" : "text-fg-2 hover:bg-hover/70 hover:text-fg",
-                              )}
-                            >
-                              <a
-                                href={href({ view: "workspace", name: w.name, window: win.id })}
-                                onClick={(e) => {
-                                  e.preventDefault();
-                                  p.onNavigate?.();
-                                  go({ view: "workspace", name: w.name, window: win.id });
-                                }}
-                                onAuxClick={(e) => {
-                                  if (e.button !== 1) return;
-                                  e.preventDefault();
-                                  closeWindow(w, win);
-                                }}
-                                title={win.command}
-                                aria-current={on() ? "page" : undefined}
-                                class="flex h-full min-w-0 flex-1 items-center gap-2 pl-2 pr-1"
-                              >
-                                <WindowIcon status={a()?.status} icon={kindIcon(win, 13)} size={13} active={on()} />
-                                <span class="min-w-0 flex-1 truncate">{a()?.title ?? win.running ?? win.name}</span>
-                              </a>
-                              <button
-                                class="hidden size-5 shrink-0 place-items-center rounded text-fg-3 hover:bg-hover hover:text-danger group-hover/win:grid group-focus-within/win:grid"
-                                onClick={() => closeWindow(w, win)}
-                                aria-label={`Close window ${a()?.title ?? win.running ?? win.name}`}
-                                title="Close window"
-                              >
-                                <X size={12} />
-                              </button>
-                            </div>
-                          );
-                        }}
-                      </For>
-                      <For each={diffTabs()[w.name] ?? []}>
-                        {(d) => {
-                          const id = diffId(d);
-                          const on = () => {
-                            const x = r();
-                            return x.view === "workspace" && x.name === w.name && x.window === id;
-                          };
-                          return (
-                            <div class={cls("group/win flex h-7 items-center rounded-md pr-1 text-sm transition-colors", on() ? "bg-hover text-fg" : "text-fg-2 hover:bg-hover/70 hover:text-fg")}>
-                              <a
-                                href={href({ view: "workspace", name: w.name, window: id })}
-                                onClick={(e) => {
-                                  e.preventDefault();
-                                  p.onNavigate?.();
-                                  go({ view: "workspace", name: w.name, window: id });
-                                }}
-                                onDblClick={() => pinDiff(w.name, id)}
-                                onAuxClick={(e) => {
-                                  if (e.button !== 1) return;
-                                  e.preventDefault();
-                                  closeDiff(w.name, id);
-                                }}
-                                title={d.title}
-                                aria-current={on() ? "page" : undefined}
-                                class="flex h-full min-w-0 flex-1 items-center gap-2 pl-2 pr-1"
-                              >
-                                <Dynamic component={diffIcon(d)} size={13} class={cls("shrink-0", on() ? "text-accent" : "text-fg-3")} />
-                                <span class={cls("min-w-0 flex-1 truncate", d.preview && "italic")}>{diffLabel(d)}</span>
-                              </a>
-                              <button
-                                class="hidden size-5 shrink-0 place-items-center rounded text-fg-3 hover:bg-hover hover:text-danger group-hover/win:grid group-focus-within/win:grid"
-                                onClick={() => closeDiff(w.name, id)}
-                                aria-label="Close diff"
-                                title="Close diff"
-                              >
-                                <X size={12} />
-                              </button>
-                            </div>
-                          );
-                        }}
-                      </For>
-                    </div>
-                  </Show>
-                  <Show when={kids().length || creating()[w.name]}>
-                    <div class="mb-1 ml-[17px] flex flex-col gap-px border-l border-line pl-1.5">
-                      <For each={kids()}>{item}</For>
-                      <Show when={creating()[w.name]?.branch}>
-                        {(branch) => (
-                          <div class="flex h-8 animate-fade-in items-center gap-2 pl-2.5 text-sm text-fg-3" title={`Making ${branch()} from ${w.git?.branch ?? w.name} in a new worktree`}>
-                            <Spinner size={11} />
-                            <Branch size={12} />
-                            <span class="truncate">Creating {branch()}…</span>
-                          </div>
-                        )}
-                      </Show>
-                    </div>
-                  </Show>
-                </div>
-              );
-            }}
-          </For>
-
+          <WorkspaceList onNavigate={p.onNavigate} />
         </Show>
 
         <GroupHeader
@@ -524,47 +655,7 @@ export function Sidebar(p: { onNavigate?: () => void }) {
           onAdd={newChat}
         />
         <Show when={chatsOpen()}>
-          <For each={chats()} fallback={<div class="px-2.5 py-1.5 text-sm text-fg-3">No chats. Press <Kbd>Shift c</Kbd> to start one.</div>}>
-            {({ ws, win }) => {
-              const a = () => (win.agent ? store.agentsByKey().get(win.agent) : undefined);
-              const on = () => {
-                const x = r();
-                return x.view === "workspace" && x.name === ws.name && x.window === win.id;
-              };
-              return (
-                <div class={cls("group flex items-center rounded-lg pr-1 transition-colors", on() ? "bg-hover" : "hover:bg-hover/70")}>
-                  <a
-                    href={href({ view: "workspace", name: ws.name, window: win.id })}
-                    onClick={(e) => {
-                      e.preventDefault();
-                      p.onNavigate?.();
-                      go({ view: "workspace", name: ws.name, window: win.id });
-                    }}
-                    aria-current={on() ? "page" : undefined}
-                    class="flex min-w-0 flex-1 items-center gap-2.5 py-1.5 pl-2.5 pr-1"
-                  >
-                    <span class="grid size-[15px] shrink-0 place-items-center">
-                      <WindowIcon status={a()?.status} icon={<Chat size={13} />} size={13} active={on()} />
-                    </span>
-                    <div class="min-w-0 flex-1">
-                      <div class={cls("truncate text-base", on() ? "text-fg" : "text-fg-2 group-hover:text-fg")}>{a()?.title ?? win.name}</div>
-                      <Show when={a()}>
-                        <div class="truncate text-xs text-fg-3"><Ago ts={a()!.timestamp} suffix /></div>
-                      </Show>
-                    </div>
-                  </a>
-                  <button
-                    class="hidden size-5 shrink-0 place-items-center rounded text-fg-3 hover:bg-hover hover:text-danger group-hover:grid group-focus-within:grid"
-                    onClick={() => closeChat(ws, win)}
-                    aria-label={`Close chat ${a()?.title ?? win.name}`}
-                    title="Close chat"
-                  >
-                    <X size={12} />
-                  </button>
-                </div>
-              );
-            }}
-          </For>
+          <ChatList onNavigate={p.onNavigate} />
         </Show>
 
         <Show when={closedItems().length}>
@@ -580,60 +671,7 @@ export function Sidebar(p: { onNavigate?: () => void }) {
             <ChevronDown size={12} class={cls("ml-auto transition-transform", !showClosed() && "-rotate-90")} />
           </button>
           <Show when={showClosed()}>
-            <For each={closedItems()}>
-              {(item) =>
-                item.kind === "workspace" ? (
-                  <div class="group flex items-center gap-1 rounded-lg hover:bg-hover/70">
-                    <button
-                      class="flex min-w-0 flex-1 items-center gap-2.5 px-2.5 py-1.5 text-left"
-                      title={`Open ${item.c.short_path} again with ${item.c.windows.length} window${item.c.windows.length === 1 ? "" : "s"}${item.c.windows.some((w) => w.resume) ? "; its agents resume" : ""}`}
-                      disabled={isBusy(`reopen:${item.c.id}`)}
-                      onClick={() => {
-                        p.onNavigate?.();
-                        void reopen(item.c.id);
-                      }}
-                    >
-                      <span class="grid size-[15px] shrink-0 place-items-center">
-                        <Show when={isBusy(`reopen:${item.c.id}`)} fallback={<Folder size={13} class="text-fg-3" />}>
-                          <Spinner size={13} />
-                        </Show>
-                      </span>
-                      <div class="min-w-0 flex-1">
-                        <div class="truncate text-base text-fg-2 group-hover:text-fg">{item.c.name}</div>
-                        <div class="truncate text-xs text-fg-3">
-                          {item.c.windows.length} window{item.c.windows.length === 1 ? "" : "s"} · <Ago ts={item.c.closed_at} suffix />
-                        </div>
-                      </div>
-                    </button>
-                    <button
-                      class="mr-1 grid size-5 shrink-0 place-items-center rounded text-fg-3 opacity-0 hover:bg-hover hover:text-fg group-hover:opacity-100"
-                      onClick={() => act({ type: "forget_closed", id: item.c.id }, { quiet: true })}
-                      aria-label={`Remove ${item.c.name} from the list`}
-                      title="Remove from the list"
-                    >
-                      <X size={12} />
-                    </button>
-                  </div>
-                ) : (
-                  <button
-                    class="group flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left hover:bg-hover/70"
-                    title="Resume this chat"
-                    disabled={isBusy(`resume:${item.a.key}`)}
-                    onClick={() => resume(item.a)}
-                  >
-                    <span class="grid size-[15px] shrink-0 place-items-center">
-                      <Show when={isBusy(`resume:${item.a.key}`)} fallback={<Chat size={13} class="text-fg-3" />}>
-                        <Spinner size={13} />
-                      </Show>
-                    </span>
-                    <div class="min-w-0 flex-1">
-                      <div class="truncate text-base text-fg-2 group-hover:text-fg">{item.a.title}</div>
-                      <div class="truncate text-xs text-fg-3"><Ago ts={item.a.timestamp} suffix /></div>
-                    </div>
-                  </button>
-                )
-              }
-            </For>
+            <ClosedList items={closedItems()} onNavigate={p.onNavigate} />
           </Show>
         </Show>
       </div>
@@ -649,5 +687,90 @@ export function Sidebar(p: { onNavigate?: () => void }) {
         </a>
       </Show>
     </div>
+  );
+}
+
+function RailLink(p: { to: Parameters<typeof href>[0]; label: string; icon: JSX.Element; count?: number; tone?: "waiting"; active: boolean }) {
+  return (
+    <a href={href(p.to)} title={p.label} aria-label={p.label} aria-current={p.active ? "page" : undefined} class={railItem(p.active)}>
+      <RailMark on={p.active} side="left" />
+      {p.icon}
+      <RailBadge count={p.count} tone={p.tone} />
+    </a>
+  );
+}
+
+/** The column of icons left of the sidebar, as in VS Code. Each icon opens a page; the sidebar beside it stays. */
+export function SidebarRail() {
+  const r = route;
+  const [logo, startJuggle] = useJuggle();
+  const [menu, setMenu] = createSignal<{ x: number; y: number } | null>(null);
+  const button = (label: string, icon: JSX.Element, run: () => void) => (
+    <button type="button" title={label} aria-label={label} onClick={run} class={railItem(false)}>
+      {icon}
+    </button>
+  );
+  return (
+    <div class="flex h-full w-full flex-col items-center gap-1 py-3" onContextMenu={(e) => (e.preventDefault(), setMenu({ x: e.clientX, y: e.clientY }))}>
+      <Show when={menu()} keyed>
+        {(at) => <SidebarMenu at={at} onClose={() => setMenu(null)} rail />}
+      </Show>
+      <button type="button" onClick={startJuggle} aria-label="Juggle" class="mb-1 grid size-9 shrink-0 place-items-center rounded-lg">
+        <img src={logo()} alt="" class="size-8" />
+      </button>
+      {button(`Search or run (${keyText("Mod k")})`, <Search size={18} />, () => openPalette())}
+      <div class="my-1 h-px w-6 shrink-0 bg-line" />
+      <RailLink
+        to={{ view: "agents" }}
+        label="Agents"
+        icon={<Bot size={18} />}
+        count={store.waiting().length || store.live().length}
+        tone={store.waiting().length ? "waiting" : undefined}
+        active={r().view === "agents" || r().view === "agent"}
+      />
+      <Show when={state.gitlab.enabled && !sidebarHidden("gitlab")}>
+        <RailLink to={{ view: "gitlab", key: null }} label="GitLab" icon={<Git size={18} />} count={attention()} tone="waiting" active={r().view === "gitlab"} />
+      </Show>
+      <Show when={!sidebarHidden("insights")}>
+        <RailLink to={{ view: "insights" }} label="Insights" icon={<Chart size={18} />} active={r().view === "insights"} />
+      </Show>
+
+      <div class="flex-1" />
+      {button("Reload the page", <Refresh size={18} />, () => location.reload())}
+      <Show when={!sidebarHidden("shortcuts")}>{button(`Shortcuts (${keyText("Ctrl .")})`, <Keyboard size={18} />, () => setPrefix(""))}</Show>
+      {button("Settings (,)", <Cog size={18} />, () => setSettingsOpen(true))}
+      {/* Only a lost connection shows, as the page then stops updating. */}
+      <Show when={connection() !== "live"}>
+        <span class="relative mt-1 flex size-2" title={connection() === "connecting" ? "Connecting" : "Offline: reconnecting"}>
+          <span class={cls("absolute inset-0 animate-ping rounded-full opacity-60", connection() === "connecting" ? "bg-waiting" : "bg-danger")} />
+          <span class={cls("relative size-2 rounded-full", connection() === "connecting" ? "bg-waiting" : "bg-danger")} />
+        </span>
+      </Show>
+    </div>
+  );
+}
+
+/** The sidebar over the page, when the window has no room for it beside the page. */
+export function SidebarFloat() {
+  let el!: HTMLElement;
+  const outside = (e: MouseEvent) => {
+    const t = e.target as Element;
+    if (!el.contains(t) && !t.closest?.("[data-nav-edge]")) setPeek(false);
+  };
+  const key = (e: KeyboardEvent) => {
+    if (e.key !== "Escape") return;
+    e.stopPropagation();
+    setPeek(false);
+  };
+  document.addEventListener("mousedown", outside);
+  window.addEventListener("keydown", key, true);
+  onCleanup(() => {
+    document.removeEventListener("mousedown", outside);
+    window.removeEventListener("keydown", key, true);
+  });
+  return (
+    <aside ref={el} class="fixed inset-y-0 z-40 border-r border-line bg-panel shadow-float animate-fade-in" style={{ left: `${RAIL_WIDTH}px`, width: `${navWidth.width()}px` }}>
+      <Sidebar rail onNavigate={() => setPeek(false)} />
+    </aside>
   );
 }

@@ -63,10 +63,7 @@ import {
   PANEL_TAB_IDS,
   SIDEBAR_ITEMS,
   panelTabHidden,
-  panelTabLabels,
-  panelTabLabelsMeta,
   panelTabsHiddenMeta,
-  setPanelTabLabels,
   setSidebarNav,
   sidebarHidden,
   sidebarHiddenMeta,
@@ -500,7 +497,7 @@ export function Settings() {
               <Row label="Sidebar items" hint="Hidden items stay in the palette and keep their keys" meta={sidebarHiddenMeta}>
                 <Chips label="Sidebar items" items={SIDEBAR_ITEMS} labels={{ insights: "Insights", gitlab: "GitLab", shortcuts: "Shortcuts" }} hidden={sidebarHidden} toggle={toggleSidebarHidden} />
               </Row>
-              <Row label="Sidebar views" hint="Agents, Insights and GitLab as a list or a row of icons" meta={sidebarNavMeta}>
+              <Row label="Sidebar views" hint="Agents, Insights and GitLab as a list or a row of icons in the menu on narrow screens" meta={sidebarNavMeta}>
                 <Segmented
                   label="Sidebar views"
                   value={sidebarNav()}
@@ -513,18 +510,6 @@ export function Settings() {
               </Row>
               <Row label="Side panel tabs" hint="Pipelines shows only where there is a CI config" meta={panelTabsHiddenMeta}>
                 <Chips label="Side panel tabs" items={PANEL_TAB_IDS} labels={{ agents: "Agents", files: "Files", git: "Git", ci: "Pipelines" }} hidden={panelTabHidden} toggle={togglePanelTabHidden} />
-              </Row>
-              <Row label="Side panel labels" hint="Auto shows text when it fits" meta={panelTabLabelsMeta}>
-                <Segmented
-                  label="Side panel labels"
-                  value={panelTabLabels()}
-                  onChange={setPanelTabLabels}
-                  options={[
-                    ["auto", "Auto"],
-                    ["labels", "Text"],
-                    ["icons", "Icons"],
-                  ]}
-                />
               </Row>
               <Row label="5-hour limit" hint="Meter in the sidebar" meta={showFiveHourMeta}>
                 <Toggle label="5-hour limit" on={showFiveHour()} onChange={setShowFiveHour} />

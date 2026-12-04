@@ -79,7 +79,7 @@ export const COMMANDS: Record<string, Command> = {
   "go.agents": { group: "App", label: "Go to agents", run: () => go({ view: "agents" }) },
   "go.insights": { group: "App", label: "Go to insights", run: () => go({ view: "insights" }) },
   "go.gitlab": { group: "App", label: "Go to GitLab", run: () => go({ view: "gitlab", key: null }) },
-  "sidebar.toggle": { group: "App", label: "Hide or show the sidebar", run: toggleNav },
+  "sidebar.toggle": { group: "App", label: "Collapse or expand the sidebar", run: toggleNav },
   "focus.toggle": { group: "App", label: "Focus mode", run: toggleFocus },
   "prefix.menu": { group: "App", label: "Shortcut menu", run: () => setPrefix("") },
   settings: { group: "App", label: "Settings", run: () => setSettingsOpen(true) },
