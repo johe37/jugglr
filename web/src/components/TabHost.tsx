@@ -538,8 +538,13 @@ export function TabHost(p: {
       goto(id);
     });
   };
-  outerDrags.set(p.host, startOuterDrag);
-  onCleanup(() => outerDrags.get(p.host) === startOuterDrag && outerDrags.delete(p.host));
+  // The host is read once per run: read during cleanup, it can come from a route the page has
+  // left, and Solid then throws a stale read that stops every later update.
+  createEffect(() => {
+    const host = p.host;
+    outerDrags.set(host, startOuterDrag);
+    onCleanup(() => outerDrags.get(host) === startOuterDrag && outerDrags.delete(host));
+  });
 
   const splitMenus = new Map<string, (below: boolean) => void>();
   createEffect(() => {
