@@ -31,7 +31,7 @@ import { STATUS, alive, basename, cls, fuzzy, fuzzyWords, keyText } from "../uti
 import { Bell, Bot, Chart, Cog, Chat, Columns, Undo, Folder, Git, History, Keyboard, Layers, Maximize, PanelLeft, PanelRight, Refresh, Search, Juggle, Sun, Terminal } from "./icons";
 import { showAgentHistory } from "./AgentHistory";
 import { Kbd, StatusDot, SectionTitle } from "./ui";
-import { focus, paneCommands, showList, showNav, showPanel, toggleFocus, toggleList, toggleNav, togglePanel } from "../layout";
+import { focus, paneCommands, showNav, showPanel, toggleFocus, toggleNav, togglePanel } from "../layout";
 
 interface Item {
   id: string;
@@ -229,7 +229,6 @@ export function Palette() {
         .filter(([k]) => k.length === 1)
         .map(([key, c]) => ({ id: `pane:${key}`, group: "Split", title: c.label, keys: `Ctrl . ${c.keys}`, icon: <Columns size={15} />, keywords: "split pane focus", run: () => (close(), c.run()) })),
       ...(route().view === "workspace" ? [{ id: "panel", group: "Layout", title: showPanel() ? "Hide the side panel" : "Show the side panel", keys: "\\", icon: <PanelRight size={15} />, keywords: "right git", run: () => (close(), togglePanel()) }] : []),
-      ...(route().view === "gitlab" ? [{ id: "list", group: "Layout", title: showList() ? "Hide the list" : "Show the list", keys: "b", icon: <PanelLeft size={15} />, keywords: "merge requests collapse", run: () => (close(), toggleList()) }] : []),
       { id: "settings", group: "Settings", title: "Settings…", keys: ",", icon: <Cog size={15} />, keywords: "preferences options", run: () => (close(), setSettingsOpen(true)) },
       { id: "help", group: "Settings", title: "Keyboard shortcuts", icon: <Keyboard size={15} />, run: () => (close(), setHelpOpen(true)) },
     ];

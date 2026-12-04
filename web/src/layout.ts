@@ -1,5 +1,5 @@
 import { createEffect, createRoot, createSignal, on, untrack } from "solid-js";
-import { readStored, route, writeStored } from "./store";
+import { readStored, route, state, writeStored, type Route } from "./store";
 import { atLeastLg } from "./util";
 import { MAX_PANES, insert, leaves, normalize, remove, type Edge, type Node } from "./splits";
 
@@ -16,7 +16,6 @@ export function stored(key: string, fallback: boolean) {
 const [focus, setFocus] = stored("focus", false);
 const [navHidden, setNavHidden] = stored("nav-hidden", false);
 const [panelHidden, setPanelHidden] = stored("panel-hidden", readStored("panel") === "closed");
-const [listHidden, setListHidden] = stored("gitlab-list-hidden", false);
 export type PanelTab = "git" | "files" | "agents" | "ci";
 const savedTab = readStored("panel-tab");
 // Memory was a tab of its own; it is a view of the Agents tab now.
@@ -66,32 +65,77 @@ function toggler(hidden: () => boolean, setHidden: (v: boolean) => void) {
 
 export const showNav = () => !navHidden() && !focus();
 export const showPanel = () => !panelHidden() && !focus();
-export const showList = () => !listHidden() && !focus();
 const flipNav = toggler(navHidden, setNavHidden);
 // Floating, the sidebar opens over the page for a moment and leaves the saved state alone.
 const [peek, setPeek] = createSignal(false);
 export { peek, setPeek };
 export const toggleNav = () => (focus() || docked() ? flipNav() : setPeek(!peek()));
+
+/** The part of the app the left rail has picked. A part with a list shows it in the sidebar. */
+export type Section = "workspaces" | "agents" | "gitlab" | "insights";
+export const section = (): Section => {
+  const r = route();
+  return r.view === "agents" || r.view === "agent" ? "agents" : r.view === "gitlab" || r.view === "insights" ? r.view : "workspaces";
+};
+export const hasSidebar = () => section() === "workspaces" || section() === "gitlab";
+
+// The element a page fills with its own list, as GitLab does; null while no sidebar shows.
+export const [sidebarSlot, setSidebarSlot] = createSignal<HTMLElement | null>(null);
+
+const SECTIONS: Section[] = ["workspaces", "agents", "gitlab", "insights"];
+const [sectionOrder, setSectionOrder] = createSignal<Section[]>(
+  ((saved) => [...saved, ...SECTIONS.filter((s) => !saved.includes(s))])(
+    (readStored("rail-order") ?? "").split(",").filter((s, i, all): s is Section => SECTIONS.includes(s as Section) && all.indexOf(s) === i),
+  ),
+);
+export { sectionOrder };
+/** Put a rail icon right before another one, or last without one. */
+export function moveSection(s: Section, before: Section | null) {
+  const rest = sectionOrder().filter((x) => x !== s);
+  const i = before ? rest.indexOf(before) : -1;
+  const next = i < 0 ? [...rest, s] : [...rest.slice(0, i), s, ...rest.slice(i)];
+  if (next.join() === sectionOrder().join()) return;
+  setSectionOrder(next);
+  writeStored("rail-order", next.join(","));
+}
+
+let lastWorkspace: Route | null = null;
+createRoot(() => createEffect(() => section() === "workspaces" && (lastWorkspace = route())));
+
+/** A click on a rail icon. On the part shown it folds the sidebar, as in VS Code; elsewhere it goes there with the sidebar out. */
+export function pickSection(s: Section, there: () => void) {
+  if (s === section()) return hasSidebar() && toggleNav();
+  if (navHidden() && !focus()) setNavHidden(false);
+  there();
+}
+
+/** Back to the workspace or chat shown last, else the first workspace. */
+export function workspaceRoute(): Route | null {
+  const r = lastWorkspace;
+  if (r?.view === "workspace") {
+    const ws = state.workspaces.find((w) => w.name === r.name);
+    if (ws) return ws.windows.some((w) => w.id === r.window) ? r : { ...r, window: null };
+  } else if (r) return r;
+  const ws = state.workspaces.find((w) => w.path !== state.chat_dir) ?? state.workspaces[0];
+  return ws ? { view: "workspace", name: ws.name, window: null } : null;
+}
 export const togglePanel = toggler(panelHidden, setPanelHidden);
-export const toggleList = toggler(listHidden, setListHidden);
 
 export const RAIL_WIDTH = 48;
 // The narrowest a page may get before the sidebar floats over it instead of pushing it.
 const MAIN_MIN = 640;
-const GITLAB_LIST_MIN = 288;
 const [winWidth, setWinWidth] = createSignal(window.innerWidth);
 window.addEventListener("resize", () => setWinWidth(window.innerWidth));
 
-/** Whether the sidebar sits beside the page. The GitLab list counts at its least width, as it gives way first. */
+/** Whether the sidebar sits beside the page. */
 export const docked = () => {
   const r = route();
-  let rest = winWidth() - RAIL_WIDTH - navWidth.width();
-  if (r.view === "gitlab" && showList() && atLeastLg()) rest -= GITLAB_LIST_MIN;
+  let rest = winWidth() - RAIL_WIDTH - (hasSidebar() ? navWidth.width() : 0);
   if (r.view === "workspace" && atLeastLg()) rest -= RAIL_WIDTH + (showPanel() ? panelWidth.width() : 0);
   return rest >= MAIN_MIN;
 };
 /** The sidebar lists the windows of each workspace, so the tabs above a workspace are not needed. */
-export const showTree = () => showNav() && docked();
+export const showTree = () => showNav() && docked() && hasSidebar();
 
 export interface Resizable {
   width: () => number;
@@ -153,7 +197,6 @@ export function resizable(key: string, initial: number, min: number, max: number
 
 export const navWidth = resizable("nav-width", 248, 200, 480, { threshold: 120, hidden: navHidden, setHidden: setNavHidden });
 export const panelWidth = resizable("panel-width", 300, 240, 640, { threshold: 120, hidden: panelHidden, setHidden: setPanelHidden });
-export const listWidth = resizable("gitlab-list-width", 384, GITLAB_LIST_MIN, 640, { threshold: 120, hidden: listHidden, setHidden: setListHidden });
 
 // Here, as docked reads the widths above.
 createRoot(() => {
