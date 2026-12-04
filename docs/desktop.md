@@ -96,8 +96,7 @@ bar has the rest: ⌘⇧H shows the hosts, ⌘⇧R reloads the page, ⌘⇧W clo
 ⌘Q quits.
 
 When the Mac wakes from sleep, the app opens its ssh connection and the page's sockets again.
-A click on the status dot next to the logo does the same by hand. The reload button
-beside it reloads the page.
+The reload button next to the logo reloads the page.
 
 ### Change them
 
