@@ -169,7 +169,17 @@ fn ps() -> Ps {
         return ps.clone();
     }
     let home = crate::config::home().display().to_string();
-    let ps = json_out(&home, &["ps", "--json"], 10).map(|v| parse_ps(&v)).unwrap_or_default();
+    let mut ps = json_out(&home, &["ps", "--json"], 10).map(|v| parse_ps(&v)).unwrap_or_default();
+    // `glci ps` keeps every job "pending" until the pipeline ends; its record has the jobs' real status.
+    for ((dir, id), (_, jobs)) in ps.pipelines.iter_mut() {
+        let Some(dir) = dir.to_str() else { continue };
+        let Ok(p) = json_out(dir, &["history", "show", &id.to_string(), "--json"], 10) else { continue };
+        for j in p["jobs"].as_array().into_iter().flatten() {
+            if let (Some(name), Some(s)) = (j["name"].as_str(), j["status"].as_str().filter(|s| !s.is_empty())) {
+                jobs.insert(name.to_string(), s.to_string());
+            }
+        }
+    }
     *PS.lock().unwrap() = Some((Instant::now(), ps.clone()));
     ps
 }
