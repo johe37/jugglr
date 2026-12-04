@@ -922,8 +922,8 @@ export function WorkspaceView(p: { name: string; window: string | null }) {
       when={ws()}
       fallback={
         <Empty icon={<Layers size={22} />} title="This workspace is closed" class="h-full">
-          <Button class="mt-4" onClick={() => go({ view: "agents" })}>
-            Back to agents
+          <Button class="mt-4" onClick={() => go({ view: "home" })}>
+            Back to workspaces
           </Button>
         </Empty>
       }
