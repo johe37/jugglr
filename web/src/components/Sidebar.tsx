@@ -1,7 +1,7 @@
 import { type JSX, For, Show, createMemo, createRoot, createSignal, onCleanup } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import type { Agent, ClosedWorkspace, UsageWindow, Win, Workspace } from "../api";
-import { act, chatWorkspace, readStored, writeStored, closeChat, closeDiff, pinDiff, diffId, diffLabel, diffTabs, closeWindow, closeWorkspace, connection, creating, go, href, now, isBusy, newChat, openPalette, reopen, route, setPrefix, setSettingsOpen, state, store, type Route } from "../store";
+import { act, agentRoute, chatWorkspace, readStored, writeStored, closeChat, closeDiff, pinDiff, diffId, diffLabel, diffTabs, closeWindow, closeWorkspace, connection, creating, go, href, now, isBusy, newChat, openPalette, reopen, route, setPrefix, setSettingsOpen, state, store, type Route } from "../store";
 import { setSidebarNav, showFiveHour, showTokens, showWeekly, sidebarHidden, sidebarNav, tabsMode, toggleSidebarHidden, type SidebarItem } from "../settings";
 import { MenuItem, Popup } from "./Commits";
 import { alive, keyText, cls, tokens, until, worst } from "../util";
@@ -18,6 +18,9 @@ const [showClosed, setShowClosed] = stored("show-closed", false);
 const toggleClosed = () => setShowClosed(!showClosed());
 const [workspacesOpen, setWorkspacesOpen] = stored("nav-workspaces-open", true);
 const [chatsOpen, setChatsOpen] = stored("nav-chats-open", true);
+const [othersOpen, setOthersOpen] = stored("nav-others-open", true);
+// Claude sessions started outside jugglr, in another tmux pane or terminal.
+const otherAgents = () => state.agents.filter((a) => !a.workspace && alive(a.status));
 
 function storedSet(key: string) {
   const list = (() => {
@@ -82,7 +85,7 @@ function NavItem(p: { to: Parameters<typeof href>[0]; icon: any; label: string; 
 }
 
 // A folded group still shows its worst status, so a waiting agent is not missed.
-function GroupHeader(p: { title: string; count: number; open: boolean; onToggle: () => void; agents: Agent[]; addLabel: string; onAdd: () => void; class?: string }) {
+function GroupHeader(p: { title: string; count: number; open: boolean; onToggle: () => void; agents: Agent[]; addLabel?: string; onAdd?: () => void; class?: string }) {
   const waiting = () => p.agents.filter((a) => a.status === "waiting").length;
   return (
     <div class={cls("flex items-center gap-2 pb-1 pl-2.5 pr-1", p.class)}>
@@ -94,9 +97,11 @@ function GroupHeader(p: { title: string; count: number; open: boolean; onToggle:
           <span class="rounded-full bg-waiting px-1.5 text-xs font-semibold leading-[18px] text-waiting-fg">{waiting()}</span>
         </Show>
       </Show>
-      <button class="grid size-5 place-items-center rounded text-fg-3 hover:bg-hover hover:text-fg" onClick={p.onAdd} title={p.addLabel}>
-        <Plus size={14} />
-      </button>
+      <Show when={p.onAdd}>
+        <button class="grid size-5 place-items-center rounded text-fg-3 hover:bg-hover hover:text-fg" onClick={p.onAdd} title={p.addLabel}>
+          <Plus size={14} />
+        </button>
+      </Show>
     </div>
   );
 }
@@ -409,6 +414,47 @@ function WorkspaceList(p: { onNavigate?: () => void }) {
   );
 }
 
+function OtherAgents(p: { onNavigate?: () => void }) {
+  return (
+    <For each={otherAgents()}>
+      {(a) => {
+        const to = () => agentRoute(a);
+        const on = () => {
+          const x = route();
+          return x.view === "agent" && x.key === a.key;
+        };
+        return (
+          <a
+            href={href(to())}
+            onClick={(e) => {
+              e.preventDefault();
+              p.onNavigate?.();
+              go(to());
+            }}
+            aria-current={on() ? "page" : undefined}
+            title={`${a.title}\n${a.short_path}`}
+            class={cls("group flex items-center gap-2.5 rounded-lg py-1.5 pl-2.5 pr-2 transition-colors", on() ? "bg-hover" : "hover:bg-hover/70")}
+          >
+            <span class="grid size-[15px] shrink-0 place-items-center">
+              <StatusDot status={a.status} size={7} />
+            </span>
+            <div class="min-w-0 flex-1">
+              <div class={cls("truncate text-base", on() ? "text-fg" : "text-fg-2 group-hover:text-fg")}>{a.title}</div>
+              <div class="truncate text-xs text-fg-3">
+                {a.name}
+                <Show when={a.branch}> · {a.branch}</Show>
+              </div>
+            </div>
+            <Show when={a.status === "waiting"}>
+              <span class="rounded-full bg-waiting px-1.5 text-xs font-semibold leading-[18px] text-waiting-fg">1</span>
+            </Show>
+          </a>
+        );
+      }}
+    </For>
+  );
+}
+
 function ChatList(p: { onNavigate?: () => void }) {
   const r = route;
   return (
@@ -662,6 +708,20 @@ export function Sidebar(p: { onNavigate?: () => void; rail?: boolean }) {
           <ChatList onNavigate={p.onNavigate} />
         </Show>
 
+        <Show when={otherAgents().length}>
+          <GroupHeader
+            title="Other agents"
+            class="mt-4"
+            count={otherAgents().length}
+            open={othersOpen()}
+            onToggle={() => setOthersOpen(!othersOpen())}
+            agents={otherAgents()}
+          />
+          <Show when={othersOpen()}>
+            <OtherAgents onNavigate={p.onNavigate} />
+          </Show>
+        </Show>
+
         <Show when={closedItems().length}>
           <button
             class="group mt-4 flex h-7 w-full items-center gap-2.5 rounded-lg px-2.5 text-sm text-fg-3 transition-colors hover:bg-hover/70 hover:text-fg-2"
@@ -694,17 +754,10 @@ export function Sidebar(p: { onNavigate?: () => void; rail?: boolean }) {
   );
 }
 
-const waitingIn = (agents: Agent[]) => agents.filter((a) => a.status === "waiting").length;
-
 const SECTION_ITEM: Record<Section, { label: string; icon: typeof Bot; to: () => Route | null; count: () => number; tone: () => "waiting" | undefined }> = {
-  workspaces: { label: "Workspaces", icon: Workspaces, to: workspaceRoute, count: () => waitingIn([...workspaceAgents(), ...chatAgents()]), tone: () => "waiting" },
-  agents: {
-    label: "Agents",
-    icon: Bot,
-    to: () => ({ view: "agents" }),
-    count: () => store.waiting().length || store.live().length,
-    tone: () => (store.waiting().length ? "waiting" : undefined),
-  },
+  // The one count of agents that wait for you, wherever they run.
+  workspaces: { label: "Workspaces", icon: Workspaces, to: workspaceRoute, count: () => store.waiting().length, tone: () => "waiting" },
+  agents: { label: "Agents", icon: Bot, to: () => ({ view: "agents" }), count: () => 0, tone: () => undefined },
   gitlab: { label: "GitLab", icon: Git, to: () => ({ view: "gitlab", key: null }), count: attention, tone: () => "waiting" },
   insights: { label: "Insights", icon: Chart, to: () => ({ view: "insights" }), count: () => 0, tone: () => undefined },
 };

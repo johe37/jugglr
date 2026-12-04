@@ -41,6 +41,7 @@ setInterval(() => setNow(Date.now()), 1000);
 // ---- Routing: the URL always says what is on screen, so Back and reload work.
 
 export type Route =
+  | { view: "home" }
   | { view: "agents" }
   | { view: "insights" }
   | { view: "gitlab"; key: string | null }
@@ -67,11 +68,13 @@ function parse(hash: string): Route {
       if (parts[1]) return { view: "open", path: parts.slice(1).join("/") };
       break;
   }
-  return { view: "agents" };
+  return { view: "home" };
 }
 
 export function href(r: Route): string {
   switch (r.view) {
+    case "home":
+      return "#/";
     case "agents":
       return "#/agents";
     case "insights":
@@ -464,7 +467,7 @@ function notifyChanges(next: State) {
     const n = new Notification(`${ask ? "⏳" : "✓"} ${a.name}: ${a.title}`, { body, tag: a.key, silent: !ask || !notifySound() });
     n.onclick = () => {
       window.focus();
-      go(ask ? { view: "agents" } : agentRoute(a));
+      go(agentRoute(a));
       n.close();
     };
   }
@@ -607,7 +610,7 @@ export function closeWorkspace(w: Workspace) {
       run: async () => {
         const before = () => {
           const here = route();
-          if (here.view === "workspace" && here.name === w.name) go({ view: "agents" });
+          if (here.view === "workspace" && here.name === w.name) go({ view: "home" });
         };
         await actHiding({ type: "close_workspace", workspace: w.name }, { workspace: w.name }, { before });
       },
@@ -629,7 +632,7 @@ export function closeWorkspace(w: Workspace) {
 async function closeNow(w: Workspace) {
   const before = () => {
     const here = route();
-    if (here.view === "workspace" && here.name === w.name) go({ view: "agents" });
+    if (here.view === "workspace" && here.name === w.name) go({ view: "home" });
   };
   const r = await actHiding({ type: "close_workspace", workspace: w.name }, { workspace: w.name }, { quiet: true, before });
   if (!r.ok) return;
@@ -678,7 +681,7 @@ export function closeChat(ws: Workspace, w: Win) {
     const what = { window: w.id };
     const before = () => {
       const here = route();
-      if (here.view === "workspace" && here.name === ws.name && here.window === w.id) go({ view: "agents" });
+      if (here.view === "workspace" && here.name === ws.name && here.window === w.id) go({ view: "home" });
     };
     void actHiding({ type: "close_window", window: w.id }, what, { quiet: true, before });
   };

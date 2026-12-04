@@ -1,6 +1,6 @@
 import { ErrorBoundary, For, Match, Show, Switch, createEffect, createSignal, lazy, on, onCleanup, onMount } from "solid-js";
 import { AgentPage, Agents } from "./components/Agents";
-import { Menu, X } from "./components/icons";
+import { Menu, Workspaces, X } from "./components/icons";
 import { NewAgent } from "./components/NewAgent";
 import { OpenWorkspace } from "./components/OpenWorkspace";
 import { AskKeeper, ChangesReview } from "./components/ChangesReview";
@@ -9,10 +9,11 @@ import { Confirm, Help, MODIFIERS, PrefixMenu, Toasts, isPrefixKey, pressPrefixe
 import { Palette } from "./components/Palette";
 import { Settings } from "./components/Settings";
 import { Sidebar, SidebarContent, SidebarFloat, SidebarRail } from "./components/Sidebar";
-import { Edge, IconButton, Resizer } from "./components/ui";
+import { Button, Edge, Empty, IconButton, Resizer } from "./components/ui";
 import { WorkspaceView } from "./components/WorkspaceView";
 import {
   agentRoute,
+  loaded,
   configProblems,
   connection,
   go,
@@ -29,7 +30,7 @@ import {
   store,
   theme,
 } from "./store";
-import { docked, focus, hasSidebar, navWidth, peek, setPeek, showNav, toggleFocus, toggleNav } from "./layout";
+import { docked, focus, hasSidebar, navWidth, peek, setPeek, showNav, toggleFocus, toggleNav, workspaceRoute } from "./layout";
 import { atLeastMd, chordMod, cls, errorText } from "./util";
 
 const Gitlab = lazy(() => import("./components/Gitlab").then((m) => ({ default: m.Gitlab })));
@@ -251,6 +252,9 @@ export function App() {
         <main class={cls("min-h-0 flex-1", route().view === "workspace" || route().view === "agent" ? "overflow-hidden" : "overflow-y-auto")}>
           <ErrorBoundary fallback={(err, reset) => <Broken error={err} reset={reset} />}>
           <Switch>
+            <Match when={route().view === "home"}>
+              <Home />
+            </Match>
             <Match when={route().view === "agents"}>
               <Agents />
             </Match>
@@ -288,6 +292,25 @@ export function App() {
 }
 
 /** A view that threw. Without this the whole page stops updating until it loads again. */
+/** The start page: the workspace you left, else the first one, once the hub's state is in. */
+function Home() {
+  createEffect(() => {
+    if (!loaded()) return;
+    const to = workspaceRoute();
+    if (to) go(to, true);
+  });
+  return (
+    <Show when={loaded()}>
+      <Empty icon={<Workspaces size={22} />} title="No workspaces open" class="h-full">
+        Open a folder to start juggling.
+        <Button class="mt-4" onClick={() => openPalette("open")}>
+          Open a workspace
+        </Button>
+      </Empty>
+    </Show>
+  );
+}
+
 function Broken(p: { error: unknown; reset: () => void }) {
   console.error(p.error);
   createEffect(on(route, p.reset, { defer: true }));

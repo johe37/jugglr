@@ -75,7 +75,7 @@ export const toggleNav = () => (focus() || docked() ? flipNav() : setPeek(!peek(
 export type Section = "workspaces" | "agents" | "gitlab" | "insights";
 export const section = (): Section => {
   const r = route();
-  return r.view === "agents" || r.view === "agent" ? "agents" : r.view === "gitlab" || r.view === "insights" ? r.view : "workspaces";
+  return r.view === "agents" || r.view === "gitlab" || r.view === "insights" ? r.view : "workspaces";
 };
 export const hasSidebar = () => section() === "workspaces" || section() === "gitlab";
 
@@ -99,8 +99,16 @@ export function moveSection(s: Section, before: Section | null) {
   writeStored("rail-order", next.join(","));
 }
 
-let lastWorkspace: Route | null = null;
-createRoot(() => createEffect(() => section() === "workspaces" && (lastWorkspace = route())));
+// Kept across reloads, so the start page opens the workspace you left.
+let lastWorkspace: Route | null = ((name) => (name ? { view: "workspace", name, window: null } : null))(readStored("last-workspace"));
+createRoot(() =>
+  createEffect(() => {
+    const r = route();
+    if (r.view !== "workspace" && r.view !== "agent" && r.view !== "open") return;
+    lastWorkspace = r;
+    if (r.view === "workspace") writeStored("last-workspace", r.name);
+  }),
+);
 
 /** A click on a rail icon. On the part shown it folds the sidebar, as in VS Code; elsewhere it goes there with the sidebar out. */
 export function pickSection(s: Section, there: () => void) {
@@ -115,7 +123,7 @@ export function workspaceRoute(): Route | null {
   if (r?.view === "workspace") {
     const ws = state.workspaces.find((w) => w.name === r.name);
     if (ws) return ws.windows.some((w) => w.id === r.window) ? r : { ...r, window: null };
-  } else if (r) return r;
+  } else if (r?.view === "agent" && state.agents.some((a) => a.key === r.key)) return r;
   const ws = state.workspaces.find((w) => w.path !== state.chat_dir) ?? state.workspaces[0];
   return ws ? { view: "workspace", name: ws.name, window: null } : null;
 }
