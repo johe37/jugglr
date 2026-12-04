@@ -1,7 +1,7 @@
 import { type JSX, For, Show, createMemo, createSignal, onCleanup } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import type { Agent, ClosedWorkspace, UsageWindow, Win, Workspace } from "../api";
-import { act, chatWorkspace, readStored, writeStored, closeChat, closeDiff, pinDiff, diffId, diffLabel, diffTabs, closeWindow, closeWorkspace, connection, creating, go, href, now, isBusy, newChat, openPalette, reconnect, reopen, route, setPrefix, setSettingsOpen, state, store } from "../store";
+import { act, chatWorkspace, readStored, writeStored, closeChat, closeDiff, pinDiff, diffId, diffLabel, diffTabs, closeWindow, closeWorkspace, connection, creating, go, href, now, isBusy, newChat, openPalette, reopen, route, setPrefix, setSettingsOpen, state, store } from "../store";
 import { setSidebarNav, showFiveHour, showTokens, showWeekly, sidebarHidden, sidebarNav, tabsMode, toggleSidebarHidden, type SidebarItem } from "../settings";
 import { MenuItem, Popup } from "./Commits";
 import { alive, keyText, cls, tokens, until, worst } from "../util";
@@ -228,16 +228,14 @@ export function Sidebar(p: { onNavigate?: () => void }) {
           <img src={juggle() ? `/logo-juggling.webp?${juggle()}` : "/logo.png"} alt="" class="size-10 shrink-0" />
           <span class="truncate text-lg font-semibold tracking-[-0.01em] text-fg">jugglr</span>
         </button>
-        <button
-          type="button"
-          onClick={reconnect}
+        <span
           class={cls(
-            "ml-auto flex h-5 shrink-0 items-center gap-1.5 rounded-full text-xs font-medium hover:bg-hover",
+            "ml-auto flex h-5 shrink-0 items-center gap-1.5 rounded-full text-xs font-medium",
             connection() === "live" ? "px-1" : "px-2",
             connection() === "connecting" && "bg-waiting-soft text-waiting",
             connection() === "offline" && "bg-danger-soft text-danger",
           )}
-          title={`${connection() === "live" ? "Live" : connection() === "connecting" ? "Connecting" : "Offline: reconnecting"}. Click to reconnect.`}
+          title={connection() === "live" ? "Live" : connection() === "connecting" ? "Connecting" : "Offline: reconnecting"}
         >
           <span class="relative flex size-2">
             <Show when={connection() !== "live"}>
@@ -246,7 +244,7 @@ export function Sidebar(p: { onNavigate?: () => void }) {
             <span class={cls("relative size-2 rounded-full", connection() === "live" ? "bg-idle" : "bg-current")} />
           </span>
           <Show when={connection() !== "live"}>{connection() === "connecting" ? "Connecting" : "Offline"}</Show>
-        </button>
+        </span>
         <Show when={chromeless}>
           <IconButton label="Reload the page" onClick={() => location.reload()} class="size-7">
             <Refresh size={15} />
