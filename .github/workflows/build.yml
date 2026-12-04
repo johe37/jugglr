@@ -38,10 +38,6 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
-        with:
-          name: linux
-          path: target/dist
       - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
       - uses: actions/setup-node@v7
         with:
@@ -53,6 +49,11 @@ jobs:
           workspaces: |
             .
             desktop
+      # After rust-cache: on a partial cache hit it cleans target/, and target/dist with it.
+      - uses: actions/download-artifact@v8
+        with:
+          name: linux
+          path: target/dist
       - run: scripts/build-macos.sh target/dist
       - run: cargo install tauri-cli --version '^2' --locked
       - name: Build jugglr.app for Apple silicon and Intel

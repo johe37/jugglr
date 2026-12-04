@@ -29,7 +29,9 @@
     "icon": ["icons/icon.png", "icons/icon.icns"],
     "resources": {
       "../../target/dist/VERSION": "dist/VERSION",
-      "../../target/dist/jugglr-*.tar.gz": "dist/"
+      "../../target/dist/jugglr-macos.tar.gz": "dist/jugglr-macos.tar.gz",
+      "../../target/dist/jugglr-x86_64-linux.tar.gz": "dist/jugglr-x86_64-linux.tar.gz",
+      "../../target/dist/jugglr-aarch64-linux.tar.gz": "dist/jugglr-aarch64-linux.tar.gz"
     },
     "macOS": {
       "minimumSystemVersion": "12.0",
