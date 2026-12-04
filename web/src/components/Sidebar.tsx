@@ -1,7 +1,7 @@
 import { type JSX, For, Show, createMemo, createRoot, createSignal, onCleanup } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import type { Agent, ClosedWorkspace, UsageWindow, Win, Workspace } from "../api";
-import { act, agentRoute, chatWorkspace, readStored, writeStored, closeChat, closeDiff, pinDiff, diffId, diffLabel, diffTabs, closeWindow, closeWorkspace, connection, creating, go, href, now, isBusy, newChat, openPalette, reopen, route, setPrefix, setSettingsOpen, state, store, type Route } from "../store";
+import { act, agentRoute, chatWorkspace, readStored, writeStored, closeChat, closeDiff, pinDiff, diffId, diffLabel, diffTabs, closeWindow, closeWorkspace, connection, creating, go, href, now, isBusy, newChat, openPalette, reopen, route, setComposer, setPrefix, setSettingsOpen, state, store, type Route } from "../store";
 import { setSidebarNav, showFiveHour, showTokens, showWeekly, sidebarHidden, sidebarNav, tabsMode, toggleSidebarHidden, type SidebarItem } from "../settings";
 import { MenuItem, Popup } from "./Commits";
 import { alive, keyText, cls, tokens, until, worst } from "../util";
@@ -134,6 +134,7 @@ function Meter(p: { label: string; w: UsageWindow }) {
 }
 
 const HIDEABLE: [SidebarItem, string][] = [
+  ["new", "New button"],
   ["workspaces", "Workspaces"],
   ["agents", "Agents"],
   ["insights", "Insights"],
@@ -147,7 +148,7 @@ function SidebarMenu(p: { at: { x: number; y: number }; onClose: () => void; rai
     <Popup at={p.at} onClose={p.onClose} class="min-w-[12rem]">
       <div role="menu">
         <div class="px-2.5 pb-1 pt-1.5 text-xs font-medium text-fg-3">Show in the sidebar</div>
-        <For each={HIDEABLE.filter(([k]) => (k !== "gitlab" || state.gitlab.enabled) && (p.rail || k !== "workspaces"))}>
+        <For each={HIDEABLE.filter(([k]) => (k !== "gitlab" || state.gitlab.enabled) && (p.rail || (k !== "workspaces" && k !== "new")))}>
           {([k, label]) => <MenuItem icon={check(!sidebarHidden(k))} label={label} run={() => toggleSidebarHidden(k)} close={p.onClose} />}
         </For>
         <Show when={!p.rail}>
@@ -810,6 +811,64 @@ function RailLink(p: {
   );
 }
 
+/** The quickest way to get going: a new agent, a new chat or a workspace. */
+function NewButton() {
+  const [at, setAt] = createSignal<{ x: number; y: number } | null>(null);
+  let el!: HTMLButtonElement;
+  const toggle = () => {
+    if (at()) return setAt(null);
+    const r = el.getBoundingClientRect();
+    setAt({ x: r.right + 8, y: r.top });
+  };
+  const here = () => {
+    const r = route();
+    return r.view === "workspace" ? state.workspaces.find((w) => w.name === r.name) : undefined;
+  };
+  const item = (icon: JSX.Element, label: string, hint: string, keys: string, run: () => void, close: () => void) => (
+    <button
+      role="menuitem"
+      class="flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-left outline-none hover:bg-hover focus:bg-hover"
+      onClick={() => (close(), run())}
+    >
+      <span class="grid size-8 shrink-0 place-items-center rounded-lg bg-accent-soft text-accent">{icon}</span>
+      <span class="min-w-0 flex-1">
+        <span class="block text-base font-medium text-fg">{label}</span>
+        <span class="block truncate text-xs text-fg-3">{hint}</span>
+      </span>
+      <Kbd class="shrink-0">{keys}</Kbd>
+    </button>
+  );
+  return (
+    <>
+      <button
+        ref={el}
+        type="button"
+        title="New agent, chat or workspace"
+        aria-label="New"
+        aria-expanded={!!at()}
+        onClick={toggle}
+        class={cls("relative grid size-9 shrink-0 place-items-center rounded-lg transition-colors", at() ? "bg-accent text-accent-fg" : "bg-accent-soft text-accent hover:bg-accent hover:text-accent-fg")}
+      >
+        <Plus size={18} stroke-width={2.25} />
+      </button>
+      <Show when={at()} keyed>
+        {(pos) => {
+          const close = () => setAt(null);
+          return (
+            <Popup at={pos} anchor={el} onClose={close} class="w-72">
+              <div role="menu">
+                {item(<Bot size={16} />, "New agent", here() ? `With a task in ${here()!.name}` : "With a task, in a folder you pick", "n", () => setComposer({ path: here()?.path ?? null }), close)}
+                {item(<Chat size={16} />, "New chat", "Claude outside a repo", "Shift c", newChat, close)}
+                {item(<Workspaces size={16} />, "Open a workspace", "A folder or repo to work in", "o", () => openPalette("open"), close)}
+              </div>
+            </Popup>
+          );
+        }}
+      </Show>
+    </>
+  );
+}
+
 /** The column of icons left of the sidebar, as in VS Code. Each icon picks a part of the app; the sidebar shows that part's list. */
 export function SidebarRail() {
   const [logo, startJuggle] = useJuggle();
@@ -829,6 +888,9 @@ export function SidebarRail() {
         <img src={logo()} alt="" class="size-8" />
       </button>
       {button(`Search or run (${keyText("Mod k")})`, <Search size={18} />, () => openPalette())}
+      <Show when={!sidebarHidden("new")}>
+        <NewButton />
+      </Show>
       <div class="my-1 h-px w-6 shrink-0 bg-line" />
       <For each={shownSections()}>
         {(sec) => {
