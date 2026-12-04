@@ -1,17 +1,18 @@
 import { For, Match, Show, Switch, createEffect, createMemo, createSignal, on, onCleanup, onMount, untrack } from "solid-js";
 import type { JSX } from "solid-js";
+import { Portal } from "solid-js/web";
 import type { Issue, Mr, Thread, Todo } from "../api";
 import { allMrs, entries, goWorkspace, isMention, isReview, markDone, openMr, pipelineTone, startIssue, todos, type Entry, type Tab } from "../gitlab";
 import { GITLAB_HOST, act, agentLabel, diffId, diffTabs, go, goTab, isBusy, isDiff, modalOpen, openDiff, route, state, type DiffTarget, type MrPart } from "../store";
-import { chordMod, cls, fuzzyWords } from "../util";
-import { Bell, Branch, Chat, Check, Chevron, Code, Done, External, Git, Layers, PanelLeft, Pipeline, Refresh, Search, Juggle } from "./icons";
+import { atLeastMd, chordMod, cls, fuzzyWords } from "../util";
+import { Bell, Branch, Chat, Check, Chevron, Code, Done, External, Git, Layers, Pipeline, Refresh, Search, Juggle } from "./icons";
 import { Markdown } from "./Markdown";
 import { JobMark, Pipeline as PipelineTab } from "./MrPipeline";
 import { Changes, Commits, ReviewChat, askClaude, chatMr, createReview, lastDetailTab, pairReview, rememberDetailTab, setChatMr, setWantChanges, wantChanges, type DetailTab } from "./MrReview";
 import { TabHost, dragToTabs } from "./TabHost";
 import { OpenButton, stepText } from "./OpenButton";
-import { Badge, Button, Edge, Empty, IconButton, SectionTitle, Spinner, Ago, Resizer } from "./ui";
-import { focus, listWidth, showList, toggleList } from "../layout";
+import { Badge, Button, Empty, IconButton, SectionTitle, Spinner, Ago } from "./ui";
+import { focus, sidebarSlot, toggleNav } from "../layout";
 
 function Lead(p: { mr: Mr }) {
   const m = () => p.mr;
@@ -682,7 +683,7 @@ export function Gitlab() {
         void act({ type: "gitlab_refresh" });
         break;
       case "b":
-        toggleList();
+        toggleNav();
         break;
       case "\\":
         if (!cur?.mr) return;
@@ -707,126 +708,116 @@ export function Gitlab() {
   onMount(() => window.addEventListener("keydown", onKey));
   onCleanup(() => window.removeEventListener("keydown", onKey));
 
-  return (
-    <div class="flex h-full min-h-0">
-      <div
-        style={{ "--list-w": `${listWidth.width()}px` }}
-        class={cls(
-          // The list gives way to the page down to its least width, before the sidebar starts to float.
-          "relative min-h-0 w-full flex-col border-line lg:w-[var(--list-w)] lg:min-w-[288px] lg:shrink lg:border-r",
-          selected() ? "hidden" : "flex",
-          !showList() ? "lg:hidden" : chat() ? "lg:hidden 2xl:flex" : "lg:flex",
-        )}
-      >
-        <Resizer size={listWidth} side="right" label="List width" class="hidden lg:block" />
-        <header class="px-4 pb-2 pt-4 sm:px-5">
-          <div class="flex items-center gap-2">
-            <h1 class="text-xl font-semibold tracking-[-0.02em] text-fg">GitLab</h1>
-            <Button size="sm" variant="ghost" class="ml-auto" title="Fetch everything again (Shift+R)" loading={isBusy(JSON.stringify({ type: "gitlab_refresh" }))} onClick={() => act({ type: "gitlab_refresh" })}>
-              <Refresh size={13} />
-            </Button>
-            <IconButton label="Hide the list (B)" onClick={toggleList} class="-mr-1 hidden size-7 lg:inline-grid">
-              <PanelLeft size={15} />
-            </IconButton>
-          </div>
-          <div class="mt-3 flex rounded-lg bg-hover p-0.5 text-sm" role="tablist">
-            <For each={TABS}>
-              {(t) => (
-                <button
-                  role="tab"
-                  aria-selected={tab() === t.id}
-                  title={`${t.label} (${t.key})`}
-                  onClick={() => setTab(t.id)}
-                  class={cls("flex min-w-0 flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-md px-1.5 py-1.5 font-medium transition-colors", tab() === t.id ? "bg-raised text-fg shadow-soft" : "text-fg-2 hover:text-fg")}
-                >
-                  {t.label}
-                  <span class="tabular-nums text-fg-3">{count(t.id)}</span>
-                </button>
-              )}
-            </For>
-          </div>
-          <label class="mt-2 flex h-8 items-center gap-2 rounded-lg border border-line-strong bg-raised px-2.5 focus-within:border-accent/60">
-            <Search size={13} class="text-fg-3" />
-            <input
-              value={q()}
-              onInput={(e) => setQ(e.currentTarget.value)}
-              onKeyDown={(e) => e.key === "Escape" && (setQ(""), e.currentTarget.blur())}
-              placeholder="Filter by title, repo, branch or author"
-              class="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-fg-3"
-              data-filter
-            />
-          </label>
-        </header>
-        <div ref={listEl} class="min-h-0 flex-1 overflow-y-auto px-2 pb-8">
-          <For each={g().errors}>{(e) => <div class="mx-2 mb-2 rounded-lg border border-danger/30 bg-danger-soft px-3 py-2 text-sm text-danger">{e[0]}: {e[1]}</div>}</For>
-          <Show when={g().loading && !all().length}>
-            <div class="flex flex-col gap-2 px-2">{[0, 1, 2, 3].map(() => <div class="skeleton h-14" />)}</div>
-          </Show>
-          <Show when={!g().loading && !inTab().length && (q().trim() || !g().errors.length)}>
-            <div class="px-3 py-8 text-center text-sm text-fg-3">
-              {q().trim() ? "Nothing matches." : tab() === "todo" ? "Your To-Do list is empty." : tab() === "review" ? "No reviews wait for you." : tab() === "mine" ? "You have no open merge requests." : "No issues are assigned to you."}
-            </div>
-          </Show>
-          <Show when={tab() === "todo" && todos().length > 1 && !q().trim()}>
-            <div class="flex justify-end px-1 pt-1">
-              <Button size="sm" variant={armed() ? "danger" : "ghost"} loading={isBusy("todo:all")} onClick={markAll} title="Mark every to-do done in GitLab">
-                <Check size={13} /> {armed() ? `Mark all ${todos().length} done?` : "Mark all done"}
-              </Button>
-            </div>
-          </Show>
-          <For each={groups()}>
-            {([title, items]) => (
-              <section class="mt-2">
-                <SectionTitle as="div" class="px-2 py-1.5" count={items.length} open={!isFolded(title)} onToggle={() => toggleFold(`${tab()}:${title}`)}>
-                  {title}
-                </SectionTitle>
-                <Show when={!isFolded(title)}>
-                  <For each={items}>
-                    {(e) => (
-                      <div class="group relative">
-                        <button
-                          data-key={e.key}
-                          title={(e.todo ?? e.mr ?? e.issue)!.title}
-                          onClick={() => select(e.key)}
-                          onPointerDown={(ev) => dragToTabs(GITLAB_HOST, ev, gitlabTab(e.key, titleOf(e)))}
-                          onDblClick={() => openDiff(gitlabTab(e.key, titleOf(e)))}
-                          class={cls("block w-full rounded-lg px-2.5 py-2 text-left text-base transition-colors", itemKey() === e.key ? "bg-hover ring-1 ring-inset ring-line-strong" : "hover:bg-hover/60")}
-                        >
-                          {e.todo ? <TodoRow todo={e.todo} /> : e.mr ? <MrRow mr={e.mr} tab={e.tab} group={e.group} /> : <IssueRow issue={e.issue!} />}
-                        </button>
-                        <Show when={e.todo}>
-                          {(t) => (
-                            <IconButton label="Done (X)" onClick={() => done(t())} class="absolute right-1.5 top-1.5 size-6 bg-raised opacity-0 shadow-soft group-hover:opacity-100 focus-visible:opacity-100">
-                              <Check size={13} />
-                            </IconButton>
-                          )}
-                        </Show>
-                      </div>
-                    )}
-                  </For>
-                </Show>
-              </section>
+  const list = () => (
+    <>
+      <header class="px-4 pb-2 pt-4 sm:px-5">
+        <div class="flex items-center gap-2">
+          <h1 class="text-xl font-semibold tracking-[-0.02em] text-fg">GitLab</h1>
+          <Button size="sm" variant="ghost" class="ml-auto" title="Fetch everything again (Shift+R)" loading={isBusy(JSON.stringify({ type: "gitlab_refresh" }))} onClick={() => act({ type: "gitlab_refresh" })}>
+            <Refresh size={13} />
+          </Button>
+        </div>
+        {/* Two rows of tabs in a narrow sidebar, so the counts keep their room. */}
+        <div class="@container mt-3">
+        <div class="grid grid-cols-2 gap-0.5 rounded-lg bg-hover p-0.5 text-sm @[20rem]:flex" role="tablist">
+          <For each={TABS}>
+            {(t) => (
+              <button
+                role="tab"
+                aria-selected={tab() === t.id}
+                title={`${t.label} (${t.key})`}
+                onClick={() => setTab(t.id)}
+                class={cls("flex min-w-0 flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-md px-1.5 py-1.5 font-medium transition-colors", tab() === t.id ? "bg-raised text-fg shadow-soft" : "text-fg-2 hover:text-fg")}
+              >
+                {t.label}
+                <span class="tabular-nums text-fg-3">{count(t.id)}</span>
+              </button>
             )}
           </For>
         </div>
-      </div>
-      <Show when={!showList()}>
-        <Show
-          when={!focus()}
-          fallback={
-            <div class="hidden lg:flex">
-              <Edge side="left" label="Leave focus mode (Z)" onClick={toggleList} />
-            </div>
-          }
-        >
-          <div class="relative hidden lg:block">
-            <Resizer size={listWidth} side="right" label="List width" />
+        </div>
+        <label class="mt-2 flex h-8 items-center gap-2 rounded-lg border border-line-strong bg-raised px-2.5 focus-within:border-accent/60">
+          <Search size={13} class="text-fg-3" />
+          <input
+            value={q()}
+            onInput={(e) => setQ(e.currentTarget.value)}
+            onKeyDown={(e) => e.key === "Escape" && (setQ(""), e.currentTarget.blur())}
+            placeholder="Filter by title, repo, branch or author"
+            class="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-fg-3"
+            data-filter
+          />
+        </label>
+      </header>
+      <div ref={listEl} class="min-h-0 flex-1 overflow-y-auto px-2 pb-8">
+        <For each={g().errors}>{(e) => <div class="mx-2 mb-2 rounded-lg border border-danger/30 bg-danger-soft px-3 py-2 text-sm text-danger">{e[0]}: {e[1]}</div>}</For>
+        <Show when={g().loading && !all().length}>
+          <div class="flex flex-col gap-2 px-2">{[0, 1, 2, 3].map(() => <div class="skeleton h-14" />)}</div>
+        </Show>
+        <Show when={!g().loading && !inTab().length && (q().trim() || !g().errors.length)}>
+          <div class="px-3 py-8 text-center text-sm text-fg-3">
+            {q().trim() ? "Nothing matches." : tab() === "todo" ? "Your To-Do list is empty." : tab() === "review" ? "No reviews wait for you." : tab() === "mine" ? "You have no open merge requests." : "No issues are assigned to you."}
           </div>
         </Show>
+        <Show when={tab() === "todo" && todos().length > 1 && !q().trim()}>
+          <div class="flex justify-end px-1 pt-1">
+            <Button size="sm" variant={armed() ? "danger" : "ghost"} loading={isBusy("todo:all")} onClick={markAll} title="Mark every to-do done in GitLab">
+              <Check size={13} /> {armed() ? `Mark all ${todos().length} done?` : "Mark all done"}
+            </Button>
+          </div>
+        </Show>
+        <For each={groups()}>
+          {([title, items]) => (
+            <section class="mt-2">
+              <SectionTitle as="div" class="px-2 py-1.5" count={items.length} open={!isFolded(title)} onToggle={() => toggleFold(`${tab()}:${title}`)}>
+                {title}
+              </SectionTitle>
+              <Show when={!isFolded(title)}>
+                <For each={items}>
+                  {(e) => (
+                    <div class="group relative">
+                      <button
+                        data-key={e.key}
+                        title={(e.todo ?? e.mr ?? e.issue)!.title}
+                        onClick={() => select(e.key)}
+                        onPointerDown={(ev) => dragToTabs(GITLAB_HOST, ev, gitlabTab(e.key, titleOf(e)))}
+                        onDblClick={() => openDiff(gitlabTab(e.key, titleOf(e)))}
+                        class={cls("block w-full rounded-lg px-2.5 py-2 text-left text-base transition-colors", itemKey() === e.key ? "bg-hover ring-1 ring-inset ring-line-strong" : "hover:bg-hover/60")}
+                      >
+                        {e.todo ? <TodoRow todo={e.todo} /> : e.mr ? <MrRow mr={e.mr} tab={e.tab} group={e.group} /> : <IssueRow issue={e.issue!} />}
+                      </button>
+                      <Show when={e.todo}>
+                        {(t) => (
+                          <IconButton label="Done (X)" onClick={() => done(t())} class="absolute right-1.5 top-1.5 size-6 bg-raised opacity-0 shadow-soft group-hover:opacity-100 focus-visible:opacity-100">
+                            <Check size={13} />
+                          </IconButton>
+                        )}
+                      </Show>
+                    </div>
+                  )}
+                </For>
+              </Show>
+            </section>
+          )}
+        </For>
+      </div>
+    </>
+  );
+
+  return (
+    <div class="flex h-full min-h-0">
+      {/* From md up the list is the sidebar's; on a phone it fills the page until you pick an item. */}
+      <Show when={atLeastMd()} fallback={<div class={cls("relative min-h-0 w-full flex-col", selected() ? "hidden" : "flex")}>{list()}</div>}>
+        <Show when={sidebarSlot()}>
+          {(el) => (
+            <Portal mount={el()} ref={(d: HTMLDivElement) => (d.className = "flex h-full min-h-0 flex-col")}>
+              {list()}
+            </Portal>
+          )}
+        </Show>
       </Show>
-      <div class={cls("flex min-h-0 min-w-0 flex-1 flex-col lg:min-w-[640px]", !selected() && "hidden lg:flex")}>
+      <div class={cls("flex min-h-0 min-w-0 flex-1 flex-col", !selected() && "hidden md:flex")}>
         <Show when={selected()}>
-          <button class="mx-4 mt-3 inline-flex items-center gap-1 text-sm text-fg-2 hover:text-fg lg:hidden" onClick={() => go({ view: "gitlab", key: null })}>
+          <button class="mx-4 mt-3 inline-flex items-center gap-1 text-sm text-fg-2 hover:text-fg md:hidden" onClick={() => go({ view: "gitlab", key: null })}>
             <Chevron size={13} class="rotate-180" /> All
           </button>
         </Show>
