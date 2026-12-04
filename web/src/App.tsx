@@ -8,7 +8,7 @@ import { Eggs } from "./components/Eggs";
 import { Confirm, Help, MODIFIERS, PrefixMenu, Toasts, isPrefixKey, pressPrefixed } from "./components/Overlays";
 import { Palette } from "./components/Palette";
 import { Settings } from "./components/Settings";
-import { Sidebar, SidebarFloat, SidebarRail } from "./components/Sidebar";
+import { Sidebar, SidebarContent, SidebarFloat, SidebarRail } from "./components/Sidebar";
 import { Edge, IconButton, Resizer } from "./components/ui";
 import { WorkspaceView } from "./components/WorkspaceView";
 import {
@@ -29,7 +29,7 @@ import {
   store,
   theme,
 } from "./store";
-import { docked, focus, navWidth, peek, setPeek, showNav, toggleFocus, toggleNav } from "./layout";
+import { docked, focus, hasSidebar, navWidth, peek, setPeek, showNav, toggleFocus, toggleNav } from "./layout";
 import { atLeastMd, chordMod, cls, errorText } from "./util";
 
 const Gitlab = lazy(() => import("./components/Gitlab").then((m) => ({ default: m.Gitlab })));
@@ -188,7 +188,7 @@ export function App() {
         >
           <aside class="relative w-12 shrink-0 border-r border-line bg-panel">
             <SidebarRail />
-            <Show when={!docked()}>
+            <Show when={hasSidebar() && !docked()}>
               <div
                 data-nav-edge
                 title="Show the sidebar (|)"
@@ -197,14 +197,16 @@ export function App() {
               />
             </Show>
           </aside>
+          <Show when={hasSidebar()}>
           <Show when={docked()} fallback={<Show when={peek()}><SidebarFloat /></Show>}>
             {/* A collapsed sidebar keeps its edge, so a drag out of the rail brings it back. */}
             <aside class={cls("relative shrink-0 bg-panel", showNav() && "border-r border-line")} style={{ width: showNav() ? `${navWidth.width()}px` : "0px" }}>
               <Show when={showNav()}>
-                <Sidebar rail />
+                <SidebarContent />
               </Show>
               <Resizer size={navWidth} side="right" label="Sidebar width" />
             </aside>
+          </Show>
           </Show>
         </Show>
       </Show>

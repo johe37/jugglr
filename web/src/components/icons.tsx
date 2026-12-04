@@ -26,6 +26,8 @@ export const Chart = icon(() => <><path d="M3 3v16a2 2 0 0 0 2 2h16" /><path d="
 export const Bot = icon(() => <><rect x="4" y="8" width="16" height="12" rx="3" /><path d="M12 8V4" /><circle cx="12" cy="3" r="1" /><path d="M9 13v1.5M15 13v1.5" /></>);
 export const Folder = icon(() => <path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2z" />);
 export const Terminal = icon(() => <><path d="m4 17 6-6-6-6" /><path d="M12 19h8" /></>);
+/** Stacked terminals: the rail's Workspaces, where the agents and shells run. */
+export const Workspaces = icon(() => <><rect x="8" y="3" width="13" height="10" rx="2" /><path d="M5 8a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-2" /><path d="m6.5 14 2 2-2 2" /><path d="M11 18h3" /></>);
 export const Code = icon(() => <><path d="m16 18 6-6-6-6" /><path d="m8 6-6 6 6 6" /></>);
 export const Cog = icon(() => <><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h0a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h0a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v0a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" /></>);
 export const Search = icon(() => <><circle cx="11" cy="11" r="7" /><path d="m21 21-4.3-4.3" /></>);

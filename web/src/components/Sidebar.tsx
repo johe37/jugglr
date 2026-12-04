@@ -1,12 +1,12 @@
 import { type JSX, For, Show, createMemo, createRoot, createSignal, onCleanup } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import type { Agent, ClosedWorkspace, UsageWindow, Win, Workspace } from "../api";
-import { act, chatWorkspace, readStored, writeStored, closeChat, closeDiff, pinDiff, diffId, diffLabel, diffTabs, closeWindow, closeWorkspace, connection, creating, go, href, now, isBusy, newChat, openPalette, reopen, route, setPrefix, setSettingsOpen, state, store } from "../store";
+import { act, chatWorkspace, readStored, writeStored, closeChat, closeDiff, pinDiff, diffId, diffLabel, diffTabs, closeWindow, closeWorkspace, connection, creating, go, href, now, isBusy, newChat, openPalette, reopen, route, setPrefix, setSettingsOpen, state, store, type Route } from "../store";
 import { setSidebarNav, showFiveHour, showTokens, showWeekly, sidebarHidden, sidebarNav, tabsMode, toggleSidebarHidden, type SidebarItem } from "../settings";
 import { MenuItem, Popup } from "./Commits";
 import { alive, keyText, cls, tokens, until, worst } from "../util";
-import { Bot, Branch, Chart, Chat, Check, ChevronDown, diffIcon, Cog, Folder, Git, History, Keyboard, PanelLeft, Plus, Refresh, Search, X } from "./icons";
-import { RAIL_WIDTH, navWidth, setPeek, stored, toggleNav } from "../layout";
+import { Bot, Branch, Chart, Chat, Check, ChevronDown, diffIcon, Cog, Folder, Git, History, Keyboard, PanelLeft, Plus, Refresh, Search, Workspaces, X } from "./icons";
+import { RAIL_WIDTH, moveSection, navWidth, pickSection, section, sectionOrder, setPeek, setSidebarSlot, stored, toggleNav, workspaceRoute, type Section } from "../layout";
 import { desktop } from "../keymap";
 import { attention } from "../gitlab";
 import { IconButton, Kbd, RailBadge, RailMark, Spinner, StatusDot, WindowIcon, kindIcon, SectionTitle, Ago, railItem } from "./ui";
@@ -129,6 +129,8 @@ function Meter(p: { label: string; w: UsageWindow }) {
 }
 
 const HIDEABLE: [SidebarItem, string][] = [
+  ["workspaces", "Workspaces"],
+  ["agents", "Agents"],
   ["insights", "Insights"],
   ["gitlab", "GitLab"],
   ["shortcuts", "Shortcuts button"],
@@ -140,7 +142,7 @@ function SidebarMenu(p: { at: { x: number; y: number }; onClose: () => void; rai
     <Popup at={p.at} onClose={p.onClose} class="min-w-[12rem]">
       <div role="menu">
         <div class="px-2.5 pb-1 pt-1.5 text-xs font-medium text-fg-3">Show in the sidebar</div>
-        <For each={HIDEABLE.filter(([k]) => k !== "gitlab" || state.gitlab.enabled)}>
+        <For each={HIDEABLE.filter(([k]) => (k !== "gitlab" || state.gitlab.enabled) && (p.rail || k !== "workspaces"))}>
           {([k, label]) => <MenuItem icon={check(!sidebarHidden(k))} label={label} run={() => toggleSidebarHidden(k)} close={p.onClose} />}
         </For>
         <Show when={!p.rail}>
@@ -604,6 +606,7 @@ export function Sidebar(p: { onNavigate?: () => void; rail?: boolean }) {
       </Show>
       <Show when={!p.rail}>
       <nav onContextMenu={openMenu} class={cls("flex gap-0.5 px-3 py-1", sidebarNav() === "icons" ? "flex-row" : "flex-col")}>
+        <Show when={!sidebarHidden("agents")}>
         <NavItem
           to={{ view: "agents" }}
           icon={<Bot size={15} />}
@@ -613,6 +616,7 @@ export function Sidebar(p: { onNavigate?: () => void; rail?: boolean }) {
           active={r().view === "agents" || r().view === "agent"}
           onNavigate={p.onNavigate}
         />
+        </Show>
         <Show when={!sidebarHidden("insights")}>
           <NavItem to={{ view: "insights" }} icon={<Chart size={15} />} label="Insights" active={r().view === "insights"} onNavigate={p.onNavigate} />
         </Show>
@@ -690,21 +694,74 @@ export function Sidebar(p: { onNavigate?: () => void; rail?: boolean }) {
   );
 }
 
-function RailLink(p: { to: Parameters<typeof href>[0]; label: string; icon: JSX.Element; count?: number; tone?: "waiting"; active: boolean }) {
+const waitingIn = (agents: Agent[]) => agents.filter((a) => a.status === "waiting").length;
+
+const SECTION_ITEM: Record<Section, { label: string; icon: typeof Bot; to: () => Route | null; count: () => number; tone: () => "waiting" | undefined }> = {
+  workspaces: { label: "Workspaces", icon: Workspaces, to: workspaceRoute, count: () => waitingIn([...workspaceAgents(), ...chatAgents()]), tone: () => "waiting" },
+  agents: {
+    label: "Agents",
+    icon: Bot,
+    to: () => ({ view: "agents" }),
+    count: () => store.waiting().length || store.live().length,
+    tone: () => (store.waiting().length ? "waiting" : undefined),
+  },
+  gitlab: { label: "GitLab", icon: Git, to: () => ({ view: "gitlab", key: null }), count: attention, tone: () => "waiting" },
+  insights: { label: "Insights", icon: Chart, to: () => ({ view: "insights" }), count: () => 0, tone: () => undefined },
+};
+
+// A hidden item still shows while it is the current one, so the rail always marks where you are.
+const shownSections = () => sectionOrder().filter((s) => (s !== "gitlab" || state.gitlab.enabled) && (!sidebarHidden(s) || s === section()));
+
+function RailLink(p: {
+  section: Section;
+  to: () => Route | null;
+  label: string;
+  icon: JSX.Element;
+  count?: number;
+  tone?: "waiting";
+  dragging: boolean;
+  onDragStart: () => void;
+  onDragEnd: () => void;
+  onDragOver: (e: DragEvent & { currentTarget: HTMLElement }) => void;
+}) {
+  const on = () => section() === p.section;
   return (
-    <a href={href(p.to)} title={p.label} aria-label={p.label} aria-current={p.active ? "page" : undefined} class={railItem(p.active)}>
-      <RailMark on={p.active} side="left" />
+    <a
+      href={((to) => (to ? href(to) : "#"))(p.to())}
+      title={`${p.label}. Drag to reorder. Right-click to hide items`}
+      aria-label={p.label}
+      aria-current={on() ? "page" : undefined}
+      class={cls(railItem(on()), p.dragging && "opacity-50")}
+      draggable="true"
+      onDragStart={(e) => {
+        e.dataTransfer!.effectAllowed = "move";
+        e.dataTransfer!.setData("text/plain", p.section);
+        p.onDragStart();
+      }}
+      onDragEnd={() => p.onDragEnd()}
+      onDragOver={(e) => p.onDragOver(e)}
+      onDrop={(e) => e.preventDefault()}
+      onClick={(e) => {
+        e.preventDefault();
+        pickSection(p.section, () => {
+          const to = p.to();
+          if (to) go(to);
+          else openPalette("open");
+        });
+      }}
+    >
+      <RailMark on={on()} side="left" />
       {p.icon}
       <RailBadge count={p.count} tone={p.tone} />
     </a>
   );
 }
 
-/** The column of icons left of the sidebar, as in VS Code. Each icon opens a page; the sidebar beside it stays. */
+/** The column of icons left of the sidebar, as in VS Code. Each icon picks a part of the app; the sidebar shows that part's list. */
 export function SidebarRail() {
-  const r = route;
   const [logo, startJuggle] = useJuggle();
   const [menu, setMenu] = createSignal<{ x: number; y: number } | null>(null);
+  const [dragging, setDragging] = createSignal<Section | null>(null);
   const button = (label: string, icon: JSX.Element, run: () => void) => (
     <button type="button" title={label} aria-label={label} onClick={run} class={railItem(false)}>
       {icon}
@@ -720,20 +777,35 @@ export function SidebarRail() {
       </button>
       {button(`Search or run (${keyText("Mod k")})`, <Search size={18} />, () => openPalette())}
       <div class="my-1 h-px w-6 shrink-0 bg-line" />
-      <RailLink
-        to={{ view: "agents" }}
-        label="Agents"
-        icon={<Bot size={18} />}
-        count={store.waiting().length || store.live().length}
-        tone={store.waiting().length ? "waiting" : undefined}
-        active={r().view === "agents" || r().view === "agent"}
-      />
-      <Show when={state.gitlab.enabled && !sidebarHidden("gitlab")}>
-        <RailLink to={{ view: "gitlab", key: null }} label="GitLab" icon={<Git size={18} />} count={attention()} tone="waiting" active={r().view === "gitlab"} />
-      </Show>
-      <Show when={!sidebarHidden("insights")}>
-        <RailLink to={{ view: "insights" }} label="Insights" icon={<Chart size={18} />} active={r().view === "insights"} />
-      </Show>
+      <For each={shownSections()}>
+        {(sec) => {
+          const it = SECTION_ITEM[sec];
+          return (
+            <RailLink
+              section={sec}
+              to={it.to}
+              label={it.label}
+              icon={<Dynamic component={it.icon} size={18} />}
+              count={it.count()}
+              tone={it.tone()}
+              dragging={dragging() === sec}
+              onDragStart={() => setDragging(sec)}
+              onDragEnd={() => setDragging(null)}
+              onDragOver={(e) => {
+                const from = dragging();
+                if (!from) return;
+                e.preventDefault();
+                if (from === sec) return;
+                const all = sectionOrder();
+                const after = all.indexOf(sec) > all.indexOf(from);
+                // Move only past the middle of the icon, so it does not flip back and forth.
+                const r = e.currentTarget.getBoundingClientRect();
+                if (after ? e.clientY > r.top + r.height / 2 : e.clientY < r.top + r.height / 2) moveSection(from, after ? (all[all.indexOf(sec) + 1] ?? null) : sec);
+              }}
+            />
+          );
+        }}
+      </For>
 
       <div class="flex-1" />
       {button("Reload the page", <Refresh size={18} />, () => location.reload())}
@@ -770,7 +842,20 @@ export function SidebarFloat() {
   });
   return (
     <aside ref={el} class="fixed inset-y-0 z-40 border-r border-line bg-panel shadow-float animate-fade-in" style={{ left: `${RAIL_WIDTH}px`, width: `${navWidth.width()}px` }}>
-      <Sidebar rail onNavigate={() => setPeek(false)} />
+      <SidebarContent onNavigate={() => setPeek(false)} />
     </aside>
+  );
+}
+
+/** What the sidebar beside the rail holds: the workspaces, or the list of the page shown, which the page puts in itself. */
+export function SidebarContent(p: { onNavigate?: () => void }) {
+  const slot = (el: HTMLElement) => {
+    setSidebarSlot(el);
+    onCleanup(() => setSidebarSlot((s) => (s === el ? null : s)));
+  };
+  return (
+    <Show when={section() === "workspaces"} fallback={<div ref={slot} class="flex h-full min-h-0 flex-col" />}>
+      <Sidebar rail onNavigate={p.onNavigate} />
+    </Show>
   );
 }
