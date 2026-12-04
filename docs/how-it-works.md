@@ -47,8 +47,10 @@ For the Bash tool it counts the programs each command runs, such as `cargo test`
 `cargo test 2>&1 | rg FAIL`. The first scan after an update counts them in the transcripts
 that are still there.
 
-The Now tab samples the machine every 2 seconds while a page shows it, and every 30
-seconds otherwise. On Linux it reads `/proc`. On macOS it runs `ps`, `sysctl` and `vm_stat`,
+The hub samples the machine every 2 seconds while a page shows the Live tab, and every 30
+seconds otherwise. Once a minute it writes the mean and the peak of CPU, memory and load, and
+the busiest process, to `~/.local/state/jugglr/host-history.log`. It keeps 30 days. The
+History tab reads that file, so it has no data for the time when the hub did not run. On Linux it reads `/proc`. On macOS it runs `ps`, `sysctl` and `vm_stat`,
 and `lsof` for the ports. A process belongs to the agent or terminal it descends from.
 
 ## tmux

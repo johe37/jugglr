@@ -474,3 +474,22 @@ export function Card(p: { title: string; hint?: string; right?: JSX.Element; chi
     </section>
   );
 }
+
+/** A part of a page with its own heading, such as the host or the agents on Insights. */
+export function PageSection(p: { icon: JSX.Element; title: string; hint: string; right?: JSX.Element; children: JSX.Element }) {
+  return (
+    <section class="flex min-w-0 flex-col gap-4">
+      <header class="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line pb-3">
+        <div class="mr-auto flex min-w-0 items-center gap-3">
+          <span class="grid size-8 shrink-0 place-items-center rounded-lg bg-accent-soft text-accent">{p.icon}</span>
+          <div class="min-w-0">
+            <h2 class="text-lg font-semibold text-fg">{p.title}</h2>
+            <p class="text-sm text-fg-3">{p.hint}</p>
+          </div>
+        </div>
+        {p.right}
+      </header>
+      {p.children}
+    </section>
+  );
+}
