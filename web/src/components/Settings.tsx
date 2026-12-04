@@ -495,7 +495,7 @@ export function Settings() {
                 />
               </Row>
               <Row label="Sidebar items" hint="Hidden items stay in the palette and keep their keys" meta={sidebarHiddenMeta}>
-                <Chips label="Sidebar items" items={SIDEBAR_ITEMS} labels={{ workspaces: "Workspaces", agents: "Agents", insights: "Insights", gitlab: "GitLab", shortcuts: "Shortcuts" }} hidden={sidebarHidden} toggle={toggleSidebarHidden} />
+                <Chips label="Sidebar items" items={SIDEBAR_ITEMS} labels={{ new: "New", workspaces: "Workspaces", agents: "Agents", insights: "Insights", gitlab: "GitLab", shortcuts: "Shortcuts" }} hidden={sidebarHidden} toggle={toggleSidebarHidden} />
               </Row>
               <Row label="Sidebar views" hint="Agents, Insights and GitLab as a list or a row of icons in the menu on narrow screens" meta={sidebarNavMeta}>
                 <Segmented
