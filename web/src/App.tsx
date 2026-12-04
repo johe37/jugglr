@@ -1,4 +1,4 @@
-import { For, Match, Show, Switch, createEffect, createSignal, lazy, onCleanup, onMount } from "solid-js";
+import { ErrorBoundary, For, Match, Show, Switch, createEffect, createSignal, lazy, on, onCleanup, onMount } from "solid-js";
 import { AgentPage, Agents } from "./components/Agents";
 import { Menu, X } from "./components/icons";
 import { NewAgent } from "./components/NewAgent";
@@ -30,7 +30,7 @@ import {
   theme,
 } from "./store";
 import { focus, navWidth, showNav, toggleFocus, toggleNav } from "./layout";
-import { atLeastMd, chordMod, cls } from "./util";
+import { atLeastMd, chordMod, cls, errorText } from "./util";
 
 const Gitlab = lazy(() => import("./components/Gitlab").then((m) => ({ default: m.Gitlab })));
 const Insights = lazy(() => import("./components/Insights").then((m) => ({ default: m.Insights })));
@@ -233,6 +233,7 @@ export function App() {
           </div>
         </Show>
         <main class={cls("min-h-0 flex-1", route().view === "workspace" || route().view === "agent" ? "overflow-hidden" : "overflow-y-auto")}>
+          <ErrorBoundary fallback={(err, reset) => <Broken error={err} reset={reset} />}>
           <Switch>
             <Match when={route().view === "agents"}>
               <Agents />
@@ -253,6 +254,7 @@ export function App() {
               {(r) => <AgentPage agentKey={r().key} />}
             </Match>
           </Switch>
+          </ErrorBoundary>
         </main>
       </div>
       <Palette />
@@ -265,6 +267,28 @@ export function App() {
       <Confirm />
       <Toasts />
       <PrefixMenu />
+    </div>
+  );
+}
+
+/** A view that threw. Without this the whole page stops updating until it loads again. */
+function Broken(p: { error: unknown; reset: () => void }) {
+  console.error(p.error);
+  createEffect(on(route, p.reset, { defer: true }));
+  return (
+    <div class="grid h-full place-items-center p-6">
+      <div class="flex max-w-xl flex-col items-center gap-3 text-center">
+        <div class="font-medium text-fg">This view broke.</div>
+        <pre class="max-h-60 w-full overflow-auto whitespace-pre-wrap rounded-lg bg-danger-soft p-3 text-left font-mono text-xs text-danger">{errorText(p.error)}</pre>
+        <div class="flex gap-2">
+          <button type="button" class="rounded-lg border border-line-strong bg-raised px-3 py-1 text-sm hover:bg-hover" onClick={p.reset}>
+            Try again
+          </button>
+          <button type="button" class="rounded-lg border border-line-strong bg-raised px-3 py-1 text-sm hover:bg-hover" onClick={() => location.reload()}>
+            Reload
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

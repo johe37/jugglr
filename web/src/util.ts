@@ -139,3 +139,5 @@ export const layoutChar = (e: KeyboardEvent) =>
 
 /** Ctrl or Alt held for a shortcut, not to type a character. */
 export const chordMod = (e: KeyboardEvent) => (e.ctrlKey || e.altKey) && !layoutChar(e);
+
+export const errorText = (e: unknown) => (e instanceof Error ? (e.stack?.includes(e.message) ? e.stack : `${e.message}\n${e.stack ?? ""}`) : String(e));
