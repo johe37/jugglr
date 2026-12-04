@@ -11,7 +11,7 @@ import { Changes, Commits, ReviewChat, askClaude, chatMr, createReview, lastDeta
 import { TabHost, dragToTabs } from "./TabHost";
 import { OpenButton, stepText } from "./OpenButton";
 import { Badge, Button, Edge, Empty, IconButton, SectionTitle, Spinner, Ago, Resizer } from "./ui";
-import { focus, resizable, showList, toggleList } from "../layout";
+import { focus, listWidth, showList, toggleList } from "../layout";
 
 function Lead(p: { mr: Mr }) {
   const m = () => p.mr;
@@ -502,7 +502,6 @@ function save(key: string, v: unknown) {
 }
 
 const [tab, setTabRaw] = createSignal<Tab>(load("gitlab-tab", "todo"));
-const listWidth = resizable("gitlab-list-width", 384, 288, 640);
 const setTab = (t: Tab) => (setTabRaw(t), save("gitlab-tab", t));
 // Approved reviews are done: folded until you open them.
 const [folded, setFoldedRaw] = createSignal<string[]>(load("gitlab-folded", ["review:Approved"]));
@@ -713,7 +712,8 @@ export function Gitlab() {
       <div
         style={{ "--list-w": `${listWidth.width()}px` }}
         class={cls(
-          "relative min-h-0 w-full flex-col border-line lg:w-[var(--list-w)] lg:shrink-0 lg:border-r",
+          // The list gives way to the page down to its least width, before the sidebar starts to float.
+          "relative min-h-0 w-full flex-col border-line lg:w-[var(--list-w)] lg:min-w-[288px] lg:shrink lg:border-r",
           selected() ? "hidden" : "flex",
           !showList() ? "lg:hidden" : chat() ? "lg:hidden 2xl:flex" : "lg:flex",
         )}
@@ -811,11 +811,20 @@ export function Gitlab() {
         </div>
       </div>
       <Show when={!showList()}>
-        <div class="hidden lg:flex">
-          <Edge side="left" label={focus() ? "Leave focus mode (Z)" : "Show the list (B)"} onClick={toggleList} />
-        </div>
+        <Show
+          when={!focus()}
+          fallback={
+            <div class="hidden lg:flex">
+              <Edge side="left" label="Leave focus mode (Z)" onClick={toggleList} />
+            </div>
+          }
+        >
+          <div class="relative hidden lg:block">
+            <Resizer size={listWidth} side="right" label="List width" />
+          </div>
+        </Show>
       </Show>
-      <div class={cls("flex min-h-0 min-w-0 flex-1 flex-col", !selected() && "hidden lg:flex")}>
+      <div class={cls("flex min-h-0 min-w-0 flex-1 flex-col lg:min-w-[640px]", !selected() && "hidden lg:flex")}>
         <Show when={selected()}>
           <button class="mx-4 mt-3 inline-flex items-center gap-1 text-sm text-fg-2 hover:text-fg lg:hidden" onClick={() => go({ view: "gitlab", key: null })}>
             <Chevron size={13} class="rotate-180" /> All

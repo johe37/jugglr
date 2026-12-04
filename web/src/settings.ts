@@ -184,6 +184,7 @@ function listSetting<T extends string>(key: string, configKey: string, items: re
 export const PANEL_TAB_IDS = ["agents", "files", "git", "ci"] as const;
 export const [panelTabHidden, togglePanelTabHidden, panelTabsHiddenMeta] = listSetting("panel-tabs-hidden", "panel_tabs_hidden", PANEL_TAB_IDS, true);
 export type TabLabels = "auto" | "labels" | "icons";
+// No longer used, as the side panel tabs are icons in a rail now. Kept so an older config.toml does not warn.
 export const [panelTabLabels, setPanelTabLabels, panelTabLabelsMeta] = setting<TabLabels>("panel-tab-labels", "panel_tab_labels", "auto", oneOf("auto", "labels", "icons"), quoted("auto", "labels", "icons"));
 
 export const SIDEBAR_ITEMS = ["insights", "gitlab", "shortcuts"] as const;

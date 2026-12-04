@@ -224,7 +224,7 @@ export function Palette() {
       { id: "notify", group: "Settings", title: "Turn on notifications", icon: <Bell size={15} />, run: () => (close(), enableNotifications()) },
       { id: "rescan", group: "Settings", title: "Scan for new repos", hint: "After you clone one", icon: <Refresh size={15} />, run: () => (close(), act({ type: "rescan" }).then(() => setTimeout(() => setDirsVersion((v) => v + 1), 1500))) },
       { id: "focus", group: "Layout", title: focus() ? "Leave focus mode" : "Focus mode", keys: "z", icon: <Maximize size={15} />, keywords: "fullscreen zen hide", run: () => (close(), toggleFocus()) },
-      { id: "nav", group: "Layout", title: showNav() ? "Hide the sidebar" : "Show the sidebar", keys: "|", icon: <PanelLeft size={15} />, keywords: "navigation collapse", run: () => (close(), toggleNav()) },
+      { id: "nav", group: "Layout", title: showNav() ? "Collapse the sidebar" : "Expand the sidebar", keys: "|", icon: <PanelLeft size={15} />, keywords: "navigation collapse", run: () => (close(), toggleNav()) },
       ...Object.entries(paneCommands() ?? {})
         .filter(([k]) => k.length === 1)
         .map(([key, c]) => ({ id: `pane:${key}`, group: "Split", title: c.label, keys: `Ctrl . ${c.keys}`, icon: <Columns size={15} />, keywords: "split pane focus", run: () => (close(), c.run()) })),

@@ -441,6 +441,32 @@ export function Resizer(p: { size: Resizable; side: "left" | "right"; label: str
   );
 }
 
+/** A count in the corner of a rail icon. */
+export function RailBadge(p: { count?: number; tone?: "waiting" }) {
+  return (
+    <Show when={p.count}>
+      <span
+        class={cls(
+          "pointer-events-none absolute -right-1 -top-1 h-4 min-w-4 rounded-full px-1 text-center text-[10px] font-semibold leading-4 tabular-nums ring-2 ring-panel",
+          p.tone === "waiting" ? "bg-waiting text-waiting-fg" : "bg-hover text-fg-2",
+        )}
+      >
+        {p.count}
+      </span>
+    </Show>
+  );
+}
+
+export const railItem = (on: boolean) =>
+  cls("relative grid size-9 shrink-0 place-items-center rounded-lg transition-colors", on ? "bg-hover text-fg" : "text-fg-3 hover:bg-hover/70 hover:text-fg");
+
+/** The bar at a rail's outer edge that marks the current item, as in VS Code. */
+export const RailMark = (p: { on: boolean; side: "left" | "right" }) => (
+  <Show when={p.on}>
+    <span class={cls("absolute top-1.5 bottom-1.5 w-0.5 rounded-full bg-fg", p.side === "left" ? "-left-1.5" : "-right-1.5")} />
+  </Show>
+);
+
 /** A thin strip in place of a hidden column; a click brings the column back. */
 export function Edge(p: { label: string; side: "left" | "right"; onClick: () => void }) {
   return (

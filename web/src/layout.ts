@@ -1,5 +1,6 @@
-import { createEffect, createRoot, createSignal, untrack } from "solid-js";
-import { readStored, writeStored } from "./store";
+import { createEffect, createRoot, createSignal, on, untrack } from "solid-js";
+import { readStored, route, writeStored } from "./store";
+import { atLeastLg } from "./util";
 import { MAX_PANES, insert, leaves, normalize, remove, type Edge, type Node } from "./splits";
 
 export function stored(key: string, fallback: boolean) {
@@ -66,9 +67,31 @@ function toggler(hidden: () => boolean, setHidden: (v: boolean) => void) {
 export const showNav = () => !navHidden() && !focus();
 export const showPanel = () => !panelHidden() && !focus();
 export const showList = () => !listHidden() && !focus();
-export const toggleNav = toggler(navHidden, setNavHidden);
+const flipNav = toggler(navHidden, setNavHidden);
+// Floating, the sidebar opens over the page for a moment and leaves the saved state alone.
+const [peek, setPeek] = createSignal(false);
+export { peek, setPeek };
+export const toggleNav = () => (focus() || docked() ? flipNav() : setPeek(!peek()));
 export const togglePanel = toggler(panelHidden, setPanelHidden);
 export const toggleList = toggler(listHidden, setListHidden);
+
+export const RAIL_WIDTH = 48;
+// The narrowest a page may get before the sidebar floats over it instead of pushing it.
+const MAIN_MIN = 640;
+const GITLAB_LIST_MIN = 288;
+const [winWidth, setWinWidth] = createSignal(window.innerWidth);
+window.addEventListener("resize", () => setWinWidth(window.innerWidth));
+
+/** Whether the sidebar sits beside the page. The GitLab list counts at its least width, as it gives way first. */
+export const docked = () => {
+  const r = route();
+  let rest = winWidth() - RAIL_WIDTH - navWidth.width();
+  if (r.view === "gitlab" && showList() && atLeastLg()) rest -= GITLAB_LIST_MIN;
+  if (r.view === "workspace" && atLeastLg()) rest -= RAIL_WIDTH + (showPanel() ? panelWidth.width() : 0);
+  return rest >= MAIN_MIN;
+};
+/** The sidebar lists the windows of each workspace, so the tabs above a workspace are not needed. */
+export const showTree = () => showNav() && docked();
 
 export interface Resizable {
   width: () => number;
@@ -80,12 +103,15 @@ export interface Resizable {
 }
 
 /** A column width that the user drags, kept in this browser. */
-export function resizable(key: string, initial: number, min: number, max: number): Resizable {
+/** With collapse, a drag below threshold folds the column away and a drag out again brings it back. */
+export function resizable(key: string, initial: number, min: number, max: number, collapse?: { threshold: number; hidden: () => boolean; setHidden: (v: boolean) => void }): Resizable {
   const clamp = (w: number) => Math.round(Math.min(max, Math.max(min, w)));
   const saved = Number(readStored(key));
   const [width, setWidth] = createSignal(saved ? clamp(saved) : initial);
   const [resizing, setResizing] = createSignal(false);
+  const show = () => collapse?.hidden() && collapse.setHidden(false);
   const set = (w: number) => {
+    show();
     setWidth(clamp(w));
     writeStored(key, String(width()));
   };
@@ -93,13 +119,19 @@ export function resizable(key: string, initial: number, min: number, max: number
     if (e.button !== 0) return;
     e.preventDefault();
     const x0 = e.clientX;
-    const w0 = width();
+    const w0 = collapse?.hidden() ? 0 : width();
     // Captured, so a release over an iframe or outside the window still ends the drag.
     const el = e.currentTarget as HTMLElement;
     el.setPointerCapture(e.pointerId);
     const move = (ev: PointerEvent) => {
       if (ev.buttons === 0) return up();
-      setWidth(clamp(w0 + dir * (ev.clientX - x0)));
+      const w = w0 + dir * (ev.clientX - x0);
+      if (collapse) {
+        const fold = w < collapse.threshold;
+        if (fold !== collapse.hidden()) collapse.setHidden(fold);
+        if (fold) return;
+      }
+      setWidth(clamp(w));
     };
     const ends = ["pointerup", "pointercancel", "lostpointercapture"] as const;
     const up = () => {
@@ -119,8 +151,15 @@ export function resizable(key: string, initial: number, min: number, max: number
   return { width, resizing, set, reset: () => set(initial), start };
 }
 
-export const navWidth = resizable("nav-width", 248, 200, 480);
-export const panelWidth = resizable("panel-width", 300, 240, 640);
+export const navWidth = resizable("nav-width", 248, 200, 480, { threshold: 120, hidden: navHidden, setHidden: setNavHidden });
+export const panelWidth = resizable("panel-width", 300, 240, 640, { threshold: 120, hidden: panelHidden, setHidden: setPanelHidden });
+export const listWidth = resizable("gitlab-list-width", 384, GITLAB_LIST_MIN, 640, { threshold: 120, hidden: listHidden, setHidden: setListHidden });
+
+// Here, as docked reads the widths above.
+createRoot(() => {
+  createEffect(on(route, () => setPeek(false), { defer: true }));
+  createEffect(on(docked, () => setPeek(false), { defer: true }));
+});
 
 /** A tab that shows more than one window. focus is the window shown in the URL when the tab is picked; max fills the tab while set. */
 export type SplitGroup = { tree: Node; focus: string; max?: string };

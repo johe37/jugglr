@@ -48,7 +48,6 @@ key_labels = "words"         # shortcut keys as words (Cmd, Shift) or symbols (â
 sidebar_hidden = ""          # sidebar items to hide: insights, gitlab, shortcuts
 sidebar_nav = "list"         # Agents, Insights and GitLab as a list or icons
 panel_tabs_hidden = ""       # side panel tabs to hide: agents, files, git, ci
-panel_tab_labels = "auto"    # side panel tab text: auto, labels or icons
 show_five_hour = true        # limit meters in the sidebar
 show_weekly = true
 show_tokens = true

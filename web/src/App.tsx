@@ -8,7 +8,7 @@ import { Eggs } from "./components/Eggs";
 import { Confirm, Help, MODIFIERS, PrefixMenu, Toasts, isPrefixKey, pressPrefixed } from "./components/Overlays";
 import { Palette } from "./components/Palette";
 import { Settings } from "./components/Settings";
-import { Sidebar } from "./components/Sidebar";
+import { Sidebar, SidebarFloat, SidebarRail } from "./components/Sidebar";
 import { Edge, IconButton, Resizer } from "./components/ui";
 import { WorkspaceView } from "./components/WorkspaceView";
 import {
@@ -29,7 +29,7 @@ import {
   store,
   theme,
 } from "./store";
-import { focus, navWidth, showNav, toggleFocus, toggleNav } from "./layout";
+import { docked, focus, navWidth, peek, setPeek, showNav, toggleFocus, toggleNav } from "./layout";
 import { atLeastMd, chordMod, cls, errorText } from "./util";
 
 const Gitlab = lazy(() => import("./components/Gitlab").then((m) => ({ default: m.Gitlab })));
@@ -181,18 +181,32 @@ export function App() {
 
   return (
     <div class="flex h-full min-h-0">
-      <Show
-        when={showNav() && atLeastMd()}
-        fallback={
-          <div class="hidden md:flex">
-            <Edge side="left" label={focus() ? "Leave focus mode (Z)" : "Show the sidebar (|)"} onClick={toggleNav} />
-          </div>
-        }
-      >
-        <aside class="relative hidden shrink-0 border-r border-line bg-panel md:block" style={{ width: `${navWidth.width()}px` }}>
-          <Sidebar />
-          <Resizer size={navWidth} side="right" label="Sidebar width" />
-        </aside>
+      <Show when={atLeastMd()}>
+        <Show
+          when={!focus()}
+          fallback={<Edge side="left" label="Leave focus mode (Z)" onClick={toggleNav} />}
+        >
+          <aside class="relative w-12 shrink-0 border-r border-line bg-panel">
+            <SidebarRail />
+            <Show when={!docked()}>
+              <div
+                data-nav-edge
+                title="Show the sidebar (|)"
+                class={cls("absolute inset-y-0 -right-[3px] z-10 w-[5px] cursor-pointer transition-colors hover:bg-accent/40", peek() && "bg-accent/40")}
+                onPointerDown={() => setPeek(!peek())}
+              />
+            </Show>
+          </aside>
+          <Show when={docked()} fallback={<Show when={peek()}><SidebarFloat /></Show>}>
+            {/* A collapsed sidebar keeps its edge, so a drag out of the rail brings it back. */}
+            <aside class={cls("relative shrink-0 bg-panel", showNav() && "border-r border-line")} style={{ width: showNav() ? `${navWidth.width()}px` : "0px" }}>
+              <Show when={showNav()}>
+                <Sidebar rail />
+              </Show>
+              <Resizer size={navWidth} side="right" label="Sidebar width" />
+            </aside>
+          </Show>
+        </Show>
       </Show>
       <Show when={drawer()}>
         <div class="fixed inset-0 z-40 bg-black/30 md:hidden animate-fade-in" onClick={() => setDrawer(false)}>
