@@ -116,6 +116,9 @@ fn complaint(o: &Output) -> String {
             Some(c) => format!("glci failed (exit {c})"),
         };
     }
+    if lines[0].starts_with("unknown flag") || lines[0].starts_with("unknown command") {
+        return format!("glci is too old for jugglr ({}); install the latest main, see docs/ci.md", lines[0]);
+    }
     lines.iter().take(12).copied().collect::<Vec<_>>().join("\n")
 }
 
