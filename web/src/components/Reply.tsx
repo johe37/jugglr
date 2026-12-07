@@ -1,6 +1,6 @@
 import { For, Show, createEffect, createMemo, createSignal, on } from "solid-js";
 import { getJSON, type Agent } from "../api";
-import { act, draft, forgetSent, isBusy, markSent, setDraft, toast } from "../store";
+import { act, draft, forgetSent, markSent, setDraft, toast } from "../store";
 import { MODELS, basename, cls, fuzzy, modelName } from "../util";
 import { heard, listening, toggleVoice, voiceAgent, voiceSupported } from "../voice";
 import { ImagePlus, Mic, Send } from "./icons";
@@ -104,6 +104,22 @@ function saveDraft(agent: string, text: string) {
   }
 }
 
+// Prompts to one agent go one at a time and in order: the hub pastes each one and presses Enter,
+// which takes a moment, and a prompt sent meanwhile must wait instead of being dropped.
+const chains = new Map<string, Promise<unknown>>();
+const [inFlight, setInFlight] = createSignal<Record<string, number>>({});
+let sendNo = 0;
+function sendInOrder(agent: string, text: string) {
+  const count = (d: number) => setInFlight((m) => ({ ...m, [agent]: (m[agent] ?? 0) + d }));
+  count(1);
+  const key = `reply:${agent}:${++sendNo}`;
+  const r = (chains.get(agent) ?? Promise.resolve()).then(() => act({ type: "reply", agent, text }, { key }));
+  const done = r.finally(() => count(-1)).catch(() => {});
+  chains.set(agent, done);
+  void done.then(() => chains.get(agent) === done && chains.delete(agent));
+  return r;
+}
+
 async function upload(file: File): Promise<string> {
   const r = await fetch("/api/upload", { method: "POST", headers: { "Content-Type": file.type, "x-jugglr": "1" }, body: file });
   if (!r.ok) throw new Error(await r.text());
@@ -120,7 +136,7 @@ export function Reply(p: { agent: Agent; placeholder?: string; ref?: (el: HTMLTe
   let area!: HTMLTextAreaElement;
   let picker: HTMLDivElement | undefined;
   let fileInput!: HTMLInputElement;
-  const key = () => `reply:${p.agent.key}`;
+  const sending = () => (inFlight()[p.agent.key] ?? 0) > 0;
   const fit = () => {
     // Hold the box height while measuring: a collapsed box lets the chat above clamp its scroll and jump.
     const box = area.parentElement!;
@@ -273,7 +289,7 @@ export function Reply(p: { agent: Agent; placeholder?: string; ref?: (el: HTMLTe
     area.value = "";
     fit();
     setTok(null);
-    const r = await act({ type: "reply", agent: p.agent.key, text: t }, { key: key() });
+    const r = await sendInOrder(p.agent.key, t);
     if (!r.ok) {
       forgetSent(p.agent.key, [id]);
       if (!text()) {
@@ -425,12 +441,12 @@ export function Reply(p: { agent: Agent; placeholder?: string; ref?: (el: HTMLTe
           "mb-px grid size-7 shrink-0 place-items-center rounded-lg transition-all",
           text().trim() ? "bg-accent text-accent-fg hover:brightness-110" : "text-fg-3",
         )}
-        disabled={!text().trim() || isBusy(key()) || uploading() > 0}
+        disabled={!text().trim() || uploading() > 0}
         onClick={() => send()}
         aria-label="Send"
         title="Send (Enter)"
       >
-        {isBusy(key()) ? <Spinner size={13} /> : <Send size={14} />}
+        {sending() ? <Spinner size={13} /> : <Send size={14} />}
       </button>
     </div>
   );

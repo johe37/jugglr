@@ -179,14 +179,20 @@ function group(items: ConversationItem[], done: boolean) {
 export function Conversation(p: { agent: Agent; action?: (text: string) => JSX.Element }) {
   const a = () => p.agent;
   // Reload when the transcript changes; a working agent writes many times a second, so at most twice a second.
+  // Not a debounce: while the agent works the changes never pause, and a debounce would wait for a pause.
   const [tick, setTick] = createSignal(a().activity);
   let timer: number | undefined;
+  let loadedAt = 0;
   createEffect(
     on(
       () => a().activity,
-      (v) => {
-        clearTimeout(timer);
-        timer = window.setTimeout(() => setTick(v), 400);
+      () => {
+        if (timer !== undefined) return;
+        timer = window.setTimeout(() => {
+          timer = undefined;
+          loadedAt = Date.now();
+          setTick(a().activity);
+        }, Math.max(0, loadedAt + 500 - Date.now()));
       },
     ),
   );

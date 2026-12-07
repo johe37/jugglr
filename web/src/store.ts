@@ -378,6 +378,7 @@ function connect() {
     retry = 0;
     heardAt = Date.now();
     setConnection("live");
+    sendFocus();
   };
   ws.onmessage = (ev) => {
     heardAt = Date.now();
@@ -439,9 +440,37 @@ function checkSilent() {
 }
 setInterval(checkSilent, 5000);
 
+// The directory the page shows, so the hub keeps a Claude ready there. Sent after a moment on a
+// view, so paging through views starts nothing, and again each minute while the page is open.
+const focusPath = createRoot(() =>
+  createMemo(() => {
+    const r = route();
+    if (r.view === "workspace") return state.workspaces.find((w) => w.name === r.name)?.path;
+    if (r.view === "agent") return state.agents.find((a) => a.key === r.key)?.path;
+    if (r.view === "open") return r.path;
+    return undefined;
+  }),
+);
+function sendFocus() {
+  const p = focusPath();
+  if (p && !document.hidden && socket?.readyState === WebSocket.OPEN) socket.send(`focus:${p}`);
+}
+let focusTimer: number | undefined;
+createRoot(() =>
+  createEffect(() => {
+    focusPath();
+    clearTimeout(focusTimer);
+    focusTimer = window.setTimeout(sendFocus, 1000);
+  }),
+);
+setInterval(sendFocus, 60_000);
+
 document.addEventListener("visibilitychange", () => {
   checkSilent();
-  if (document.visibilityState === "visible" && socket?.readyState === WebSocket.OPEN) socket.send("refresh");
+  if (document.visibilityState === "visible" && socket?.readyState === WebSocket.OPEN) {
+    socket.send("refresh");
+    sendFocus();
+  }
   reconnectNow();
 });
 // WKWebView does not always send visibilitychange when the Mac wakes.

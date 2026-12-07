@@ -477,6 +477,15 @@ async fn stream_events(socket: WebSocket, hub: Arc<Hub>) {
                     Some(Ok(Message::Close(_))) | None | Some(Err(_)) => return,
                     // The page asks for a fresh look, e.g. when it becomes visible again.
                     Some(Ok(Message::Text(t))) if t.as_str() == "refresh" => hub.refresh(),
+                    // The directory the page shows, so the hub UI keeps a Claude ready there.
+                    Some(Ok(Message::Text(t))) if t.starts_with("focus:") => {
+                        let path = t["focus:".len()..].to_string();
+                        tokio::task::spawn_blocking(move || {
+                            if std::path::Path::new(&path).is_dir() {
+                                crate::snapshot::set_web_focus(&path);
+                            }
+                        });
+                    }
                     _ => {}
                 }
             }

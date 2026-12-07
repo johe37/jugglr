@@ -197,6 +197,30 @@ const CLAUDE_PAUSE: Duration = Duration::from_secs(60);
 const CLAUDE_START: Duration = Duration::from_secs(30);
 /// Drop the pre-started Claudes and stop polling GitLab when no client was attached to the hub for this long.
 const UNSEEN: Duration = Duration::from_secs(15 * 60);
+/// An open web page names its directory again every minute; an older name means no page looks.
+const WEB_FOCUS_FRESH: Duration = Duration::from_secs(150);
+
+/// Where the web app names the directory its page shows. The web hub only uses the pools,
+/// so it leaves the file for the hub UI, which then keeps a Claude ready there.
+fn web_focus_file() -> std::path::PathBuf {
+    crate::config::state_dir().join("web-focus")
+}
+
+pub fn set_web_focus(path: &str) {
+    let file = web_focus_file();
+    let tmp = file.with_extension("tmp");
+    let _ = std::fs::write(&tmp, path).and_then(|_| std::fs::rename(&tmp, &file));
+}
+
+/// The directory an open web page shows, if a page is open.
+fn web_focus() -> Option<String> {
+    let file = web_focus_file();
+    let age = mtime(&file)?.elapsed().ok()?;
+    if age > WEB_FOCUS_FRESH {
+        return None;
+    }
+    std::fs::read_to_string(file).ok().filter(|p| !p.is_empty())
+}
 
 struct ClaudeSpare {
     window_id: String,
@@ -278,6 +302,8 @@ struct Collector {
     hub_seen: Instant,
     /// A web page is open; see Cmd::Viewed.
     viewed: bool,
+    /// The directory last read from web_focus_file.
+    web_target: Option<String>,
     /// Whether the Claudes a previous hub left in the pool were taken over.
     adopted: bool,
     dirs: Arc<Vec<(String, bool)>>,
@@ -306,6 +332,7 @@ pub fn spawn(cfg: Config, screens: Arc<Mutex<ScreenCache>>) -> (Sender<Cmd>, Rec
             claude_pause: HashMap::new(),
             hub_seen: Instant::now(),
             viewed: false,
+            web_target: None,
             adopted: false,
             git: Default::default(),
             mrs: Default::default(),
@@ -393,14 +420,7 @@ impl Collector {
                     }
                     Cmd::Prewarm(path) => self.prewarm(path),
                     Cmd::PrewarmClaude(path) => {
-                        self.claude_targets.retain(|p| *p != path);
-                        self.claude_dropped.retain(|(p, _)| *p != path);
-                        self.claude_targets.insert(0, path);
-                        if self.claude_targets.len() > CLAUDE_TARGETS {
-                            let dropped = self.claude_targets.split_off(CLAUDE_TARGETS);
-                            self.claude_dropped.splice(0..0, dropped.into_iter().map(|p| (p, Instant::now())));
-                            self.claude_dropped.truncate(CLAUDE_TARGETS);
-                        }
+                        self.target_claude(path);
                         force = true;
                     }
                     Cmd::ForgetCi(root) => {
@@ -512,8 +532,24 @@ impl Collector {
         self.dirs = Arc::new(dirs);
     }
 
+    fn target_claude(&mut self, path: String) {
+        self.claude_targets.retain(|p| *p != path);
+        self.claude_dropped.retain(|(p, _)| *p != path);
+        self.claude_targets.insert(0, path);
+        if self.claude_targets.len() > CLAUDE_TARGETS {
+            let dropped = self.claude_targets.split_off(CLAUDE_TARGETS);
+            self.claude_dropped.splice(0..0, dropped.into_iter().map(|p| (p, Instant::now())));
+            self.claude_dropped.truncate(CLAUDE_TARGETS);
+        }
+    }
+
     fn collect(&mut self) -> Snapshot {
-        if (self.cfg.passive && self.viewed) || tmux::hub_in_use() {
+        let web = if self.cfg.passive { None } else { web_focus() };
+        if let Some(path) = web.as_ref().filter(|p| self.web_target.as_ref() != Some(*p)) {
+            self.web_target = Some(path.clone());
+            self.target_claude(path.clone());
+        }
+        if (self.cfg.passive && self.viewed) || web.is_some() || tmux::hub_in_use() {
             self.hub_seen = Instant::now();
         }
         let seen = self.hub_seen.elapsed() < UNSEEN;
