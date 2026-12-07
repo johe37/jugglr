@@ -52,6 +52,11 @@ function drawFavicon(waiting: number, fill: string, ring: string) {
     logo.onload = () => drawFavicon(waiting, fill, ring);
     return;
   }
+  // A logo that failed to load is complete but broken, and drawImage throws on it.
+  if (!logo.naturalWidth) {
+    link.href = "/favicon.png";
+    return;
+  }
   const c = document.createElement("canvas");
   c.width = c.height = 64;
   const g = c.getContext("2d")!;
