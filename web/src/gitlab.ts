@@ -51,7 +51,7 @@ const running = (p: string | null) => p === "running" || p === "pending" || p ==
 
 export const TODO_GROUPS = ["Mentions", "Reviews", "Failed", "Assigned", "Other"];
 
-function todoGroup(t: Todo): string {
+export function todoGroup(t: Todo): string {
   switch (t.action) {
     case "mentioned":
     case "directly_addressed":
@@ -93,7 +93,7 @@ function reviewGroup(m: Mr): string {
   return m.workspace ? "In progress" : "New";
 }
 
-function mineGroup(m: Mr): string {
+export function mineGroup(m: Mr): string {
   if (m.pipeline === "failed" || m.threads.length) return "Needs you";
   if (m.draft) return "Drafts";
   if (m.merge_status === "mergeable" && !running(m.pipeline)) return "Ready to merge";

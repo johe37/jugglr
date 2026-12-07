@@ -84,9 +84,10 @@ interface Registered {
 const registry: Registered[] = [];
 
 /** Settings live in config.toml's [web] table, for every browser. A value saved in this browser wins over it. */
-function setting<T extends string | number | boolean>(key: string, configKey: string, fallback: T, valid: (v: unknown) => boolean = () => true, hint = `a ${typeof fallback}`) {
+/** sharedOnly: always save in config.toml, for a setting the hub also uses. */
+function setting<T extends string | number | boolean>(key: string, configKey: string, fallback: T, valid: (v: unknown) => boolean = () => true, hint = `a ${typeof fallback}`, sharedOnly = false) {
   const ok = (v: unknown): v is T => typeof v === typeof fallback && valid(v);
-  const saved = readLocal(key);
+  const saved = sharedOnly ? null : readLocal(key);
   const [browser, setBrowser] = createSignal<T | null>(ok(saved) ? saved : null);
   /** A value sent to the hub, shown until the hub's state has it. */
   const [pending, setPending] = createSignal<T | null>(null);
@@ -102,7 +103,7 @@ function setting<T extends string | number | boolean>(key: string, configKey: st
   );
   /** delay waits that long for a later value before it saves, for a control that changes many times a second. */
   const put = (v: T, delay = 0) => {
-    if (saveScope() === "browser") {
+    if (saveScope() === "browser" && !sharedOnly) {
       setBrowser(() => v);
       writeLocal(key, v);
       return;
@@ -165,12 +166,12 @@ export const [showWeekly, setShowWeekly, showWeeklyMeta] = setting<boolean>("sho
 export const [showTokens, setShowTokens, showTokensMeta] = setting<boolean>("show-tokens", "show_tokens", true);
 
 /** A comma-separated subset of items, kept as a string so config.toml holds it as one value. */
-function listSetting<T extends string>(key: string, configKey: string, items: readonly T[], keepOne = false, fallback = "") {
+function listSetting<T extends string>(key: string, configKey: string, items: readonly T[], keepOne = false, fallback = "", shared = false) {
   const valid = (v: unknown) => {
     const xs = (v as string).split(",").filter(Boolean);
     return xs.every((x) => items.includes(x as T)) && !(keepOne && items.every((i) => xs.includes(i)));
   };
-  const [get, set, meta] = setting<string>(key, configKey, fallback, valid, `a comma-separated list of ${items.join(", ")}`);
+  const [get, set, meta] = setting<string>(key, configKey, fallback, valid, `a comma-separated list of ${items.join(", ")}`, shared);
   const list = () => get().split(",").filter(Boolean) as T[];
   const has = (x: T) => list().includes(x);
   const toggle = (x: T) => {
@@ -181,7 +182,11 @@ function listSetting<T extends string>(key: string, configKey: string, items: re
   return [has, toggle, meta] as const;
 }
 
-export const PANEL_TAB_IDS = ["agents", "files", "git", "ci"] as const;
+// Built-in plugins, by id; see plugins/index.ts. Off until the user turns them on. The hub reads it too.
+export const PLUGIN_IDS = ["gitlab", "glci"] as const;
+export const [pluginOn, togglePluginOn] = listSetting("plugins", "plugins", PLUGIN_IDS, false, "", true);
+
+export const PANEL_TAB_IDS = ["agents", "files", "git", "review", "ci"] as const;
 export const [panelTabHidden, togglePanelTabHidden, panelTabsHiddenMeta] = listSetting("panel-tabs-hidden", "panel_tabs_hidden", PANEL_TAB_IDS, true);
 export type TabLabels = "auto" | "labels" | "icons";
 // No longer used, as the side panel tabs are icons in a rail now. Kept so an older config.toml does not warn.

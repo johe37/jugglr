@@ -16,6 +16,7 @@ mod machine;
 mod migrate;
 mod past;
 mod picker;
+mod plugins;
 mod procs;
 mod prompts;
 mod screens;

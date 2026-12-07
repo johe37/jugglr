@@ -2,7 +2,8 @@ import { For, Match, Show, Switch, createEffect, createMemo, createSignal, lazy,
 import { Dynamic } from "solid-js/web";
 import { getJSON, type Agent, type Branches, type Commit, type GitFile, type Win, type Workspace } from "../api";
 import { act, agentLabel, ask, backTo, closeAllWindows, closeWindow as closeWin, closeWindows, closeWorkspace as closeWs, draft, forgetLastWindow, go, hasAgent, isBusy, modalOpen, lastWindow, moveWindow, noAgent, openDiff, pinDiff, type DiffTarget, diffId, diffTabs, goWhenShown, isDiff, setModes, startBranch, state, store, tilde, toast, viewOf } from "../store";
-import { pipelineTone } from "../gitlab";
+import { active, fromPlugin, panelItems, pipelineSources, pipelineStatus, tabView } from "../plugins";
+import type { PanelItem } from "../plugins/types";
 import { atLeastLg, cls, layoutChar, modelName, tokens } from "../util";
 import { DiffPane } from "./ChangesReview";
 import { OpenWorkspace } from "./OpenWorkspace";
@@ -13,12 +14,13 @@ import { Conversation } from "./Conversation";
 import { MemoryPanel } from "./Memory";
 import { questionsOf } from "../questions";
 import { AgentHistory, SessionPane, showAgentHistory } from "./AgentHistory";
-import { LocalPipelines, PipelinePane, RunPane, showPipelines } from "./LocalPipelines";
-import { Archive, ArrowDown, ArrowUp, Bot, Check, ChevronDown, Hand, Done, History, More, Branch, Chat, External, File, Layers, Maximize, Minimize, Minus, Pipeline, Plus, Refresh, Rename, Terminal as TermIcon, Trash, Undo, X } from "./icons";
+import { Archive, ArrowDown, ArrowUp, Bot, Check, ChevronDown, Hand, Done, History, More, Branch, Chat, File, Layers, Maximize, Minimize, Minus, Pipeline, Plus, Refresh, Rename, Terminal as TermIcon, Trash, Undo, X } from "./icons";
 import { Badge, Button, Edge, Empty, Guard, IconButton, MenuButton, RailBadge, RailMark, Spinner, railItem, StatusPill, WindowIcon, kindIcon, SectionTitle, Resizer, type MenuItem } from "./ui";
 import { agentsView, setAgentsView, focus, groupOf, movePanelTab, panelTab, panelTabs, panelWidth, setPanelTab, showTree, splitWith, type PanelTab, showPanel, toggleFocus, togglePanel } from "../layout";
 import { type Edge as Side, type Node } from "../splits";
-import { panelTabHidden, setLastAgentView, tabsMode, togglePanelTabHidden } from "../settings";
+import { panelTabHidden, setLastAgentView, tabsMode, togglePanelTabHidden, type PANEL_TAB_IDS } from "../settings";
+
+type TabId = (typeof PANEL_TAB_IDS)[number];
 import { TabHost, nextPane, type HostWindows } from "./TabHost";
 
 const Terminal = lazy(() => import("./Terminal").then((m) => ({ default: m.Terminal })));
@@ -188,15 +190,37 @@ function ChangeGroup(p: { ws: Workspace; side: "staged" | "unstaged"; files: Git
   );
 }
 
-const PANEL_TAB = { git: ["Git", Branch], files: ["Files", File], agents: ["Agents", Bot], ci: ["Pipelines", Pipeline] } as const satisfies Record<PanelTab, unknown>;
+/** The core tabs of the side panel. Plugins add theirs, see plugins/index.ts. */
+const CORE_PANELS: PanelItem[] = [
+  {
+    id: "agents",
+    label: "Agents",
+    icon: Bot,
+    badge: (p) => <RailBadge count={(store.byWorkspace().get(p.ws.name) ?? []).filter((a) => a.status === "waiting").length} tone="waiting" />,
+    view: AgentsPanel,
+  },
+  { id: "files", label: "Files", icon: File, view: FilesPanel },
+  { id: "git", label: "Git", icon: Branch, badge: (p) => <RailBadge count={p.ws.git?.files.length} />, view: GitPanel },
+  {
+    id: "ci",
+    label: "Pipelines",
+    icon: Pipeline,
+    available: (ws) => pipelineSources(ws).length > 0,
+    missing: "no plugin has pipelines here",
+    badge: (p) => <PipelineDot status={pipelineStatus(p.ws)} />,
+    view: PipelinesPanel,
+  },
+];
+const isCorePanel = (id: PanelTab) => CORE_PANELS.some((x) => x.id === id);
+const panelOf = (id: PanelTab) => [...CORE_PANELS, ...panelItems()].find((x) => x.id === id) ?? CORE_PANELS[2];
 const [draggingTab, setDraggingTab] = createSignal<PanelTab | null>(null);
 
 /** The tabs a workspace's side panel shows, and the one on screen. */
 function panelTabsOf(ws: () => Workspace) {
   // A hidden tab still shows while it is the current one, so a jump to it from elsewhere lands somewhere visible.
-  const available = (t: PanelTab) => t !== "ci" || !!ws().ci;
+  const available = (t: PanelTab) => panelOf(t).available?.(ws()) ?? true;
   const tabs = createMemo(() => {
-    const shown = panelTabs().filter((t) => available(t) && (!panelTabHidden(t) || t === panelTab()));
+    const shown = panelTabs().filter((t) => available(t) && (!panelTabHidden(t as TabId) || t === panelTab()));
     return shown.length ? shown : (["git"] as PanelTab[]);
   });
   const current = () => (tabs().includes(panelTab()) ? panelTab() : tabs()[0]);
@@ -209,9 +233,6 @@ function panelTabsOf(ws: () => Workspace) {
  */
 function PanelRail(p: { ws: Workspace }) {
   const { available, tabs, current } = panelTabsOf(() => p.ws);
-  const g = () => p.ws.git;
-  const waiting = () => (store.byWorkspace().get(p.ws.name) ?? []).filter((a) => a.status === "waiting").length;
-  const pipeline = () => p.ws.ci?.latest;
   const pick = (t: PanelTab) => {
     if (!showPanel()) {
       setPanelTab(t);
@@ -220,10 +241,10 @@ function PanelRail(p: { ws: Workspace }) {
     else setPanelTab(t);
   };
   const hideTab = (t: PanelTab) => {
-    const hiding = !panelTabHidden(t);
-    togglePanelTabHidden(t);
+    const hiding = !panelTabHidden(t as TabId);
+    togglePanelTabHidden(t as TabId);
     if (hiding && current() === t) {
-      const next = panelTabs().find((x) => x !== t && available(x) && !panelTabHidden(x));
+      const next = panelTabs().find((x) => x !== t && available(x) && !panelTabHidden(x as TabId));
       if (next) setPanelTab(next);
     }
   };
@@ -238,12 +259,18 @@ function PanelRail(p: { ws: Workspace }) {
       <For each={tabs()}>
         {(tab) => {
           const on = () => showPanel() && current() === tab;
+          // A line sets the plugins' tabs apart from the core ones.
+          const first = () => !isCorePanel(tab) && tabs().find((t) => !isCorePanel(t)) === tab;
           return (
+            <>
+            <Show when={first()}>
+              <div class="my-1 h-px w-6 shrink-0 bg-line" />
+            </Show>
             <button
               role="tab"
               aria-selected={on()}
-              aria-label={PANEL_TAB[tab][0]}
-              title={`${PANEL_TAB[tab][0]}. Drag to reorder. Right-click to hide tabs`}
+              aria-label={panelOf(tab).label}
+              title={`${fromPlugin(tab, panelOf(tab).label)}. Drag to reorder. Right-click to hide tabs`}
               draggable="true"
               class={cls(railItem(on()), draggingTab() === tab && "opacity-50")}
               onClick={() => pick(tab)}
@@ -255,7 +282,7 @@ function PanelRail(p: { ws: Workspace }) {
               onDragEnd={() => setDraggingTab(null)}
               onDragOver={(e) => {
                 const from = draggingTab();
-                if (!from) return;
+                if (!from || isCorePanel(from) !== isCorePanel(tab)) return;
                 e.preventDefault();
                 if (from === tab) return;
                 const all = panelTabs();
@@ -267,23 +294,12 @@ function PanelRail(p: { ws: Workspace }) {
               onDrop={(e) => e.preventDefault()}
             >
               <RailMark on={on()} side="right" />
-              <Dynamic component={PANEL_TAB[tab][1]} size={18} />
-              <Show when={tab === "agents"}>
-                <RailBadge count={waiting()} tone="waiting" />
-              </Show>
-              <Show when={tab === "git"}>
-                <RailBadge count={g()?.files.length} />
-              </Show>
-              <Show when={tab === "ci" && pipeline()}>
-                {(l) => (
-                  <span class="pointer-events-none absolute -right-0.5 -top-0.5 grid place-items-center rounded-full bg-panel p-[2px]" title={`Local pipeline #${l().id}: ${l().status}`}>
-                    <Show when={l().status === "running" || l().status === "pending"} fallback={<span class={cls("size-2 rounded-full", l().status === "success" ? "bg-idle" : l().status === "failed" ? "bg-danger" : "bg-fg-3")} />}>
-                      <Spinner size={9} />
-                    </Show>
-                  </span>
-                )}
+              <Dynamic component={panelOf(tab).icon} size={18} />
+              <Show when={panelOf(tab).badge} keyed>
+                {(badge) => <Dynamic component={badge} ws={p.ws} />}
               </Show>
             </button>
+            </>
           );
         }}
       </For>
@@ -298,8 +314,8 @@ function PanelRail(p: { ws: Workspace }) {
                 <For each={panelTabs()}>
                   {(t) => (
                     <PopupItem
-                      icon={check(!panelTabHidden(t))}
-                      label={PANEL_TAB[t][0] + (available(t) ? "" : " (no CI config here)")}
+                      icon={check(!panelTabHidden(t as TabId))}
+                      label={panelOf(t).label + (available(t) ? "" : ` (${panelOf(t).missing})`)}
                       run={() => hideTab(t)}
                       close={close}
                     />
@@ -314,15 +330,13 @@ function PanelRail(p: { ws: Workspace }) {
   );
 }
 
-function SidePanel(p: { ws: Workspace }) {
+function GitPanel(p: { ws: Workspace }) {
   const g = () => p.ws.git;
-  const { current } = panelTabsOf(() => p.ws);
   // A new branch tracks the one it was made from, like origin/main, until its first push.
   const pushed = () => !!g()?.branch && !!g()!.upstream?.endsWith(`/${g()!.branch}`);
   const canPush = () => !!g()?.branch && g()!.remotes.length > 0 && (!pushed() || g()!.ahead > 0);
   // The upstream is only fetched by the pull itself, so behind is often 0 here.
   const canPull = () => !!g()?.branch && !!g()!.upstream;
-  const canOpenMr = () => state.gitlab.enabled && !p.ws.mr && pushed() && !["main", "master"].includes(g()!.branch!);
   const push = () => {
     const { branch, push_remote: remote, remotes } = g()!;
     const choices = remote ? undefined : [...remotes].sort((a, b) => Number(b === "origin") - Number(a === "origin"));
@@ -444,13 +458,6 @@ function SidePanel(p: { ws: Workspace }) {
         ),
     });
   };
-  const openMr = () =>
-    ask({
-      title: `Open a draft merge request for ${g()!.branch}?`,
-      body: "The title and description come from the commits.",
-      confirm: "Open",
-      run: () => act({ type: "open_mr", workspace: p.ws.name }, { key: `open_mr:${p.ws.name}` }),
-    });
   const branchItems = (): MenuItem[] => [
     { label: "Switch branch…", icon: <Branch size={13} />, run: switchBranch },
     ...(g()?.branch ? [{ label: "Worktree branch…", icon: <Plus size={13} />, run: newBranch }] : []),
@@ -502,7 +509,6 @@ function SidePanel(p: { ws: Workspace }) {
     const name = fetchable();
     if (name) void act({ type: "fetch", workspace: name, auto: true }, { key: `fetch:${name}`, quiet: true });
   });
-  const marks = createMemo(() => new Map<string, Mark>(g()?.files.map((f) => [f.path, fileCode(f.code, isUnstaged(f.code) ? "unstaged" : "staged")]) ?? []));
   const stagedFiles = () => g()?.files.filter((f) => isStaged(f.code)) ?? [];
   const unstagedFiles = () => g()?.files.filter((f) => isUnstaged(f.code)) ?? [];
   const staged = () => stagedFiles().length > 0;
@@ -517,41 +523,8 @@ function SidePanel(p: { ws: Workspace }) {
       : staged()
         ? "Commit the staged changes"
         : "Commit all changes";
-  // A workspace without a CI config has no Pipelines tab; it shows Git instead.
   return (
-    <aside class="relative flex h-full shrink-0 flex-col border-l border-line bg-panel" style={{ width: `${panelWidth.width()}px` }}>
-      <Resizer size={panelWidth} side="left" label="Side panel width" />
-      <div class="flex min-h-0 flex-1 flex-col overflow-y-auto">
-        <Show when={current() === "ci"}>
-          <Guard what="Local pipelines">
-            <LocalPipelines ws={p.ws} />
-          </Guard>
-        </Show>
-        <Show when={current() === "files"}>
-          <FileTree ws={p.ws} marks={marks()} />
-        </Show>
-        <Show when={current() === "agents"}>
-          <div class="flex justify-center px-3 pt-3">
-            <div class="flex rounded-lg bg-hover p-0.5 text-sm" role="tablist">
-              <For each={[["sessions", "Sessions", History], ["memory", "Memory", Bot]] as const}>
-                {([v, label, Icon]) => (
-                  <button
-                    role="tab"
-                    aria-selected={agentsView() === v}
-                    class={cls("flex items-center gap-1 rounded-md px-2.5 py-1", agentsView() === v ? "bg-raised text-fg shadow-soft" : "text-fg-2 hover:text-fg")}
-                    onClick={() => setAgentsView(v)}
-                  >
-                    <Icon size={12} /> {label}
-                  </button>
-                )}
-              </For>
-            </div>
-          </div>
-          <Show when={agentsView() === "memory"} fallback={<AgentHistory ws={p.ws} />}>
-            <MemoryPanel ws={p.ws} />
-          </Show>
-        </Show>
-        <Show when={current() === "git"}>
+    <>
           <Show when={g()}>
             <section class="border-b border-line px-3 py-2">
               <div class="flex items-center gap-1">
@@ -581,41 +554,6 @@ function SidePanel(p: { ws: Workspace }) {
                     ? `${g()!.base_ahead} commit${plural(g()!.base_ahead)} to merge into ${g()!.base}` + (g()!.base_behind ? `, which has ${g()!.base_behind} new` : "")
                     : `Started from ${g()!.base}. Nothing to merge yet.`}
                 </div>
-              </Show>
-              <Show when={p.ws.mr}>
-                {(mr) => (
-                  <div class="mt-1 flex items-center gap-1">
-                    <button
-                      class="flex min-w-0 flex-1 items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-sm hover:bg-hover"
-                      onClick={() => go({ view: "gitlab", key: mr().key })}
-                      title={`${mr().title}\nThreads, pipeline and description`}
-                    >
-                      <span class="shrink-0 text-fg-3">!{mr().iid}</span>
-                      <span class="min-w-0 truncate text-fg">{mr().title}</span>
-                      <Show when={mr().draft}>
-                        <Badge>Draft</Badge>
-                      </Show>
-                      <Show when={mr().pipeline}>
-                        <Badge tone={pipelineTone(mr().pipeline)} title={`Pipeline ${mr().pipeline}`}>
-                          <Pipeline size={11} />
-                        </Badge>
-                      </Show>
-                      <Show when={mr().threads.length}>
-                        <Badge tone="waiting" title={`${mr().threads.length} open threads`}>
-                          {mr().threads.length}
-                        </Badge>
-                      </Show>
-                    </button>
-                    <a href={mr().url} target="_blank" rel="noopener" class="grid size-7 shrink-0 place-items-center rounded-md text-fg-3 hover:bg-hover hover:text-fg" title="Open in GitLab">
-                      <External size={12} />
-                    </a>
-                  </div>
-                )}
-              </Show>
-              <Show when={canOpenMr()}>
-                <Button size="sm" variant="secondary" class="mt-1.5 w-full" loading={isBusy(`open_mr:${p.ws.name}`)} onClick={openMr}>
-                  <Plus size={13} /> Open draft MR
-                </Button>
               </Show>
             </section>
           </Show>
@@ -738,6 +676,90 @@ function SidePanel(p: { ws: Workspace }) {
             <Stashes ws={p.ws} />
             <Commits ws={p.ws} />
           </Show>
+    </>
+  );
+}
+
+function FilesPanel(p: { ws: Workspace }) {
+  const marks = createMemo(() => new Map<string, Mark>(p.ws.git?.files.map((f) => [f.path, fileCode(f.code, isUnstaged(f.code) ? "unstaged" : "staged")]) ?? []));
+  return <FileTree ws={p.ws} marks={marks()} />;
+}
+
+function AgentsPanel(p: { ws: Workspace }) {
+  return (
+    <>
+          <div class="flex justify-center px-3 pt-3">
+            <div class="flex rounded-lg bg-hover p-0.5 text-sm" role="tablist">
+              <For each={[["sessions", "Sessions", History], ["memory", "Memory", Bot]] as const}>
+                {([v, label, Icon]) => (
+                  <button
+                    role="tab"
+                    aria-selected={agentsView() === v}
+                    class={cls("flex items-center gap-1 rounded-md px-2.5 py-1", agentsView() === v ? "bg-raised text-fg shadow-soft" : "text-fg-2 hover:text-fg")}
+                    onClick={() => setAgentsView(v)}
+                  >
+                    <Icon size={12} /> {label}
+                  </button>
+                )}
+              </For>
+            </div>
+          </div>
+          <Show when={agentsView() === "memory"} fallback={<AgentHistory ws={p.ws} />}>
+            <MemoryPanel ws={p.ws} />
+          </Show>
+    </>
+  );
+}
+
+export function PipelineDot(p: { status: string | null }) {
+  return (
+    <Show when={p.status}>
+      {(s) => (
+        <span class="pointer-events-none absolute -right-0.5 -top-0.5 grid place-items-center rounded-full bg-panel p-[2px]" title={`Pipeline: ${s()}`}>
+          <Show when={s() === "running" || s() === "pending"} fallback={<span class={cls("size-2 rounded-full", s() === "success" ? "bg-idle" : s() === "failed" ? "bg-danger" : "bg-fg-3")} />}>
+            <Spinner size={9} />
+          </Show>
+        </span>
+      )}
+    </Show>
+  );
+}
+
+/** The pipelines of every plugin that has some here, such as a CI service and a local runner. */
+function PipelinesPanel(p: { ws: Workspace }) {
+  const sources = () => pipelineSources(p.ws);
+  return (
+    <For each={sources()}>
+      {(src) => (
+        <section class="border-b border-line last:border-b-0">
+          <Show when={sources().length > 1}>
+            <div class="px-4 pt-3">
+              <SectionTitle>{src.label(p.ws)}</SectionTitle>
+            </div>
+          </Show>
+          <Guard what={fromPlugin(src.id, src.label(p.ws))}>
+            <Dynamic component={src.view} ws={p.ws} />
+          </Guard>
+        </section>
+      )}
+    </For>
+  );
+}
+
+/** The side panel: the tab picked in the rail, kept apart so one that fails leaves the others. */
+function SidePanel(p: { ws: Workspace }) {
+  const { current } = panelTabsOf(() => p.ws);
+  const item = () => panelOf(current());
+  return (
+    <aside class="relative flex h-full shrink-0 flex-col border-l border-line bg-panel" style={{ width: `${panelWidth.width()}px` }}>
+      <Resizer size={panelWidth} side="left" label="Side panel width" />
+      <div class="flex min-h-0 flex-1 flex-col overflow-y-auto">
+        <Show when={item()} keyed>
+          {(it) => (
+            <Guard what={fromPlugin(it.id, it.label)}>
+              <Dynamic component={it.view} ws={p.ws} />
+            </Guard>
+          )}
         </Show>
       </div>
     </aside>
@@ -892,15 +914,12 @@ export function WorkspaceView(p: { name: string; window: string | null }) {
       <Match when={d.kind === "session"}>
         <SessionPane target={d} onClose={close} />
       </Match>
-      <Match when={d.kind === "pipeline"}>
-        <Guard what="The pipeline">
-          <PipelinePane target={d} onClose={close} />
-        </Guard>
-      </Match>
-      <Match when={d.kind === "run"}>
-        <Guard what="The pipeline form">
-          <RunPane target={d} onClose={close} />
-        </Guard>
+      <Match when={tabView(d.kind)}>
+        {(t) => (
+          <Guard what={fromPlugin(d.kind, d.title)}>
+            <Dynamic component={t().view} target={d} onClose={close} />
+          </Guard>
+        )}
       </Match>
     </Switch>
   );
@@ -1033,7 +1052,7 @@ export function WorkspaceView(p: { name: string; window: string | null }) {
                 items={[
                   { label: "Rename", icon: <Rename size={14} />, run: () => setRenaming(true) },
                   { label: "Agents", icon: <History size={14} />, run: showAgentHistory },
-                  { label: "Local pipelines", icon: <Pipeline size={14} />, run: showPipelines },
+                  ...active().flatMap((x) => x.workspaceMenu?.(ws()!) ?? []),
                   { label: "Close all tabs", icon: <X size={14} />, run: () => { const w = ws(); if (w) closeAllWindows(w); } },
                   { label: "Close workspace", icon: <Trash size={14} />, danger: true, run: closeWorkspace },
                 ]}

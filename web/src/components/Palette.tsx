@@ -26,9 +26,9 @@ import {
 } from "../store";
 import { saveScope } from "../settings";
 import { CHOICES, choiceLabel } from "../themes";
-import { allMrs } from "../gitlab";
+import { active } from "../plugins";
 import { STATUS, alive, basename, cls, fuzzy, fuzzyWords, keyText, safeResource } from "../util";
-import { Bell, Bot, Chart, Cog, Chat, Columns, Undo, Folder, Git, History, Keyboard, Layers, Maximize, PanelLeft, PanelRight, Refresh, Search, Juggle, Sun, Terminal } from "./icons";
+import { Bell, Bot, Chart, Cog, Chat, Columns, Undo, Folder, Git, History, Keyboard, Layers, Maximize, PanelLeft, PanelRight, Puzzle, Refresh, Search, Juggle, Sun, Terminal } from "./icons";
 import { showAgentHistory } from "./AgentHistory";
 import { Kbd, StatusDot, SectionTitle } from "./ui";
 import { focus, paneCommands, showNav, showPanel, toggleFocus, toggleNav, togglePanel } from "../layout";
@@ -170,7 +170,7 @@ export function Palette() {
         : []),
       { id: "go-agents", group: "Go to", title: "Agents", icon: <Bot size={15} />, run: () => (close(), go({ view: "agents" })) },
       { id: "go-insights", group: "Go to", title: "Insights", icon: <Chart size={15} />, keywords: "tokens usage cost limits metrics activity", run: () => (close(), go({ view: "insights" })) },
-      ...(state.gitlab.enabled ? [{ id: "go-gitlab", group: "Go to", title: "GitLab", icon: <Git size={15} />, run: () => (close(), go({ view: "gitlab", key: null })) }] : []),
+      { id: "go-plugins", group: "Go to", title: "Plugins", icon: <Puzzle size={15} />, keywords: "gitlab glci extensions integrations", run: () => (close(), go({ view: "plugins" })) },
       ...state.workspaces.map((w) => ({
         id: `ws:${w.name}`,
         group: "Workspaces",
@@ -192,24 +192,7 @@ export function Palette() {
           icon: <StatusDot status={a.status} />,
           run: () => (close(), go(agentRoute(a))),
         })),
-      ...allMrs().map((m) => ({
-        id: `mr:${m.key}`,
-        group: "GitLab",
-        title: `!${m.iid} ${m.title}`,
-        hint: m.project.split("/").pop(),
-        keywords: `${m.project} ${m.branch} ${m.author}`,
-        icon: <Git size={15} />,
-        run: () => (close(), go({ view: "gitlab", key: m.key })),
-      })),
-      ...state.gitlab.issues.map((i) => ({
-        id: `issue:${i.key}`,
-        group: "GitLab",
-        title: `#${i.iid} ${i.title}`,
-        hint: i.project.split("/").pop(),
-        keywords: `${i.project} ${i.labels.join(" ")}`,
-        icon: <Git size={15} />,
-        run: () => (close(), go({ view: "gitlab", key: i.key })),
-      })),
+      ...active().flatMap((x) => x.palette?.() ?? []).map((it) => ({ ...it, run: () => (close(), it.run()) })),
       ...(route().view === "workspace" ? [{ id: "earlier", group: "Layout", title: "Agents", hint: "In the side panel", icon: <History size={15} />, keywords: "history past closed sessions resume fork", run: () => (close(), showAgentHistory()) }] : []),
       ...state.closed.map((c) => ({
         id: `closed:${c.id}`,

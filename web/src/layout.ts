@@ -1,6 +1,7 @@
 import { createEffect, createRoot, createSignal, on, untrack } from "solid-js";
 import { readStored, route, state, writeStored, type Route } from "./store";
 import { atLeastLg } from "./util";
+import { panelItems, railItems } from "./plugins";
 import { MAX_PANES, insert, leaves, normalize, remove, type Edge, type Node } from "./splits";
 
 export function stored(key: string, fallback: boolean) {
@@ -16,10 +17,11 @@ export function stored(key: string, fallback: boolean) {
 const [focus, setFocus] = stored("focus", false);
 const [navHidden, setNavHidden] = stored("nav-hidden", false);
 const [panelHidden, setPanelHidden] = stored("panel-hidden", readStored("panel") === "closed");
-export type PanelTab = "git" | "files" | "agents" | "ci";
+/** A core tab (agents, files, git, ci) or one a plugin adds. */
+export type PanelTab = string;
 const savedTab = readStored("panel-tab");
 // Memory was a tab of its own; it is a view of the Agents tab now.
-const [panelTab, setTab] = createSignal<PanelTab>(savedTab === "files" || savedTab === "agents" || savedTab === "ci" ? savedTab : savedTab === "memory" ? "agents" : readStored("panel-files") === "1" ? "files" : "git");
+const [panelTab, setTab] = createSignal<PanelTab>(savedTab && savedTab !== "memory" ? savedTab : savedTab === "memory" ? "agents" : readStored("panel-files") === "1" ? "files" : "git");
 export type AgentsView = "sessions" | "memory";
 const [agentsView, setView] = createSignal<AgentsView>((readStored("agents-view") ?? (savedTab === "memory" ? "memory" : "sessions")) === "memory" ? "memory" : "sessions");
 export { agentsView };
@@ -33,21 +35,23 @@ export function setPanelTab(t: PanelTab) {
   writeStored("panel-tab", t);
 }
 
-const PANEL_TABS: PanelTab[] = ["agents", "files", "git", "ci"];
-const [panelTabs, setTabs] = createSignal<PanelTab[]>(
-  ((saved) => [...saved, ...PANEL_TABS.filter((t) => !saved.includes(t))])(
-    (readStored("panel-tabs") ?? "").split(",").filter((t, i, all): t is PanelTab => PANEL_TABS.includes(t as PanelTab) && all.indexOf(t) === i),
-  ),
-);
-export { panelTabs };
+const CORE_TABS: PanelTab[] = ["agents", "files", "git", "ci"];
+// The saved order may name tabs of plugins that are off; they keep their place for when they come back.
+const [savedTabs, setTabs] = createSignal<PanelTab[]>((readStored("panel-tabs") ?? "").split(",").filter((t, i, all) => t && all.indexOf(t) === i));
+export const panelTabs = (): PanelTab[] => {
+  const all = [...CORE_TABS, ...panelItems().map((x) => x.id)];
+  const saved = savedTabs().filter((t) => all.includes(t));
+  return [...saved, ...all.filter((t) => !saved.includes(t))];
+};
 /** Put tab right before another tab, or last without one. */
 export function movePanelTab(tab: PanelTab, before: PanelTab | null) {
   const rest = panelTabs().filter((t) => t !== tab);
   const i = before ? rest.indexOf(before) : -1;
   const next = i < 0 ? [...rest, tab] : [...rest.slice(0, i), tab, ...rest.slice(i)];
   if (next.join() === panelTabs().join()) return;
-  setTabs(next);
-  writeStored("panel-tabs", next.join(","));
+  const keep = [...next, ...savedTabs().filter((t) => !next.includes(t))];
+  setTabs(keep);
+  writeStored("panel-tabs", keep.join(","));
 }
 
 export { focus };
@@ -72,31 +76,34 @@ export { peek, setPeek };
 export const toggleNav = () => (focus() || docked() ? flipNav() : setPeek(!peek()));
 
 /** The part of the app the left rail has picked. A part with a list shows it in the sidebar. */
-export type Section = "workspaces" | "agents" | "gitlab" | "insights";
+/** A core part (workspaces, agents, insights) or a plugin's rail item, by id. */
+export type Section = string;
 export const section = (): Section => {
   const r = route();
-  return r.view === "agents" || r.view === "gitlab" || r.view === "insights" ? r.view : "workspaces";
+  if (r.view === "agents" || r.view === "insights" || r.view === "plugins") return r.view;
+  return railItems().find((x) => x.owns(r))?.id ?? "workspaces";
 };
-export const hasSidebar = () => section() === "workspaces" || section() === "gitlab";
+export const hasSidebar = () => section() === "workspaces" || !!railItems().find((x) => x.id === section())?.sidebar;
 
 // The element a page fills with its own list, as GitLab does; null while no sidebar shows.
 export const [sidebarSlot, setSidebarSlot] = createSignal<HTMLElement | null>(null);
 
-const SECTIONS: Section[] = ["workspaces", "agents", "gitlab", "insights"];
-const [sectionOrder, setSectionOrder] = createSignal<Section[]>(
-  ((saved) => [...saved, ...SECTIONS.filter((s) => !saved.includes(s))])(
-    (readStored("rail-order") ?? "").split(",").filter((s, i, all): s is Section => SECTIONS.includes(s as Section) && all.indexOf(s) === i),
-  ),
-);
-export { sectionOrder };
+const CORE_SECTIONS: Section[] = ["workspaces", "agents", "insights"];
+const [savedSections, setSectionOrder] = createSignal<Section[]>((readStored("rail-order") ?? "").split(",").filter((s, i, all) => s && all.indexOf(s) === i));
+export const sectionOrder = (): Section[] => {
+  const all = [...CORE_SECTIONS, ...railItems().map((x) => x.id)];
+  const saved = savedSections().filter((s) => all.includes(s));
+  return [...saved, ...all.filter((s) => !saved.includes(s))];
+};
 /** Put a rail icon right before another one, or last without one. */
 export function moveSection(s: Section, before: Section | null) {
   const rest = sectionOrder().filter((x) => x !== s);
   const i = before ? rest.indexOf(before) : -1;
   const next = i < 0 ? [...rest, s] : [...rest.slice(0, i), s, ...rest.slice(i)];
   if (next.join() === sectionOrder().join()) return;
-  setSectionOrder(next);
-  writeStored("rail-order", next.join(","));
+  const keep = [...next, ...savedSections().filter((x) => !next.includes(x))];
+  setSectionOrder(keep);
+  writeStored("rail-order", keep.join(","));
 }
 
 // Kept across reloads, so the start page opens the workspace you left.

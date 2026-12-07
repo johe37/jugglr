@@ -98,10 +98,10 @@ const TODO_ACTIONS: Record<string, string> = {
   member_access_requested: "asked for access",
 };
 
-const todoWhat = (t: Todo) => `${t.author} ${TODO_ACTIONS[t.action] ?? t.action.replace(/_/g, " ")}`;
-const todoRef = (t: Todo) => (t.iid == null ? "" : t.target_type === "MergeRequest" ? `!${t.iid}` : `#${t.iid}`);
+export const todoWhat = (t: Todo) => `${t.author} ${TODO_ACTIONS[t.action] ?? t.action.replace(/_/g, " ")}`;
+export const todoRef = (t: Todo) => (t.iid == null ? "" : t.target_type === "MergeRequest" ? `!${t.iid}` : `#${t.iid}`);
 
-function TodoMark(p: { todo: Todo }) {
+export function TodoMark(p: { todo: Todo }) {
   const tone = () => (isMention(p.todo) ? "text-waiting" : p.todo.action === "build_failed" || p.todo.action === "unmergeable" ? "text-danger" : "text-fg-3");
   return (
     <span class={cls("mt-[3px] grid size-4 shrink-0 place-items-center", tone())}>
@@ -267,7 +267,7 @@ const partTab = (m: Mr, part: MrPart) => gitlabTab(m.key, `!${m.iid} ${PART_LABE
 let lastTab: string | null = null;
 const detailTabs = new Map<string, { get: () => DetailTab; set: (t: DetailTab) => void }>();
 
-function MrDetail(p: { mr: Mr; top?: JSX.Element; id?: string; part?: DetailTab }) {
+export function MrDetail(p: { mr: Mr; top?: JSX.Element; id?: string; part?: DetailTab }) {
   const m = () => p.mr;
   const [detailTab, setTab] = createSignal<DetailTab>(p.part ?? lastDetailTab());
   const setDetailTab = (t: DetailTab) => {

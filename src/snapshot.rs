@@ -554,10 +554,12 @@ impl Collector {
         let statuses = par_map(&workspaces, |ws| git.repo_root(&ws.path).map(|r| (git.status(&r), r)));
         for (ws, st) in workspaces.iter_mut().zip(statuses) {
             let (st, root) = st.unzip();
-            ws.mr = st.as_ref().and_then(|g| g.branch.as_deref()).and_then(|b| self.mrs.get(&ws.path, b, seen));
+            // The web hub asks GitLab only while its plugin is on.
+            let gitlab = !self.cfg.passive || crate::plugins::on("gitlab");
+            ws.mr = st.as_ref().and_then(|g| g.branch.as_deref()).filter(|_| gitlab).and_then(|b| self.mrs.get(&ws.path, b, seen));
             ws.git = st;
             // Only the web hub shows local pipelines.
-            if self.cfg.passive {
+            if self.cfg.passive && crate::plugins::on("glci") {
                 ws.ci = root.filter(|r| crate::ci::has_config(r)).map(|root| crate::ci::State { latest: self.ci.get(&root), root });
             }
         }
@@ -589,7 +591,7 @@ impl Collector {
             }
             self.fill_claude(&all_panes, &started, agent_installed && crate::agent::is_claude());
         }
-        let inbox = if self.cfg.gitlab() {
+        let inbox = if self.cfg.gitlab() && (!self.cfg.passive || crate::plugins::on("gitlab")) {
             let sections: Vec<Section> = self.cfg.sections.iter().copied().chain([Section::GitlabTodos]).collect();
             self.inbox.get(seen, &sections)
         } else { crate::gitlab::Inbox { loaded: true, ..Default::default() } };

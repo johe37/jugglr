@@ -5,10 +5,10 @@ import { act, agentRoute, chatWorkspace, readStored, writeStored, closeChat, clo
 import { setSidebarNav, showFiveHour, showTokens, showWeekly, sidebarHidden, sidebarNav, tabsMode, toggleSidebarHidden, type SidebarItem } from "../settings";
 import { MenuItem, Popup } from "./Commits";
 import { alive, keyText, cls, tokens, until, worst } from "../util";
-import { Bot, Branch, Chart, Chat, Check, ChevronDown, diffIcon, Cog, Folder, Git, History, Keyboard, PanelLeft, Plus, Refresh, Search, Workspaces, X } from "./icons";
+import { Bot, Branch, Chart, Chat, Check, ChevronDown, diffIcon, Cog, Folder, History, Keyboard, PanelLeft, Plus, Puzzle, Refresh, Search, Workspaces, X } from "./icons";
 import { RAIL_WIDTH, moveSection, navWidth, pickSection, section, sectionOrder, setPeek, setSidebarSlot, stored, toggleNav, workspaceRoute, type Section } from "../layout";
 import { desktop } from "../keymap";
-import { attention } from "../gitlab";
+import { pipelineStatus, railItems, troubled } from "../plugins";
 import { IconButton, Kbd, RailBadge, RailMark, Spinner, StatusDot, WindowIcon, kindIcon, SectionTitle, Ago, railItem } from "./ui";
 
 /** The desktop app and an installed web app have no reload button of their own. */
@@ -47,9 +47,9 @@ const [collapsed, toggleCollapsed] = storedSet("nav-collapsed");
 const isExpanded = (name: string) => (tabsMode() === "tree" ? !collapsed().has(name) : expanded().has(name));
 const toggleTree = (name: string) => (tabsMode() === "tree" ? toggleCollapsed(name) : toggleExpanded(name));
 
-function NavItem(p: { to: Parameters<typeof href>[0]; icon: any; label: string; count?: number; tone?: "waiting"; active: boolean; onNavigate?: () => void }) {
+function NavItem(p: { to: Parameters<typeof href>[0]; icon: any; label: string; count?: number; tone?: "waiting" | "danger"; active: boolean; onNavigate?: () => void }) {
   const badge = (c: string) => (
-    <span class={cls("min-w-5 rounded-full px-1.5 text-center text-xs font-semibold tabular-nums leading-5", c, p.tone === "waiting" ? "bg-waiting text-waiting-fg" : "bg-hover text-fg-2")}>{p.count}</span>
+    <span class={cls("min-w-5 rounded-full px-1.5 text-center text-xs font-semibold tabular-nums leading-5", c, p.tone === "waiting" ? "bg-waiting text-waiting-fg" : p.tone === "danger" ? "bg-danger text-white" : "bg-hover text-fg-2")}>{p.count}</span>
   );
   if (sidebarNav() === "icons")
     return (
@@ -138,7 +138,6 @@ const HIDEABLE: [SidebarItem, string][] = [
   ["workspaces", "Workspaces"],
   ["agents", "Agents"],
   ["insights", "Insights"],
-  ["gitlab", "GitLab"],
   ["shortcuts", "Shortcuts button"],
 ];
 
@@ -148,7 +147,7 @@ function SidebarMenu(p: { at: { x: number; y: number }; onClose: () => void; rai
     <Popup at={p.at} onClose={p.onClose} class="min-w-[12rem]">
       <div role="menu">
         <div class="px-2.5 pb-1 pt-1.5 text-xs font-medium text-fg-3">Show in the sidebar</div>
-        <For each={HIDEABLE.filter(([k]) => (k !== "gitlab" || state.gitlab.enabled) && (p.rail || (k !== "workspaces" && k !== "new")))}>
+        <For each={[...HIDEABLE, ...railItems().map((x) => [x.id as SidebarItem, x.label] as [SidebarItem, string])].filter(([k]) => (p.rail || (k !== "workspaces" && k !== "new")))}>
           {([k, label]) => <MenuItem icon={check(!sidebarHidden(k))} label={label} run={() => toggleSidebarHidden(k)} close={p.onClose} />}
         </For>
         <Show when={!p.rail}>
@@ -282,10 +281,10 @@ function WorkspaceList(p: { onNavigate?: () => void }) {
                     </div>
                   </Show>
                 </div>
-                <Show when={w.ci?.latest}>
-                  {(l) => (
-                    <span class="grid w-3.5 shrink-0 place-items-center text-xs font-bold" title={`Local pipeline #${l().id}: ${l().status}`}>
-                      <Show when={l().status === "running" || l().status === "pending"} fallback={<span class={l().status === "success" ? "text-idle" : l().status === "failed" ? "text-danger" : "text-fg-3"}>{l().status === "success" ? "✓" : l().status === "failed" ? "✗" : "–"}</span>}>
+                <Show when={pipelineStatus(w)}>
+                  {(st) => (
+                    <span class="grid w-3.5 shrink-0 place-items-center text-xs font-bold" title={`Pipeline: ${st()}`}>
+                      <Show when={st() === "running" || st() === "pending"} fallback={<span class={st() === "success" ? "text-idle" : st() === "failed" ? "text-danger" : "text-fg-3"}>{st() === "success" ? "✓" : st() === "failed" ? "✗" : "–"}</span>}>
                         <Spinner size={10} />
                       </Show>
                     </span>
@@ -667,17 +666,15 @@ export function Sidebar(p: { onNavigate?: () => void; rail?: boolean }) {
         <Show when={!sidebarHidden("insights")}>
           <NavItem to={{ view: "insights" }} icon={<Chart size={15} />} label="Insights" active={r().view === "insights"} onNavigate={p.onNavigate} />
         </Show>
-        <Show when={state.gitlab.enabled && !sidebarHidden("gitlab")}>
-          <NavItem
-            to={{ view: "gitlab", key: null }}
-            icon={<Git size={15} />}
-            label="GitLab"
-            count={attention()}
-            tone="waiting"
-            active={r().view === "gitlab"}
-            onNavigate={p.onNavigate}
-          />
+        <Show when={railItems().some((x) => !sidebarHidden(x.id as SidebarItem))}>
+          <div class={cls("shrink-0 bg-line", sidebarNav() === "icons" ? "mx-1 w-px self-stretch" : "mx-2.5 my-1 h-px")} />
         </Show>
+        <For each={railItems().filter((x) => !sidebarHidden(x.id as SidebarItem))}>
+          {(x) => (
+            <NavItem to={x.to()} icon={<Dynamic component={x.icon} size={15} />} label={x.label} count={x.count?.()} tone="waiting" active={x.owns(r())} onNavigate={p.onNavigate} />
+          )}
+        </For>
+        <NavItem to={{ view: "plugins" }} icon={<Puzzle size={15} />} label="Plugins" count={troubled().length} tone="danger" active={r().view === "plugins"} onNavigate={p.onNavigate} />
       </nav>
       </Show>
 
@@ -755,16 +752,21 @@ export function Sidebar(p: { onNavigate?: () => void; rail?: boolean }) {
   );
 }
 
-const SECTION_ITEM: Record<Section, { label: string; icon: typeof Bot; to: () => Route | null; count: () => number; tone: () => "waiting" | undefined }> = {
+type SectionItem = { label: string; icon: typeof Bot; to: () => Route | null; count: () => number; tone: () => "waiting" | undefined };
+const CORE_ITEMS: Record<string, SectionItem> = {
   // The one count of agents that wait for you, wherever they run.
   workspaces: { label: "Workspaces", icon: Workspaces, to: workspaceRoute, count: () => store.waiting().length, tone: () => "waiting" },
   agents: { label: "Agents", icon: Bot, to: () => ({ view: "agents" }), count: () => 0, tone: () => undefined },
-  gitlab: { label: "GitLab", icon: Git, to: () => ({ view: "gitlab", key: null }), count: attention, tone: () => "waiting" },
   insights: { label: "Insights", icon: Chart, to: () => ({ view: "insights" }), count: () => 0, tone: () => undefined },
+};
+const isCore = (s: Section) => s in CORE_ITEMS;
+const sectionItem = (s: Section): SectionItem => {
+  const x = railItems().find((r) => r.id === s);
+  return x ? { label: x.label, icon: x.icon, to: x.to, count: x.count ?? (() => 0), tone: () => "waiting" } : CORE_ITEMS[s];
 };
 
 // A hidden item still shows while it is the current one, so the rail always marks where you are.
-const shownSections = () => sectionOrder().filter((s) => (s !== "gitlab" || state.gitlab.enabled) && (!sidebarHidden(s) || s === section()));
+const shownSections = () => sectionOrder().filter((s) => !sidebarHidden(s as SidebarItem) || s === section());
 
 function RailLink(p: {
   section: Section;
@@ -879,6 +881,35 @@ export function SidebarRail() {
       {icon}
     </button>
   );
+  const link = (sec: Section) => {
+    const it = sectionItem(sec);
+    return (
+      <RailLink
+        section={sec}
+        to={it.to}
+        label={it.label}
+        icon={<Dynamic component={it.icon} size={18} />}
+        count={it.count()}
+        tone={it.tone()}
+        dragging={dragging() === sec}
+        onDragStart={() => setDragging(sec)}
+        onDragEnd={() => setDragging(null)}
+        onDragOver={(e) => {
+          const from = dragging();
+          // Core icons and plugin icons each keep to their own group.
+          if (!from || isCore(from) !== isCore(sec)) return;
+          e.preventDefault();
+          if (from === sec) return;
+          const all = sectionOrder();
+          const after = all.indexOf(sec) > all.indexOf(from);
+          // Move only past the middle of the icon, so it does not flip back and forth.
+          const r = e.currentTarget.getBoundingClientRect();
+          if (after ? e.clientY > r.top + r.height / 2 : e.clientY < r.top + r.height / 2) moveSection(from, after ? (all[all.indexOf(sec) + 1] ?? null) : sec);
+        }}
+      />
+    );
+  };
+  const pluginsOn = () => route().view === "plugins";
   return (
     <div class="flex h-full w-full flex-col items-center gap-1 py-3" onContextMenu={(e) => (e.preventDefault(), setMenu({ x: e.clientX, y: e.clientY }))}>
       <Show when={menu()} keyed>
@@ -892,39 +923,20 @@ export function SidebarRail() {
         <NewButton />
       </Show>
       <div class="my-1 h-px w-6 shrink-0 bg-line" />
-      <For each={shownSections()}>
-        {(sec) => {
-          const it = SECTION_ITEM[sec];
-          return (
-            <RailLink
-              section={sec}
-              to={it.to}
-              label={it.label}
-              icon={<Dynamic component={it.icon} size={18} />}
-              count={it.count()}
-              tone={it.tone()}
-              dragging={dragging() === sec}
-              onDragStart={() => setDragging(sec)}
-              onDragEnd={() => setDragging(null)}
-              onDragOver={(e) => {
-                const from = dragging();
-                if (!from) return;
-                e.preventDefault();
-                if (from === sec) return;
-                const all = sectionOrder();
-                const after = all.indexOf(sec) > all.indexOf(from);
-                // Move only past the middle of the icon, so it does not flip back and forth.
-                const r = e.currentTarget.getBoundingClientRect();
-                if (after ? e.clientY > r.top + r.height / 2 : e.clientY < r.top + r.height / 2) moveSection(from, after ? (all[all.indexOf(sec) + 1] ?? null) : sec);
-              }}
-            />
-          );
-        }}
-      </For>
+      <For each={shownSections().filter(isCore)}>{link}</For>
+      <Show when={shownSections().some((x) => !isCore(x))}>
+        <div class="my-1 h-px w-6 shrink-0 bg-line" title="Plugins" />
+      </Show>
+      <For each={shownSections().filter((x) => !isCore(x))}>{link}</For>
 
       <div class="flex-1" />
       {button("Reload the page", <Refresh size={18} />, () => location.reload())}
       <Show when={!sidebarHidden("shortcuts")}>{button(`Shortcuts (${keyText("Ctrl .")})`, <Keyboard size={18} />, () => setPrefix(""))}</Show>
+      <a href={href({ view: "plugins" })} title="Plugins" aria-label="Plugins" aria-current={pluginsOn() ? "page" : undefined} class={railItem(pluginsOn())}>
+        <RailMark on={pluginsOn()} side="left" />
+        <Puzzle size={18} />
+        <RailBadge count={troubled().length} tone="danger" />
+      </a>
       {button("Settings (,)", <Cog size={18} />, () => setSettingsOpen(true))}
       {/* Only a lost connection shows, as the page then stops updating. */}
       <Show when={connection() !== "live"}>

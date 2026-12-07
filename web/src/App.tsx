@@ -1,6 +1,8 @@
 import { ErrorBoundary, For, Match, Show, Switch, createEffect, createSignal, lazy, on, onCleanup, onMount } from "solid-js";
+import { Dynamic } from "solid-js/web";
 import { AgentPage, Agents } from "./components/Agents";
-import { Menu, Workspaces, X } from "./components/icons";
+import { railItems } from "./plugins";
+import { Menu, Puzzle, Workspaces, X } from "./components/icons";
 import { NewAgent } from "./components/NewAgent";
 import { OpenWorkspace } from "./components/OpenWorkspace";
 import { AskKeeper, ChangesReview } from "./components/ChangesReview";
@@ -33,7 +35,7 @@ import {
 import { docked, focus, hasSidebar, navWidth, peek, setPeek, showNav, toggleFocus, toggleNav, workspaceRoute } from "./layout";
 import { atLeastMd, chordMod, cls, errorText } from "./util";
 
-const Gitlab = lazy(() => import("./components/Gitlab").then((m) => ({ default: m.Gitlab })));
+const Plugins = lazy(() => import("./components/Plugins").then((m) => ({ default: m.Plugins })));
 const Insights = lazy(() => import("./components/Insights").then((m) => ({ default: m.Insights })));
 
 const logo = new Image();
@@ -108,9 +110,12 @@ export function App() {
     if (pendingG && Date.now() - pendingG < 800) {
       pendingG = 0;
       if (k === "a") go({ view: "agents" });
-      else if (k === "l") go({ view: "gitlab", key: null });
       else if (k === "i") go({ view: "insights" });
-      else return;
+      else {
+        const x = railItems().find((r) => r.gKey === k);
+        if (!x) return;
+        go(x.to());
+      }
       e.preventDefault();
       return;
     }
@@ -128,7 +133,7 @@ export function App() {
         newChat();
         break;
       case "o":
-        if (route().view === "agents" || route().view === "gitlab" || route().view === "insights") return;
+        if (route().view === "agents" || route().view === "insights" || railItems().some((x) => x.owns(route()))) return;
         openPalette("open");
         break;
       case "O":
@@ -258,11 +263,21 @@ export function App() {
             <Match when={route().view === "agents"}>
               <Agents />
             </Match>
-            <Match when={route().view === "gitlab"}>
-              <Gitlab />
+            <Match when={railItems().find((x) => x.owns(route()))}>
+              {(x) => <Dynamic component={x().view} />}
             </Match>
             <Match when={route().view === "insights"}>
               <Insights />
+            </Match>
+            <Match when={route().view === "plugins"}>
+              <Plugins />
+            </Match>
+            <Match when={route().view === "gitlab"}>
+              <Empty icon={<Puzzle size={22} />} title="The GitLab plugin is off" class="mt-24">
+                <Button variant="primary" onClick={() => go({ view: "plugins" })}>
+                  Open Plugins
+                </Button>
+              </Empty>
             </Match>
             <Match when={(() => { const r = route(); return r.view === "open" ? r : null; })()}>
               {(r) => <OpenWorkspace path={r().path} />}

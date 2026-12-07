@@ -1,4 +1,5 @@
 import { createSignal } from "solid-js";
+import { railItems } from "./plugins";
 import { forward } from "./components/Overlays";
 import { act, setPrefix, closeDiff, closeWindow, closeWorkspace, diffTabs, go, hasAgent, isDiff, newChat, noAgent, openPalette, route, setComposer, setHelpOpen, setSettingsOpen, state, store, toast, agentRoute } from "./store";
 import { toggleFocus, toggleNav, togglePanel } from "./layout";
@@ -78,7 +79,7 @@ export const COMMANDS: Record<string, Command> = {
   "agent.nextWaiting": { group: "App", label: "Next agent that needs you", run: nextWaiting },
   "go.agents": { group: "App", label: "Go to agents", run: () => go({ view: "agents" }) },
   "go.insights": { group: "App", label: "Go to insights", run: () => go({ view: "insights" }) },
-  "go.gitlab": { group: "App", label: "Go to GitLab", run: () => go({ view: "gitlab", key: null }) },
+  "go.gitlab": { group: "App", label: "Go to GitLab", run: () => ((x) => x && go(x.to()))(railItems().find((r) => r.id === "gitlab")) },
   "sidebar.toggle": { group: "App", label: "Collapse or expand the sidebar", run: toggleNav },
   "focus.toggle": { group: "App", label: "Focus mode", run: toggleFocus },
   "prefix.menu": { group: "App", label: "Shortcut menu", run: () => setPrefix("") },

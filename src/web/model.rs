@@ -278,7 +278,7 @@ pub fn state(snap: &Snapshot, cfg: &Config) -> Value {
             "known": crate::agent::KNOWN,
         },
         "gitlab": {
-            "enabled": cfg.gitlab(),
+            "enabled": cfg.gitlab() && crate::plugins::on("gitlab"),
             "loading": snap.inbox_loading,
             "errors": snap.inbox_errors.iter().map(|(s, e)| json!([s.title(), e])).collect::<Vec<_>>(),
             "reviews": snap.reviews.iter().map(|m| listed_mr(m, snap, &by_dir)).collect::<Vec<_>>(),
@@ -287,6 +287,7 @@ pub fn state(snap: &Snapshot, cfg: &Config) -> Value {
             "issues": snap.issues.iter().map(issue).collect::<Vec<_>>(),
             "todos": snap.todos.iter().map(todo).collect::<Vec<_>>(),
         },
+        "plugins": crate::plugins::state(),
         "closed": crate::closed::list().iter().map(|c| json!({
             "key": c.id,
             "id": c.id,

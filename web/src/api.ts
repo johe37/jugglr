@@ -351,6 +351,15 @@ export interface UsageWindow {
   tokens: Tokens | null;
 }
 
+export interface PluginState {
+  on: boolean;
+  tool: string;
+  /** False until the hub has looked for the tool. */
+  checked: boolean;
+  found: boolean;
+  version: string | null;
+}
+
 export interface State {
   workspaces: Workspace[];
   agents: Agent[];
@@ -371,6 +380,8 @@ export interface State {
     issues: Issue[];
     todos: Todo[];
   };
+  /** Plugin id → whether it is on in config.toml, and the state of the tool it needs. */
+  plugins: Record<string, PluginState>;
   closed: ClosedWorkspace[];
   chat_dir: string;
   /** The theme from config.toml, used when this browser has not picked one. */

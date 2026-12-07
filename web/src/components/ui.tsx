@@ -442,13 +442,13 @@ export function Resizer(p: { size: Resizable; side: "left" | "right"; label: str
 }
 
 /** A count in the corner of a rail icon. */
-export function RailBadge(p: { count?: number; tone?: "waiting" }) {
+export function RailBadge(p: { count?: number; tone?: "waiting" | "danger" }) {
   return (
     <Show when={p.count}>
       <span
         class={cls(
           "pointer-events-none absolute -right-1 -top-1 h-4 min-w-4 rounded-full px-1 text-center text-[10px] font-semibold leading-4 tabular-nums ring-2 ring-panel",
-          p.tone === "waiting" ? "bg-waiting text-waiting-fg" : "bg-hover text-fg-2",
+          p.tone === "waiting" ? "bg-waiting text-waiting-fg" : p.tone === "danger" ? "bg-danger text-white" : "bg-hover text-fg-2",
         )}
       >
         {p.count}
@@ -539,5 +539,20 @@ export function Guard(p: { what: string; children: JSX.Element }) {
     >
       {p.children}
     </ErrorBoundary>
+  );
+}
+
+export function Toggle(p: { on: boolean; onChange: (v: boolean) => void; label: string; disabled?: boolean }) {
+  return (
+    <button
+      role="switch"
+      aria-checked={p.on}
+      aria-label={p.label}
+      disabled={p.disabled}
+      class={cls("relative h-5 w-9 rounded-full transition-colors disabled:opacity-40", p.on ? "bg-accent" : "bg-line-strong")}
+      onClick={() => p.onChange(!p.on)}
+    >
+      <span class={cls("absolute top-0.5 size-4 rounded-full bg-white shadow-soft transition-[left]", p.on ? "left-[18px]" : "left-0.5")} />
+    </button>
   );
 }

@@ -74,7 +74,7 @@ import {
 } from "../settings";
 import { cls, keyText, safeResource } from "../util";
 import { X } from "./icons";
-import { Button, IconButton, SectionTitle } from "./ui";
+import { Button, IconButton, SectionTitle, Toggle } from "./ui";
 import { VariableRows, type VarRow } from "./Variables";
 
 function Section(p: { title: string; children: JSX.Element }) {
@@ -245,7 +245,7 @@ function PromptSettings() {
 }
 
 /** Saved in runner.toml next to config.toml. Every local pipeline gets these, as the jobs on a GitLab runner get the runner's. */
-function RunnerSettings() {
+export function RunnerSettings() {
   const [saved, { refetch }] = safeResource(() => getJSON<{ variable?: RunnerVariable[] }>("/api/ci/runner").then((r) => r.variable ?? []));
   const [draft, setDraft] = createSignal<VarRow[] | null>(null);
   const rows = (): VarRow[] => draft() ?? saved() ?? [];
@@ -384,20 +384,6 @@ function PromptKindSetting(p: { kind: ReviewPrompts; saved: () => void }) {
   );
 }
 
-function Toggle(p: { on: boolean; onChange: (v: boolean) => void; label: string; disabled?: boolean }) {
-  return (
-    <button
-      role="switch"
-      aria-checked={p.on}
-      aria-label={p.label}
-      disabled={p.disabled}
-      class={cls("relative h-5 w-9 rounded-full transition-colors disabled:opacity-40", p.on ? "bg-accent" : "bg-line-strong")}
-      onClick={() => p.onChange(!p.on)}
-    >
-      <span class={cls("absolute top-0.5 size-4 rounded-full bg-white shadow-soft transition-[left]", p.on ? "left-[18px]" : "left-0.5")} />
-    </button>
-  );
-}
 
 const PERMISSION: Record<NotificationPermission, string> = {
   granted: "On in this browser",
@@ -449,7 +435,6 @@ export function Settings() {
 
             <AgentSetting />
             <PromptSettings />
-            <RunnerSettings />
 
             <Section title="Appearance">
               <Row
@@ -509,7 +494,7 @@ export function Settings() {
                 />
               </Row>
               <Row label="Side panel tabs" hint="Pipelines shows only where there is a CI config" meta={panelTabsHiddenMeta}>
-                <Chips label="Side panel tabs" items={PANEL_TAB_IDS} labels={{ agents: "Agents", files: "Files", git: "Git", ci: "Pipelines" }} hidden={panelTabHidden} toggle={togglePanelTabHidden} />
+                <Chips label="Side panel tabs" items={PANEL_TAB_IDS} labels={{ agents: "Agents", files: "Files", git: "Git", review: "Review", ci: "Pipelines" }} hidden={panelTabHidden} toggle={togglePanelTabHidden} />
               </Row>
               <Row label="5-hour limit" hint="Meter in the sidebar" meta={showFiveHourMeta}>
                 <Toggle label="5-hour limit" on={showFiveHour()} onChange={setShowFiveHour} />
