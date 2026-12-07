@@ -45,15 +45,9 @@ Safari cut them to a rounded square.
   same time, and the busiest moments with the process that used the most CPU then.
   **Agents**: usage over the last 7, 30 or 90 days, compared with the period before: tokens
   per day and model, what they would cost at API prices, cache hits, prompts and sessions.
-  Below that: the plan limits over time, tables per model and per repository, the most used
-  tools and the programs Claude runs in Bash, a heatmap of when you work and how long agents
-  worked and waited for you. Click a model or a repository to show only its usage. Click the
+  Below that: the plan limits over time, tables per model and per repository and the most used
+  tools and the programs Claude runs in Bash. Click a model or a repository to show only its usage. Click the
   limit meters in the sidebar to open the page.
-- **Activity.** On the Insights page: one lane per agent over the last 1, 4, 8 or 24 hours:
-  when it worked and when it waited for you. The graph above the lanes shows how many agents
-  worked and waited at once. Hover a span for its times; click a lane to open the agent. The
-  hook logs each status change to `~/.local/state/jugglr/history/`. Logs that do not change
-  for a month are removed.
 - **Workspaces.** One tab per window. An agent opens in its terminal; `v` switches to the
   chat: its conversation, with the tool calls folded, and a box to reply. When the agent asks for permission, a bar
   above its terminal shows **Approve** and **Deny**. Shells are live terminals

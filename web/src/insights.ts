@@ -120,8 +120,6 @@ export interface Summary {
   days: { t: number; byModel: Map<string, Tokens>; cost: number }[];
   models: { model: string; tokens: Tokens; cost: number | null }[];
   repos: { name: string; tokens: Tokens; cost: number; prompts: number; sessions: number }[];
-  /** Replies by weekday (Monday first) and hour. */
-  heat: number[][];
   tools: { name: string; calls: number }[];
   /** Programs the Bash tool ran, with their subcommands. */
   commands: Command[];
@@ -169,7 +167,6 @@ export function summarize(r: Report, span: number, until: number, f: Filter): Su
     if (!e) repos.set(name, (e = { name, tokens: zero(), cost: 0, prompts: 0, sessions: 0 }));
     return e;
   };
-  const heat = Array.from({ length: 7 }, () => new Array<number>(24).fill(0));
 
   for (const row of r.tokens) {
     const [t, path, model] = row;
@@ -195,8 +192,6 @@ export function summarize(r: Report, span: number, until: number, f: Filter): Su
     const e = repo(path);
     add(e.tokens, row);
     e.cost += c;
-    const date = new Date(t * 1000);
-    heat[(date.getDay() + 6) % 7][date.getHours()] += row[7];
   }
   // Prompts and sessions have no model.
   if (!f.model) {
@@ -239,7 +234,6 @@ export function summarize(r: Report, span: number, until: number, f: Filter): Su
     days: dayList,
     models: [...models.entries()].map(([model, tokens]) => ({ model, tokens, cost: cost(model, tokens) })).sort((a, b) => total(b.tokens) - total(a.tokens)),
     repos: [...repos.values()].filter((e) => total(e.tokens) || e.prompts).sort((a, b) => total(b.tokens) - total(a.tokens) || b.prompts - a.prompts),
-    heat,
     tools: [...tools.entries()].map(([name, calls]) => ({ name, calls })).sort((a, b) => b.calls - a.calls),
     commands: [...commands.entries()]
       .map(([name, c]) => ({ name, runs: c.runs, subs: [...c.subs.entries()].map(([name, runs]) => ({ name, runs })).sort((a, b) => b.runs - a.runs) }))

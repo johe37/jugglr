@@ -1,12 +1,11 @@
 import { For, Show, createEffect, createMemo, createSignal, on, onCleanup } from "solid-js";
-import { getJSON, type Status, type UsageWindow } from "../api";
-import { DAY, type Report, type Summary, SLOTS, cacheHit, cost, dayStart, days, seriesColor, slot, summarize, toolName, total } from "../insights";
+import { getJSON, type UsageWindow } from "../api";
+import { type Report, type Summary, SLOTS, cacheHit, cost, days, seriesColor, slot, summarize, toolName, total } from "../insights";
 import { now, readStored, state, writeStored } from "../store";
 import { cls, modelName, money, until } from "../util";
-import { Activity } from "./Activity";
 import { HostHistory, HostRange, useHostHours } from "./HostHistory";
 import { Now } from "./Now";
-import { type Column, Heatmap, ShareBar, StackedBars, StepLines, Swatch } from "./charts";
+import { type Column, ShareBar, StackedBars, StepLines, Swatch } from "./charts";
 import { Bot, Chart, Monitor, X } from "./icons";
 import { Segmented } from "./Settings";
 import { Card, PageSection, Spinner } from "./ui";
@@ -32,13 +31,6 @@ const usd = (n: number) => (n >= 1000 ? `$${fmt(n)}` : (money(n) ?? "$0"));
 const pct = (n: number) => `${Math.round(n * 100)}%`;
 const shortDay = (t: number) => new Date(t * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short" });
 const longDay = (t: number) => new Date(t * 1000).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
-
-function duration(secs: number): string {
-  const m = Math.round(secs / 60);
-  if (m < 60) return `${m}m`;
-  const h = Math.floor(m / 60);
-  return h < 24 ? `${h}h${m % 60 ? ` ${m % 60}m` : ""}` : `${Math.floor(h / 24)}d ${h % 24}h`;
-}
 
 function Delta(p: { cur: number; prev: number; span: number }) {
   const change = () => (p.prev > 0 ? (p.cur - p.prev) / p.prev : null);
@@ -369,78 +361,6 @@ function Commands(p: { sum: Summary; byModel: boolean }) {
   );
 }
 
-interface Timeline {
-  from: number;
-  until: number;
-  lanes: { spans: [number, number, Status][] }[];
-}
-
-/** Working and waiting time per day, from the status history the hooks keep for a month. */
-function AgentTime(p: { span: number; until: number }) {
-  const shownDays = () => Math.min(p.span, 31);
-  const [data, setData] = createSignal<Timeline | null>(null);
-  let seq = 0;
-  const load = () => {
-    const id = ++seq;
-    return getJSON<Timeline>(`/api/timeline?hours=${shownDays() * 24}`).then((d) => id === seq && setData(d), () => {});
-  };
-  createEffect(on(shownDays, load));
-  const timer = setInterval(() => !document.hidden && load(), 120_000);
-  onCleanup(() => clearInterval(timer));
-
-  const sums = createMemo(() => {
-    const d = data();
-    const list = days(dayStart(p.until - (shownDays() - 1) * DAY), p.until);
-    const work = new Array<number>(list.length).fill(0);
-    const wait = new Array<number>(list.length).fill(0);
-    if (d)
-      for (const l of d.lanes)
-        for (const [s, e, st] of l.spans) {
-          const into = st === "waiting" ? wait : st === "working" || st === "polling" ? work : null;
-          if (!into) continue;
-          // A span over midnight counts on both days.
-          for (let i = 0; i < list.length; i++) {
-            const a = Math.max(s, list[i]);
-            const b = Math.min(e, list[i + 1] ?? Infinity);
-            if (b > a) into[i] += b - a;
-          }
-        }
-    return { list, work, wait };
-  });
-  const totals = () => ({ work: sums().work.reduce((a, b) => a + b, 0), wait: sums().wait.reduce((a, b) => a + b, 0) });
-  const columns = createMemo((): Column[] =>
-    sums().list.map((t, i) => ({
-      label: shownDays() <= 7 ? new Date(t * 1000).toLocaleDateString(undefined, { weekday: "short" }) : shortDay(t),
-      title: longDay(t),
-      parts: [
-        { name: "Working", color: "var(--working)", value: sums().work[i] / 3600 },
-        { name: "Waiting for you", color: "var(--waiting)", value: sums().wait[i] / 3600 },
-      ],
-    })),
-  );
-  const hours = (h: number) => (h >= 1 || h === 0 ? `${+h.toFixed(1)}h` : `${Math.round(h * 60)}m`);
-  return (
-    <Card
-      title="Agent time"
-      hint={`Hours your agents worked, and waited for you${p.span > 31 ? ", for the last 31 days" : ""}`}
-      right={
-        <div class="flex items-center gap-4 text-sm tabular-nums text-fg-2">
-          <span class="inline-flex items-center gap-1.5">
-            <Swatch color="var(--working)" /> Working {duration(totals().work)}
-          </span>
-          <span class="inline-flex items-center gap-1.5">
-            <Swatch color="var(--waiting)" /> Waiting {duration(totals().wait)}
-          </span>
-        </div>
-      }
-    >
-      <Show when={data()} fallback={<div class="skeleton h-[220px]" />}>
-        <StackedBars columns={columns()} format={hours} label="Agent time per day" />
-      </Show>
-    </Card>
-  );
-}
-
 function History() {
   const [span, setSpanSignal] = createSignal(Number(readStored("insights-days")) || 30);
   const setSpan = (d: number) => {
@@ -496,7 +416,7 @@ function History() {
       <PageSection
         icon={<Bot size={16} />}
         title="Agents"
-        hint="Tokens, limits and agent time for every Claude session"
+        hint="Tokens and limits for every Claude session"
         right={
           <div class="flex flex-wrap items-center gap-3">
             <Show when={repo()}>
@@ -547,16 +467,6 @@ function History() {
                 <Commands sum={s()} byModel={!!model()} />
               </div>
               <Repos sum={s()} selected={repo()} onSelect={setRepo} />
-
-              <Card title="When you work" hint="Replies by weekday and hour, in your time zone">
-                <Heatmap cells={s().heat} unit="replies" format={fmt} />
-              </Card>
-
-              <AgentTime span={span()} until={untilT()} />
-
-              <div class="mt-2">
-                <Activity />
-              </div>
 
               <p class="px-1 text-xs text-fg-3">
                 <Chart size={12} class="mr-1 inline -translate-y-px" />

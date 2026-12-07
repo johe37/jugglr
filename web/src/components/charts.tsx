@@ -399,58 +399,6 @@ export function BandChart(p: {
   );
 }
 
-const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-
-/** Weekday by hour of day, darker for more. */
-export function Heatmap(p: { cells: number[][]; unit: string; format: (n: number) => string }) {
-  const [hover, setHover] = createSignal<{ d: number; h: number; x: number; y: number } | null>(null);
-  const max = createMemo(() => Math.max(1, ...p.cells.flat()));
-  const fill = (v: number) => (v ? `color-mix(in oklab, var(--series-1) ${Math.round(18 + 82 * Math.sqrt(v / max()))}%, var(--hover))` : "var(--hover)");
-  return (
-    <div class="w-full select-none overflow-x-auto" onMouseLeave={() => setHover(null)}>
-      <div class="grid min-w-[440px] gap-[3px]" style={{ "grid-template-columns": "2.25rem repeat(24, minmax(0, 1fr))" }}>
-        <div />
-        <For each={Array.from({ length: 24 }, (_, h) => h)}>
-          {(h) => <div class="pb-1 text-center text-xs tabular-nums text-fg-3">{h % 3 === 0 ? String(h).padStart(2, "0") : ""}</div>}
-        </For>
-        <For each={p.cells}>
-          {(row, d) => (
-            <>
-              <div class="flex items-center text-xs text-fg-3">{WEEKDAYS[d()]}</div>
-              <For each={row}>
-                {(v, h) => (
-                  <div
-                    class={cls("h-5 rounded-[3px] transition-[outline] duration-100 sm:h-6", hover()?.d === d() && hover()?.h === h() && "outline-2 outline-fg/40")}
-                    style={{ background: fill(v) }}
-                    onMouseMove={(e) => setHover({ d: d(), h: h(), x: e.clientX, y: e.clientY })}
-                  />
-                )}
-              </For>
-            </>
-          )}
-        </For>
-      </div>
-      <div class="mt-2 flex items-center justify-end gap-1.5 text-xs text-fg-3">
-        Less
-        <For each={[0, 0.1, 0.35, 0.65, 1]}>{(f) => <span class="inline-block size-2.5 rounded-[3px]" style={{ background: fill(f * max()) }} />}</For>
-        More
-      </div>
-      <Show when={hover()}>
-        {(h) => (
-          <Tip x={h().x} y={h().y}>
-            <div class="font-medium text-fg">
-              {WEEKDAYS[h().d]} {String(h().h).padStart(2, "0")}:00–{String(h().h + 1).padStart(2, "0")}:00
-            </div>
-            <div class="tabular-nums text-fg-2">
-              {p.format(p.cells[h().d][h().h])} {p.unit}
-            </div>
-          </Tip>
-        )}
-      </Show>
-    </div>
-  );
-}
-
 /** A thin bar for a share of the largest value, under or beside a table row. */
 export function ShareBar(p: { value: number; max: number; color?: string; class?: string }) {
   return (
