@@ -37,13 +37,13 @@ const Gitlab = lazy(() => import("./components/Gitlab").then((m) => ({ default: 
 const Insights = lazy(() => import("./components/Insights").then((m) => ({ default: m.Insights })));
 
 const logo = new Image();
-logo.src = "/favicon.svg";
+logo.src = "/favicon.png";
 
 function drawFavicon(waiting: number, fill: string, ring: string) {
   const link = document.getElementById("favicon") as HTMLLinkElement;
   if (!waiting) {
     logo.onload = null;
-    link.href = "/favicon.svg";
+    link.href = "/favicon.png";
     return;
   }
   if (!logo.complete) {
