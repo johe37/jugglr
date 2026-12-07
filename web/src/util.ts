@@ -1,7 +1,7 @@
 import { keyLabels, type KeyLabels } from "./settings";
 import { keyParts as parts, keyText as text } from "./keys";
 import type { Agent, Status } from "./api";
-import { createSignal } from "solid-js";
+import { createResource, createSignal, type Resource, type ResourceReturn } from "solid-js";
 
 function mediaQuery(query: string) {
   const m = window.matchMedia(query);
@@ -141,3 +141,20 @@ export const layoutChar = (e: KeyboardEvent) =>
 export const chordMod = (e: KeyboardEvent) => (e.ctrlKey || e.altKey) && !layoutChar(e);
 
 export const errorText = (e: unknown) => (e instanceof Error ? (e.stack?.includes(e.message) ? e.stack : `${e.message}\n${e.stack ?? ""}`) : String(e));
+
+/**
+ * createResource, but a failed fetch reads as undefined instead of throwing. Solid throws a resource's
+ * error on read, up to the nearest ErrorBoundary, so one tool that fails (glci, glab, …) took down the
+ * whole view. Show r.error where it matters.
+ */
+export const safeResource = ((...args: unknown[]) => {
+  const [r, actions] = (createResource as (...a: unknown[]) => ResourceReturn<unknown>)(...args);
+  const read = (() => (r.error ? undefined : r())) as Resource<unknown>;
+  Object.defineProperties(read, {
+    state: { get: () => r.state },
+    error: { get: () => r.error },
+    loading: { get: () => r.loading },
+    latest: { get: () => (r.error ? undefined : r.latest) },
+  });
+  return [read, actions];
+}) as typeof createResource;

@@ -1,4 +1,4 @@
-import { For, Show, createResource, createSignal, type JSX } from "solid-js";
+import { For, Show, createSignal, type JSX } from "solid-js";
 import { getJSON, type ReviewPrompts, type RunnerVariable } from "../api";
 import { DEFAULT_PROMPT, loadPrompts } from "../prompts";
 import {
@@ -72,7 +72,7 @@ import {
   togglePanelTabHidden,
   toggleSidebarHidden,
 } from "../settings";
-import { cls, keyText } from "../util";
+import { cls, keyText, safeResource } from "../util";
 import { X } from "./icons";
 import { Button, IconButton, SectionTitle } from "./ui";
 import { VariableRows, type VarRow } from "./Variables";
@@ -233,7 +233,7 @@ function AgentSetting() {
 
 /** Saved as files next to config.toml, so the hub and every browser use the same prompts. */
 function PromptSettings() {
-  const [prompts, { refetch }] = createResource(loadPrompts);
+  const [prompts, { refetch }] = safeResource(loadPrompts);
   return (
     <Section title="Review prompts">
       <p class="text-sm text-fg-3">With more than one prompt of a kind, a review asks which one to start with. The hub's c key uses the default.</p>
@@ -246,7 +246,7 @@ function PromptSettings() {
 
 /** Saved in runner.toml next to config.toml. Every local pipeline gets these, as the jobs on a GitLab runner get the runner's. */
 function RunnerSettings() {
-  const [saved, { refetch }] = createResource(() => getJSON<{ variable?: RunnerVariable[] }>("/api/ci/runner").then((r) => r.variable ?? []));
+  const [saved, { refetch }] = safeResource(() => getJSON<{ variable?: RunnerVariable[] }>("/api/ci/runner").then((r) => r.variable ?? []));
   const [draft, setDraft] = createSignal<VarRow[] | null>(null);
   const rows = (): VarRow[] => draft() ?? saved() ?? [];
   const busy = () => isBusy("ci-runner");

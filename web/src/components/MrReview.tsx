@@ -1,11 +1,11 @@
-import { For, Show, createEffect, createMemo, createResource, createSignal, on, onCleanup, onMount, type JSX } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal, on, onCleanup, onMount, type JSX } from "solid-js";
 import { getJSON, type Agent, type Commit, type DraftNote, type FileChange, type Mr, type MrChanges, type Thread } from "../api";
 import { highlightLines, language, whenIdle } from "../highlight";
 import { createFindings, worst, type Finding, type Findings, type Severity } from "../findings";
 import { isReview } from "../gitlab";
 import { DEFAULT_PROMPT, pickPrompt } from "../prompts";
 import { act, agentLabel, isBusy, modalOpen, setDraft, state, toast } from "../store";
-import { alive, chordMod, cls } from "../util";
+import { alive, chordMod, cls, safeResource } from "../util";
 import { Conversation } from "./Conversation";
 import { parseHunks, type DiffLine } from "./Diff";
 import { Chat, Check, ChevronDown, Rename, Juggle, Trash, X } from "./icons";
@@ -73,15 +73,15 @@ export function createReview(mr: () => Mr, need: () => boolean) {
   const [draftTick, setDraftTick] = createSignal(0);
   createEffect(on(() => mr().key, () => setMode(""), { defer: true }));
   const url = (key: string, extra = "") => `/api/mr/changes?mr=${encodeURIComponent(key)}${extra}`;
-  const [all] = createResource(
+  const [all] = safeResource(
     () => need() && ([mr().key, mr().updated] as const),
     async ([key]) => ({ key, ...(await getJSON<MrChanges>(url(key))) }),
   );
-  const [one] = createResource(
+  const [one] = safeResource(
     () => mode() && ([mr().key, mode()] as const),
     async ([key, m]) => ({ key, mode: m, ...(await getJSON<MrChanges>(url(key, m.startsWith("c:") ? `&commit=${m.slice(2)}` : `&since=${m.slice(2)}`))) }),
   );
-  const [drafts] = createResource(
+  const [drafts] = safeResource(
     () => need() && ([mr().key, draftTick()] as const),
     async ([key]) => ({ key, ...(await getJSON<{ drafts: DraftNote[] }>(`/api/mr/drafts?mr=${encodeURIComponent(key)}`)) }),
   );

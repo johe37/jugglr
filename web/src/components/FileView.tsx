@@ -1,8 +1,8 @@
-import { For, Show, createEffect, createMemo, createResource, createSignal, on } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal, on } from "solid-js";
 import { getJSON, type Workspace } from "../api";
 import { highlightLines, language } from "../highlight";
 import { act, agentLabel, diffId, editorsOf, go, openDiff, returnTo, route, type DiffTarget } from "../store";
-import { cls, fuzzyWords } from "../util";
+import { cls, fuzzyWords, safeResource } from "../util";
 import { ask, askable, canStart, edit } from "./ChangesReview";
 import type { DiffLine } from "./Diff";
 import { ChevronDown, Code, Eye, File, FileDiff, Folder, Plus, Refresh, Search, Juggle, X } from "./icons";
@@ -68,7 +68,7 @@ const baseName = (f: string) => f.slice(f.lastIndexOf("/") + 1);
 export function FileTree(p: { ws: Workspace; marks: Map<string, Mark> }) {
   // A new, removed or changed file changes the git status, and with it this key.
   const changes = createMemo(() => [...p.marks.keys()].join("\n"));
-  const [list, { refetch }] = createResource(
+  const [list, { refetch }] = safeResource(
     () => p.ws.path,
     (path) => getJSON<Listing>(`/api/files?path=${encodeURIComponent(path)}`),
   );
@@ -261,7 +261,7 @@ const scrolls = new Map<string, number>();
 /** A file of the checkout, to read and ask Claude about. It fills a workspace's file tab. */
 export function FilePane(p: { target: DiffTarget; changed: boolean; onClose: () => void }) {
   const file = () => p.target.file!;
-  const [content, { refetch }] = createResource(
+  const [content, { refetch }] = safeResource(
     () => p.target,
     (d) => getJSON<Content>(`/api/file?path=${encodeURIComponent(d.path)}&file=${encodeURIComponent(d.file!)}`),
   );

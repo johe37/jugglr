@@ -1,10 +1,10 @@
-import { For, Match, Show, Switch, createEffect, createMemo, createResource, createSignal, on, onCleanup, type JSX } from "solid-js";
+import { For, Match, Show, Switch, createEffect, createMemo, createSignal, on, onCleanup, type JSX } from "solid-js";
 import { getJSON, type Job, type Mr, type PipelineRun } from "../api";
 import { ansiToHtml } from "../ansi";
 import { needChain, needEdges, type NeedsJob } from "../needs";
 import { pipelineNeeds, setPipelineNeeds } from "../settings";
 import { act, agentLabel, isBusy } from "../store";
-import { cls } from "../util";
+import { cls, safeResource } from "../util";
 import { Check, External, Needs, Play, Refresh, Juggle, Stop, X } from "./icons";
 import { askClaude } from "./MrReview";
 import { Badge, Button, IconButton, Spinner, SectionTitle, Ago } from "./ui";
@@ -313,7 +313,7 @@ export function JobLog(p: { job: Job; url: string; every: number; truncated: str
     const t = setInterval(() => setTick((n) => n + 1), p.every);
     onCleanup(() => clearInterval(t));
   });
-  const [log] = createResource(
+  const [log] = safeResource(
     () => [p.url, p.job.id, p.job.status, tick()] as const,
     async ([url, id]) => ({ id, ...(await getJSON<{ log: string; truncated: boolean }>(url)) }),
   );
@@ -423,7 +423,7 @@ export function Pipeline(p: { mr: Mr }) {
 
   // Poll while something runs; otherwise now and then, for pipelines started elsewhere.
   const [tick, setTick] = createSignal(0);
-  const [list, { refetch }] = createResource(
+  const [list, { refetch }] = safeResource(
     () => [p.mr.key, p.mr.pipeline_url, p.mr.pipeline, tick()] as const,
     ([key]) => getJSON<{ pipelines: PipelineRun[] }>(`/api/mr/pipelines?mr=${encodeURIComponent(key)}`).then((r) => ({ key, pipelines: r.pipelines })),
   );
@@ -436,7 +436,7 @@ export function Pipeline(p: { mr: Mr }) {
 
   const shown = () => pipelines().find((x) => x.id === shownId());
   const earlier = () => pipelines().filter((x) => x.id !== headId());
-  const [oldJobs] = createResource(
+  const [oldJobs] = safeResource(
     () => (older() ? ([p.mr.key, pipeId()!, shown()?.status, live(shown()?.status ?? "") ? tick() : 0] as const) : null),
     async ([key, id]) => ({ id, ...(await getJSON<{ jobs: Job[] }>(`/api/mr/pipeline?mr=${encodeURIComponent(key)}&id=${id}`)) }),
   );

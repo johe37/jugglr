@@ -1,8 +1,8 @@
-import { For, Show, createMemo, createResource, createRoot, createSignal, onMount, type Accessor } from "solid-js";
+import { For, Show, createMemo, createRoot, createSignal, onMount, type Accessor } from "solid-js";
 import { getJSON, type PastSession, type Workspace } from "../api";
 import { setAgentsView, setPanelTab, showPanel, togglePanel } from "../layout";
 import { act, agentRoute, go, isBusy, openDiff, route, state, type DiffTarget } from "../store";
-import { cls, fuzzyWords, modelName } from "../util";
+import { cls, fuzzyWords, modelName, safeResource } from "../util";
 import { PastConversation } from "./Conversation";
 import { Branch, Copy, History, Play, Refresh, Search, X } from "./icons";
 import { Ago, Button, IconButton, Spinner, StatusDot } from "./ui";
@@ -17,7 +17,7 @@ function sessionsOf(path: string): List {
   let l = lists.get(path);
   if (!l) {
     l = createRoot(() => {
-      const [r, { refetch }] = createResource(() => getJSON<{ sessions: PastSession[] }>(`/api/sessions?path=${encodeURIComponent(path)}`).then((x) => x.sessions));
+      const [r, { refetch }] = safeResource(() => getJSON<{ sessions: PastSession[] }>(`/api/sessions?path=${encodeURIComponent(path)}`).then((x) => x.sessions));
       return { data: () => r.latest, error: () => r.error, loading: () => r.loading, reload: () => void refetch() };
     });
     lists.set(path, l);

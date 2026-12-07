@@ -1,8 +1,8 @@
-import { For, Show, createEffect, createMemo, createResource, createSignal } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal } from "solid-js";
 import { getJSON, type Agent, type Commit, type LineOp, type Win } from "../api";
 import { language } from "../highlight";
 import { act, agentLabel, agentRoute, ask as confirm, diffId, diffView, editorsOf, go, isBusy, goWhenShown, pinDiff, returnTo, setDiffView, setDraft, state, viewOf, toast, type DiffTarget } from "../store";
-import { alive, cls } from "../util";
+import { alive, cls, safeResource } from "../util";
 import { parseUnified, type DiffFile } from "./Diff";
 import { Code, FileDiff, Minus, Plus, Refresh, Juggle, Undo, X } from "./icons";
 import { highlightFile, linesLabel, split, toggleSplit, workspaceAgent } from "./MrReview";
@@ -251,7 +251,7 @@ function FileSection(p: {
 /** A diff to read and ask Claude about. It fills its parent: a workspace's diff tab, or the modal. */
 export function DiffPane(p: { target: DiffTarget; onClose: () => void }) {
   const commit = () => p.target.commit ?? null;
-  const [diff, { refetch }] = createResource(
+  const [diff, { refetch }] = safeResource(
     () => p.target,
     async (d) => {
       const q = (d.commit ? `&commit=${d.commit.sha}` : "") + (d.file ? `&file=${encodeURIComponent(d.file)}` : "") + (d.stage ? `&stage=${d.stage}` : "");

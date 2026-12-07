@@ -1,7 +1,7 @@
-import { For, Show, createEffect, createSignal, on, onCleanup, splitProps, type JSX } from "solid-js";
+import { ErrorBoundary, For, Show, createEffect, createSignal, on, onCleanup, splitProps, type JSX } from "solid-js";
 import { Dynamic, Portal } from "solid-js/web";
 import type { Status, Win } from "../api";
-import { STATUS, age, cls, keyParts, keyText, tokens } from "../util";
+import { STATUS, age, cls, errorText, keyParts, keyText, tokens } from "../util";
 import { now } from "../store";
 import type { Resizable } from "../layout";
 import { Bot, Chevron, ChevronDown, Code, Terminal } from "./icons";
@@ -517,5 +517,27 @@ export function PageSection(p: { icon: JSX.Element; title: string; hint: string;
       </header>
       {p.children}
     </section>
+  );
+}
+
+/** Keeps an error in one part, such as one that needs glci or glab, from taking down the whole view. */
+export function Guard(p: { what: string; children: JSX.Element }) {
+  return (
+    <ErrorBoundary
+      fallback={(err, reset) => {
+        console.error(err);
+        return (
+          <div class="m-3 flex flex-col gap-2 rounded-lg border border-danger/30 bg-danger-soft px-3 py-2 text-sm text-danger">
+            <div class="font-medium">{p.what} broke.</div>
+            <pre class="max-h-40 overflow-auto whitespace-pre-wrap font-mono text-xs">{err instanceof Error ? err.message : errorText(err)}</pre>
+            <Button size="sm" variant="ghost" class="self-start" onClick={reset}>
+              Try again
+            </Button>
+          </div>
+        );
+      }}
+    >
+      {p.children}
+    </ErrorBoundary>
   );
 }

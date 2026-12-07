@@ -1,7 +1,7 @@
-import { For, Show, createResource, createSignal } from "solid-js";
+import { For, Show, createSignal } from "solid-js";
 import { getJSON, type Workspace } from "../api";
 import { act, go, isBusy, tilde } from "../store";
-import { cls } from "../util";
+import { cls, safeResource } from "../util";
 import { ChevronDown, Code, Refresh } from "./icons";
 import { Button, IconButton } from "./ui";
 
@@ -9,7 +9,7 @@ type MemoryFile = { path: string; scope: string; exists: boolean; conditional: b
 
 /** The CLAUDE.md, AGENTS.md and rule files Claude Code loads in the workspace, in load order, to read and edit. */
 export function MemoryPanel(p: { ws: Workspace }) {
-  const [list, { refetch }] = createResource(
+  const [list, { refetch }] = safeResource(
     () => p.ws.path,
     (path) => getJSON<{ files: MemoryFile[] }>(`/api/memory?path=${encodeURIComponent(path)}`),
   );

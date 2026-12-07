@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createMemo, createResource, createSignal, on, type JSX } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal, on, type JSX } from "solid-js";
 import { getJSON } from "../api";
 import {
   act,
@@ -27,7 +27,7 @@ import {
 import { saveScope } from "../settings";
 import { CHOICES, choiceLabel } from "../themes";
 import { allMrs } from "../gitlab";
-import { STATUS, alive, basename, cls, fuzzy, fuzzyWords, keyText } from "../util";
+import { STATUS, alive, basename, cls, fuzzy, fuzzyWords, keyText, safeResource } from "../util";
 import { Bell, Bot, Chart, Cog, Chat, Columns, Undo, Folder, Git, History, Keyboard, Layers, Maximize, PanelLeft, PanelRight, Refresh, Search, Juggle, Sun, Terminal } from "./icons";
 import { showAgentHistory } from "./AgentHistory";
 import { Kbd, StatusDot, SectionTitle } from "./ui";
@@ -80,7 +80,7 @@ export function Palette() {
   const [sel, setSel] = createSignal(0);
   let input!: HTMLInputElement;
   let list!: HTMLDivElement;
-  const [dirs] = createResource(
+  const [dirs] = safeResource(
     () => (paletteOpen() ? dirsVersion() + 1 : false),
     () => getJSON<Dirs>("/api/dirs").catch(() => null),
   );

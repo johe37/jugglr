@@ -1,7 +1,7 @@
-import { Index, Match, Show, Switch, createEffect, createMemo, createResource, createSignal, on, onCleanup, type JSX } from "solid-js";
+import { Index, Match, Show, Switch, createEffect, createMemo, createSignal, on, onCleanup, type JSX } from "solid-js";
 import { getJSON, type Agent, type ConversationItem } from "../api";
 import { act, ask, forgetSent, isBusy, oneLine, sent, tilde } from "../store";
-import { MODELS, basename, cls, modelName, toolLine } from "../util";
+import { MODELS, basename, cls, modelName, toolLine, safeResource } from "../util";
 import { EditView, TurnChanges, change, isEdit, keep, type Change, type Owner, type Tool } from "./ChatEdits";
 import { Check, ChevronDown, Layers, Juggle, Stop, Trash, Wrench, X } from "./icons";
 import { Markdown } from "./Markdown";
@@ -192,7 +192,7 @@ export function Conversation(p: { agent: Agent; action?: (text: string) => JSX.E
   );
   onCleanup(() => clearTimeout(timer));
   let last: (Conv & { key: string }) | undefined;
-  const [conv] = createResource(
+  const [conv] = safeResource(
     () => [a().key, tick()] as const,
     async ([key]) => {
       const prev = last?.key === key ? last : undefined;
@@ -422,7 +422,7 @@ function planOf(items: ConversationItem[]) {
 
 /** An earlier session, read only. */
 export function PastConversation(p: { owner: Owner; path: string; session: string }) {
-  const [conv] = createResource(
+  const [conv] = safeResource(
     () => [p.path, p.session] as const,
     ([path, session]) => getJSON<Conv>(`/api/conversation?path=${encodeURIComponent(path)}&session=${encodeURIComponent(session)}`),
   );

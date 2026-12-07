@@ -1,7 +1,7 @@
-import { For, Show, createEffect, createMemo, createResource, createSignal, on } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal, on } from "solid-js";
 import { getJSON } from "../api";
 import { act, agentLabel, composer, go, goWhenShown, isBusy, route, setComposer, state, toast } from "../store";
-import { basename, cls, fuzzyWords } from "../util";
+import { basename, cls, fuzzyWords, safeResource } from "../util";
 import { Chat, Folder, Git, Juggle } from "./icons";
 import { Button, Kbd } from "./ui";
 
@@ -17,7 +17,7 @@ export function NewAgent() {
   /** What is typed in the place field; empty until you type, so the list starts with the usual places. */
   const [typed, setTyped] = createSignal("");
   const [sel, setSel] = createSignal(0);
-  const [dirs] = createResource(() => !!composer(), () => getJSON<Dirs>("/api/dirs"));
+  const [dirs] = safeResource(() => !!composer(), () => getJSON<Dirs>("/api/dirs"));
   let promptEl!: HTMLTextAreaElement;
   let pathEl!: HTMLInputElement;
 

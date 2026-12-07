@@ -15,7 +15,7 @@ import { questionsOf } from "../questions";
 import { AgentHistory, SessionPane, showAgentHistory } from "./AgentHistory";
 import { LocalPipelines, PipelinePane, RunPane, showPipelines } from "./LocalPipelines";
 import { Archive, ArrowDown, ArrowUp, Bot, Check, ChevronDown, Hand, Done, History, More, Branch, Chat, External, File, Layers, Maximize, Minimize, Minus, Pipeline, Plus, Refresh, Rename, Terminal as TermIcon, Trash, Undo, X } from "./icons";
-import { Badge, Button, Edge, Empty, IconButton, MenuButton, RailBadge, RailMark, Spinner, railItem, StatusPill, WindowIcon, kindIcon, SectionTitle, Resizer, type MenuItem } from "./ui";
+import { Badge, Button, Edge, Empty, Guard, IconButton, MenuButton, RailBadge, RailMark, Spinner, railItem, StatusPill, WindowIcon, kindIcon, SectionTitle, Resizer, type MenuItem } from "./ui";
 import { agentsView, setAgentsView, focus, groupOf, movePanelTab, panelTab, panelTabs, panelWidth, setPanelTab, showTree, splitWith, type PanelTab, showPanel, toggleFocus, togglePanel } from "../layout";
 import { type Edge as Side, type Node } from "../splits";
 import { panelTabHidden, setLastAgentView, tabsMode, togglePanelTabHidden } from "../settings";
@@ -523,7 +523,9 @@ function SidePanel(p: { ws: Workspace }) {
       <Resizer size={panelWidth} side="left" label="Side panel width" />
       <div class="flex min-h-0 flex-1 flex-col overflow-y-auto">
         <Show when={current() === "ci"}>
-          <LocalPipelines ws={p.ws} />
+          <Guard what="Local pipelines">
+            <LocalPipelines ws={p.ws} />
+          </Guard>
         </Show>
         <Show when={current() === "files"}>
           <FileTree ws={p.ws} marks={marks()} />
@@ -891,10 +893,14 @@ export function WorkspaceView(p: { name: string; window: string | null }) {
         <SessionPane target={d} onClose={close} />
       </Match>
       <Match when={d.kind === "pipeline"}>
-        <PipelinePane target={d} onClose={close} />
+        <Guard what="The pipeline">
+          <PipelinePane target={d} onClose={close} />
+        </Guard>
       </Match>
       <Match when={d.kind === "run"}>
-        <RunPane target={d} onClose={close} />
+        <Guard what="The pipeline form">
+          <RunPane target={d} onClose={close} />
+        </Guard>
       </Match>
     </Switch>
   );

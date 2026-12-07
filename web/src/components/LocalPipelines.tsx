@@ -1,8 +1,8 @@
-import { For, Index, Match, Show, Switch, createEffect, createMemo, createResource, createRoot, createSignal, on, onCleanup, type Accessor } from "solid-js";
+import { For, Index, Match, Show, Switch, createEffect, createMemo, createRoot, createSignal, on, onCleanup, type Accessor } from "solid-js";
 import { getJSON, type CiJob, type CiOptions, type CiPipeline, type Workspace } from "../api";
 import { setPanelTab, showPanel, togglePanel } from "../layout";
 import { act, agentLabel, agentRoute, go, isBusy, openDiff, route, setComposer, setDraft, state, type DiffTarget } from "../store";
-import { cls } from "../util";
+import { cls, safeResource } from "../util";
 import { Branch, Download, Juggle, Pipeline, Play, Plus, Refresh, Stop, Trash, X } from "./icons";
 import { JobLog, JobMark, Stages, Summary, duration, live, pillButton } from "./MrPipeline";
 import { Ago, Badge, Button, IconButton, SectionTitle, Spinner } from "./ui";
@@ -21,7 +21,7 @@ function pipelinesOf(ws: string): List {
   let l = lists.get(ws);
   if (!l) {
     l = createRoot(() => {
-      const [r, { refetch }] = createResource(() => getJSON<{ pipelines: CiPipeline[] }>(`/api/ci/pipelines?${q(ws)}`).then((x) => x.pipelines));
+      const [r, { refetch }] = safeResource(() => getJSON<{ pipelines: CiPipeline[] }>(`/api/ci/pipelines?${q(ws)}`).then((x) => x.pipelines));
       return { data: () => r.latest, error: () => r.error, loading: () => r.loading, reload: () => void refetch() };
     });
     lists.set(ws, l);
@@ -76,7 +76,7 @@ const notInstalled = (e: unknown) => e instanceof Error && e.message.startsWith(
 
 /** glci doctor's checks, to see why pipelines do not start. */
 function Doctor(p: { ws: Workspace; onClose: () => void }) {
-  const [r] = createResource(() => getJSON<{ ok: boolean; checks: { name: string; status: string; detail: string; hints?: string[] }[] }>(`/api/ci/doctor?${q(p.ws.name)}`));
+  const [r] = safeResource(() => getJSON<{ ok: boolean; checks: { name: string; status: string; detail: string; hints?: string[] }[] }>(`/api/ci/doctor?${q(p.ws.name)}`));
   return (
     <div class="mb-3 rounded-xl border border-line bg-raised p-3 text-sm">
       <div class="mb-2 flex items-center gap-2">
@@ -109,7 +109,7 @@ function Doctor(p: { ws: Workspace; onClose: () => void }) {
 
 /** glci lint's verdict on the CI config as it is on disk. */
 function Lint(p: { ws: Workspace; onClose: () => void }) {
-  const [r, { refetch }] = createResource(() => getJSON<{ valid: boolean; lines: string[]; notes: string[] }>(`/api/ci/lint?${q(p.ws.name)}`));
+  const [r, { refetch }] = safeResource(() => getJSON<{ valid: boolean; lines: string[]; notes: string[] }>(`/api/ci/lint?${q(p.ws.name)}`));
   return (
     <div class="mb-3 rounded-xl border border-line bg-raised p-3 text-sm">
       <div class="mb-2 flex items-center gap-2">
@@ -314,7 +314,7 @@ const failurePrompt = (p: CiPipeline, j: CiJob) =>
   `Read its log with \`glci log ${p.id} ${j.name}\`, find the cause and fix it. Then check the fix with \`glci run ${j.name}\`${p.context ? ` --context ${p.context}` : ""}. `;
 
 function Artifacts(p: { ws: string; id: number; job: string }) {
-  const [r] = createResource(() => [p.id, p.job] as const, ([id, job]) => getJSON<{ files: string }>(`/api/ci/artifacts?${q(p.ws, { id, job })}`));
+  const [r] = safeResource(() => [p.id, p.job] as const, ([id, job]) => getJSON<{ files: string }>(`/api/ci/artifacts?${q(p.ws, { id, job })}`));
   return (
     <div class="border-b border-line bg-raised px-4 py-2 text-sm">
       <Switch>
@@ -344,7 +344,7 @@ export function PipelinePane(p: { target: DiffTarget; onClose: () => void }) {
   const ws = () => state.workspaces.find((w) => w.name === p.target.workspace);
   const id = () => p.target.pipeline!;
   const [tick, setTick] = createSignal(0);
-  const [r, { refetch }] = createResource(
+  const [r, { refetch }] = safeResource(
     () => [p.target.workspace, id(), tick()] as const,
     async ([w, pid]) => ({ pid, ...(await getJSON<CiPipeline & { jobs: CiJob[]; file: string | null }>(`/api/ci/pipeline?${q(w, { id: pid })}`)) }),
   );
@@ -575,7 +575,7 @@ function Pairs(p: { title: string; hint: string; rows: [string, string][]; set: 
 /** The form that starts a local pipeline, as GitLab's Run pipeline page, with the jobs it would have. */
 export function RunPane(p: { target: DiffTarget; onClose: () => void }) {
   const ws = () => state.workspaces.find((w) => w.name === p.target.workspace);
-  const [presets] = createResource(() => p.target.workspace, (w) => getJSON<Presets>(`/api/ci/presets?${q(w)}`));
+  const [presets] = safeResource(() => p.target.workspace, (w) => getJSON<Presets>(`/api/ci/presets?${q(w)}`));
   const draft = drafts()[p.target.workspace] ?? {};
   setDrafts(({ [p.target.workspace]: _, ...rest }) => rest);
 
@@ -638,7 +638,7 @@ export function RunPane(p: { target: DiffTarget; onClose: () => void }) {
       onCleanup(() => clearTimeout(t));
     }),
   );
-  const [preview] = createResource(planned, async (o) => {
+  const [preview] = safeResource(planned, async (o) => {
     const r = await fetch("/api/ci/preview", {
       method: "POST",
       headers: { "content-type": "application/json", "x-jugglr": "1" },
