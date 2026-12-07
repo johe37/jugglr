@@ -28,7 +28,7 @@ import { saveScope } from "../settings";
 import { CHOICES, choiceLabel } from "../themes";
 import { active } from "../plugins";
 import { STATUS, alive, basename, cls, fuzzy, fuzzyWords, keyText, safeResource } from "../util";
-import { Bell, Bot, Chart, Cog, Chat, Columns, Undo, Folder, Git, History, Keyboard, Layers, Maximize, PanelLeft, PanelRight, Puzzle, Refresh, Search, Juggle, Sun, Terminal } from "./icons";
+import { Bell, Bot, Chart, Cog, Chat, Columns, Undo, Folder, Git, Globe, History, Keyboard, Layers, Maximize, PanelLeft, PanelRight, Puzzle, Refresh, Search, Juggle, Sun, Terminal } from "./icons";
 import { showAgentHistory } from "./AgentHistory";
 import { Kbd, StatusDot, SectionTitle } from "./ui";
 import { focus, paneCommands, showNav, showPanel, toggleFocus, toggleNav, togglePanel } from "../layout";
@@ -169,6 +169,7 @@ export function Palette() {
           ]
         : []),
       { id: "go-agents", group: "Go to", title: "Agents", icon: <Bot size={15} />, run: () => (close(), go({ view: "agents" })) },
+      { id: "go-servers", group: "Go to", title: "Dev servers", icon: <Globe size={15} />, keywords: "ports localhost web server", run: () => (close(), go({ view: "servers" })) },
       { id: "go-insights", group: "Go to", title: "Insights", icon: <Chart size={15} />, keywords: "tokens usage cost limits metrics activity", run: () => (close(), go({ view: "insights" })) },
       { id: "go-plugins", group: "Go to", title: "Plugins", icon: <Puzzle size={15} />, keywords: "gitlab glci extensions integrations", run: () => (close(), go({ view: "plugins" })) },
       ...state.workspaces.map((w) => ({

@@ -183,16 +183,16 @@ function listSetting<T extends string>(key: string, configKey: string, items: re
 }
 
 // Built-in plugins, by id; see plugins/index.ts. Off until the user turns them on. The hub reads it too.
-export const PLUGIN_IDS = ["gitlab", "glci"] as const;
+export const PLUGIN_IDS = ["gitlab", "github", "glci"] as const;
 export const [pluginOn, togglePluginOn] = listSetting("plugins", "plugins", PLUGIN_IDS, false, "", true);
 
-export const PANEL_TAB_IDS = ["agents", "files", "git", "review", "ci"] as const;
+export const PANEL_TAB_IDS = ["agents", "files", "git", "servers", "review", "pr", "ci"] as const;
 export const [panelTabHidden, togglePanelTabHidden, panelTabsHiddenMeta] = listSetting("panel-tabs-hidden", "panel_tabs_hidden", PANEL_TAB_IDS, true);
 export type TabLabels = "auto" | "labels" | "icons";
 // No longer used, as the side panel tabs are icons in a rail now. Kept so an older config.toml does not warn.
 export const [panelTabLabels, setPanelTabLabels, panelTabLabelsMeta] = setting<TabLabels>("panel-tab-labels", "panel_tab_labels", "auto", oneOf("auto", "labels", "icons"), quoted("auto", "labels", "icons"));
 
-export const SIDEBAR_ITEMS = ["new", "workspaces", "agents", "insights", "gitlab", "shortcuts"] as const;
+export const SIDEBAR_ITEMS = ["new", "workspaces", "agents", "servers", "insights", "gitlab", "github", "shortcuts"] as const;
 export type SidebarItem = (typeof SIDEBAR_ITEMS)[number];
 export const [sidebarHidden, toggleSidebarHidden, sidebarHiddenMeta] = listSetting("sidebar-hidden", "sidebar_hidden", SIDEBAR_ITEMS, false, "agents");
 export type SidebarNav = "list" | "icons";

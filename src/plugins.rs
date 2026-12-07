@@ -6,7 +6,7 @@ use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 /// Plugin id, the tool it needs, and the arguments that print the tool's version.
-const PLUGINS: [(&str, &str, &[&str]); 2] = [("gitlab", "glab", &["--version"]), ("glci", "glci", &["version"])];
+const PLUGINS: [(&str, &str, &[&str]); 3] = [("gitlab", "glab", &["--version"]), ("github", "gh", &["--version"]), ("glci", "glci", &["version"])];
 
 /// The `plugins` key of config.toml's `[web]` table: a comma-separated list of the plugins that are on.
 pub fn on(id: &str) -> bool {

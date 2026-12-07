@@ -267,6 +267,12 @@ export interface Workspace {
   mr: Mr | null;
   /** Set when the repo has a .gitlab-ci.yml to run locally with glci. */
   ci: { root: string; latest: { id: number; status: string } | null } | null;
+  /** The code host of the push remote; repo is owner/name on GitHub. */
+  forge: { kind: "github" | "gitlab"; repo: string | null } | null;
+  /** The branch's pull request, while the GitHub plugin is on. */
+  pr: GithubPr | null;
+  /** Ports that processes running in the workspace listen on. */
+  servers: DevServer[];
   windows: Win[];
   /** Spent in the workspace's checkout since the hour it opened; null while the hub reads the transcripts the first time. */
   tokens: Tokens | null;
@@ -351,6 +357,50 @@ export interface UsageWindow {
   tokens: Tokens | null;
 }
 
+export interface DevServer {
+  port: number;
+  pid: number;
+  name: string;
+  /** Listens on loopback only, so only a browser on the hub's machine reaches it. */
+  local: boolean;
+}
+
+export interface GithubCheck {
+  name: string;
+  /** In GitLab's words: success, failed, running, pending, skipped, canceled. */
+  status: string;
+  url: string | null;
+}
+
+export interface GithubPr {
+  number: number;
+  title: string;
+  url: string;
+  state: string;
+  draft: boolean;
+  author: string;
+  /** APPROVED, CHANGES_REQUESTED or REVIEW_REQUIRED. */
+  review: string | null;
+  mergeable: string | null;
+  comments: number;
+  /** All checks as one status. */
+  status: string | null;
+  checks: GithubCheck[];
+}
+
+/** A pull request or issue from a search on GitHub. */
+export interface GithubItem {
+  key: string;
+  number: number;
+  title: string;
+  url: string;
+  repo: string;
+  author: string;
+  draft: boolean;
+  updated: string;
+  labels: string[];
+}
+
 export interface PluginState {
   on: boolean;
   tool: string;
@@ -381,7 +431,11 @@ export interface State {
     todos: Todo[];
   };
   /** Plugin id → whether it is on in config.toml, and the state of the tool it needs. */
+  /** Every dev server of the user, with the workspace it runs in. */
+  servers: (DevServer & { dir: string; workspace: string | null })[];
   plugins: Record<string, PluginState>;
+  /** Set while the GitHub plugin is on. */
+  github: { loading: boolean; errors: [string, string][]; reviews: GithubItem[]; authored: GithubItem[]; issues: GithubItem[] } | null;
   closed: ClosedWorkspace[];
   chat_dir: string;
   /** The theme from config.toml, used when this browser has not picked one. */
@@ -459,6 +513,7 @@ export type Action =
   | { type: "discard"; workspace: string; files: string[] }
   | { type: "change_lines"; workspace: string; file: string; op: LineOp; old: number[]; new: number[] }
   | { type: "gitlab_refresh" }
+  | { type: "github_refresh" }
   | { type: "todo_done"; id?: number }
   | { type: "mr_note"; mr: string; body: string; position?: Record<string, unknown>; draft: boolean }
   | { type: "draft_edit"; mr: string; id: number; body: string }

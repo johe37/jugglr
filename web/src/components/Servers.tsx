@@ -1,0 +1,96 @@
+import { For, Show } from "solid-js";
+import type { DevServer, Workspace } from "../api";
+import { go, state } from "../store";
+import { cls } from "../util";
+import { External, Globe, Workspaces } from "./icons";
+import { Empty } from "./ui";
+
+/** The browser runs on the hub's machine, so a server that listens on loopback only is reachable. */
+const sameMachine = () => ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
+const urlOf = (s: DevServer) => `http://${location.hostname}:${s.port}`;
+
+function ServerRow(p: { server: DevServer; dir?: string }) {
+  const s = p.server;
+  const reachable = () => !s.local || sameMachine();
+  return (
+    <li>
+      <a
+        href={reachable() ? urlOf(s) : undefined}
+        target="_blank"
+        rel="noopener"
+        class={cls("group flex items-center gap-2.5 rounded-md px-2 py-1.5", reachable() && "hover:bg-hover")}
+        title={reachable() ? `Open ${urlOf(s)}` : "Listens on localhost only, so a browser on another machine cannot reach it"}
+      >
+        <Globe size={14} class="shrink-0 text-idle" />
+        <span class="font-mono text-sm text-fg">:{s.port}</span>
+        <span class="min-w-0 flex-1 truncate text-sm text-fg-3">
+          {s.name} · {s.pid}
+          <Show when={p.dir}> · {p.dir}</Show>
+        </span>
+        <Show when={reachable()} fallback={<span class="shrink-0 text-xs text-fg-3">localhost only</span>}>
+          <External size={13} class="shrink-0 text-fg-3 opacity-0 group-hover:opacity-100" />
+        </Show>
+      </a>
+    </li>
+  );
+}
+
+/** The ports that processes in the workspace listen on, such as a dev server started in one of its terminals. */
+export function ServersPanel(p: { ws: Workspace }) {
+  return (
+    <Show
+      when={p.ws.servers.length}
+      fallback={
+        <Empty icon={<Globe size={22} />} title="No dev servers" class="p-6">
+          A server started in this workspace shows here, with a link to open it.
+        </Empty>
+      }
+    >
+      <ul class="flex flex-col p-2">
+        <For each={p.ws.servers}>{(s) => <ServerRow server={s} />}</For>
+      </ul>
+    </Show>
+  );
+}
+
+/** Every dev server, by the workspace it runs in. */
+export function ServersView() {
+  const groups = () => {
+    const by = new Map<string | null, typeof state.servers>();
+    for (const s of state.servers) by.set(s.workspace, [...(by.get(s.workspace) ?? []), s]);
+    // Workspaces first, by name; servers outside any workspace last.
+    return [...by.entries()].sort(([a], [b]) => (a === null ? 1 : b === null ? -1 : a.localeCompare(b)));
+  };
+  return (
+    <div class="mx-auto w-full max-w-4xl px-4 pb-24 pt-6 sm:px-8">
+      <header class="mb-6">
+        <h1 class="text-xl font-semibold tracking-[-0.02em] text-fg">Dev servers</h1>
+        <p class="mt-0.5 text-fg-2">The ports your processes listen on, by the workspace they run in.</p>
+      </header>
+      <Show when={state.servers.length} fallback={<Empty icon={<Globe size={22} />} title="No dev servers" class="mt-16">A server you start shows here, with a link to open it.</Empty>}>
+        <div class="flex flex-col gap-4">
+          <For each={groups()}>
+            {([name, list]) => (
+              <section class="rounded-xl border border-line bg-panel p-2">
+                <Show
+                  when={name}
+                  fallback={<div class="px-2 py-1.5 text-sm font-medium text-fg-3">Outside any workspace</div>}
+                >
+                  {(n) => (
+                    <button type="button" class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-base font-medium text-fg hover:bg-hover" onClick={() => go({ view: "workspace", name: n(), window: null })}>
+                      <Workspaces size={14} class="text-fg-3" />
+                      {n()}
+                    </button>
+                  )}
+                </Show>
+                <ul class="flex flex-col">
+                  <For each={list}>{(s) => <ServerRow server={s} dir={name ? undefined : s.dir} />}</For>
+                </ul>
+              </section>
+            )}
+          </For>
+        </div>
+      </Show>
+    </div>
+  );
+}

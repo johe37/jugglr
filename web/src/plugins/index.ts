@@ -1,12 +1,13 @@
 import type { PluginState, Workspace } from "../api";
 import { pluginOn, type PLUGIN_IDS } from "../settings";
 import { state } from "../store";
+import { github } from "./github";
 import { gitlab } from "./gitlab";
 import { glci } from "./glci";
 import type { Plugin } from "./types";
 
 /** The plugins built into the app. A new one is one line here, and one in PLUGIN_IDS and the hub's plugins.rs. */
-export const PLUGINS: Plugin[] = [gitlab, glci];
+export const PLUGINS: Plugin[] = [gitlab, github, glci];
 
 export const isOn = (p: Plugin) => pluginOn(p.id as (typeof PLUGIN_IDS)[number]);
 export const toolOf = (p: Plugin): PluginState | undefined => state.plugins?.[p.id];

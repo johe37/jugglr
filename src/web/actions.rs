@@ -132,6 +132,7 @@ pub enum Action {
     /// old for removed lines, new for added lines.
     ChangeLines { workspace: String, file: String, op: LineOp, old: Vec<u32>, new: Vec<u32> },
     GitlabRefresh,
+    GithubRefresh,
     /// Mark one To-Do done, or all of them without an id.
     TodoDone { id: Option<u64> },
     /// A comment on an MR, on a diff line with a GitLab position. A draft waits for FinishReview.
@@ -1073,6 +1074,10 @@ pub fn run(hub: &Hub, action: Action) -> Result<Done, String> {
                 let _ = hub.cmd.lock().unwrap().send(Cmd::ForgetMr(p));
             }
             Ok(said("Refreshing GitLab"))
+        }
+        Action::GithubRefresh => {
+            crate::github::refresh();
+            Ok(said("Refreshing GitHub"))
         }
         Action::TodoDone { id } => {
             crate::gitlab::todo_done(id)?;

@@ -35,6 +35,7 @@ import {
 import { docked, focus, hasSidebar, navWidth, peek, setPeek, showNav, toggleFocus, toggleNav, workspaceRoute } from "./layout";
 import { atLeastMd, chordMod, cls, errorText } from "./util";
 
+const ServersView = lazy(() => import("./components/Servers").then((m) => ({ default: m.ServersView })));
 const Plugins = lazy(() => import("./components/Plugins").then((m) => ({ default: m.Plugins })));
 const Insights = lazy(() => import("./components/Insights").then((m) => ({ default: m.Insights })));
 
@@ -116,6 +117,7 @@ export function App() {
       pendingG = 0;
       if (k === "a") go({ view: "agents" });
       else if (k === "i") go({ view: "insights" });
+      else if (k === "s") go({ view: "servers" });
       else {
         const x = railItems().find((r) => r.gKey === k);
         if (!x) return;
@@ -274,11 +276,14 @@ export function App() {
             <Match when={route().view === "insights"}>
               <Insights />
             </Match>
+            <Match when={route().view === "servers"}>
+              <ServersView />
+            </Match>
             <Match when={route().view === "plugins"}>
               <Plugins />
             </Match>
-            <Match when={route().view === "gitlab"}>
-              <Empty icon={<Puzzle size={22} />} title="The GitLab plugin is off" class="mt-24">
+            <Match when={route().view === "gitlab" || route().view === "github"}>
+              <Empty icon={<Puzzle size={22} />} title={`The ${route().view === "github" ? "GitHub" : "GitLab"} plugin is off`} class="mt-24">
                 <Button variant="primary" onClick={() => go({ view: "plugins" })}>
                   Open Plugins
                 </Button>

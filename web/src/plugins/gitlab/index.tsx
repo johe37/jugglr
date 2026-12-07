@@ -37,7 +37,7 @@ export const gitlab: Plugin = {
       id: "review",
       label: "Review",
       icon: Gitlab,
-      available: (ws) => !!ws.mr || !!ws.git?.remotes.length,
+      available: (ws) => !!ws.mr || ws.forge?.kind === "gitlab",
       missing: "no remote",
       badge: (p) => <RailBadge count={p.ws.mr?.threads.length} tone="waiting" />,
       view: ReviewPanel,

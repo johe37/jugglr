@@ -20,6 +20,8 @@ pub struct GitStatus {
     /// Like origin/main; a branch made from origin/main tracks it until its first push.
     pub upstream: Option<String>,
     pub remotes: Vec<String>,
+    /// The fetch URL of each remote, in the order of remotes.
+    pub remote_urls: Vec<String>,
     pub added: u32,
     pub removed: u32,
     /// (XY status code or ??, path)
@@ -165,6 +167,12 @@ fn parse_status(out: &str) -> GitStatus {
 }
 
 impl GitStatus {
+    /// The URL of the push remote, else of the first remote.
+    pub fn remote_url(&self) -> Option<&str> {
+        let i = self.push_remote().and_then(|r| self.remotes.iter().position(|x| x == r)).unwrap_or(0);
+        self.remote_urls.get(i).map(String::as_str)
+    }
+
     /// The remote to push to without asking: the upstream's, else the only one.
     pub fn push_remote(&self) -> Option<&str> {
         let upstream = self.upstream.as_deref().and_then(|u| self.remotes.iter().find(|r| u.starts_with(&format!("{r}/"))));
@@ -231,7 +239,14 @@ impl GitCache {
             self.store(repo, generation, &st);
             return st;
         };
-        st.remotes = self.slow(repo, "", || git(repo, &["remote"]).unwrap_or_default().lines().map(String::from).collect());
+        let remotes = self.slow(repo, "", || git(repo, &["remote", "-v"]).unwrap_or_default().lines().filter(|l| l.ends_with(" (fetch)")).map(String::from).collect());
+        for line in remotes {
+            let mut f = line.split_whitespace();
+            if let (Some(name), Some(url)) = (f.next(), f.next()) {
+                st.remotes.push(name.into());
+                st.remote_urls.push(url.into());
+            }
+        }
         let numstat = if st.dirty > 0 { git(repo, &["diff", "--numstat", "HEAD"]).unwrap_or_default() } else { String::new() };
         for line in numstat.lines() {
             let mut f = line.split('\t');

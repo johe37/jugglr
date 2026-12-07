@@ -174,7 +174,14 @@ fn running(pid: u32) -> Option<String> {
     Some(if line.chars().count() > 60 { format!("{}…", line.chars().take(60).collect::<String>()) } else { line })
 }
 
-fn workspace(ws: &Workspace, snap: &Snapshot, by_dir: &HashMap<String, &str>) -> Value {
+/// What a workspace gets from outside its git repo: its dev servers, and the other workspaces' paths that may hold some of them.
+struct Extra<'a> {
+    servers: &'a [crate::servers::Server],
+    paths: Vec<&'a str>,
+    github: bool,
+}
+
+fn workspace(ws: &Workspace, snap: &Snapshot, by_dir: &HashMap<String, &str>, x: &Extra) -> Value {
     let windows: Vec<Value> = ws
         .windows
         .iter()
@@ -193,6 +200,11 @@ fn workspace(ws: &Workspace, snap: &Snapshot, by_dir: &HashMap<String, &str>) ->
             })
         })
         .collect();
+    let forge = ws.git.as_ref().and_then(|g| g.remote_url()).map(crate::github::forge);
+    let pr = ws.git.as_ref().filter(|g| x.github && forge.as_ref().is_some_and(|f| f.0 == "github")).and_then(|g| {
+        let repos = g.remote_urls.iter().filter_map(|u| crate::github::forge(u).1).collect();
+        crate::github::pr(&ws.path, g.branch.as_deref()?, repos)
+    });
     json!({
         "key": ws.name,
         "name": ws.name,
@@ -202,6 +214,9 @@ fn workspace(ws: &Workspace, snap: &Snapshot, by_dir: &HashMap<String, &str>) ->
         "parent": ws.git.as_ref().and_then(|g| by_dir.get(g.base_dir.as_deref()?)).filter(|&&n| n != ws.name),
         "git": ws.git.as_ref().map(git),
         "mr": ws.mr.as_ref().map(|m| mr(m, Some(ws))),
+        "forge": forge.map(|(kind, repo)| json!({"kind": kind, "repo": repo})),
+        "pr": pr.map(|p| p.json()),
+        "servers": crate::servers::in_dir(x.servers, &ws.path, &x.paths).iter().map(|s| json!({"port": s.port, "pid": s.pid, "name": s.name, "local": s.local})).collect::<Vec<_>>(),
         "ci": ws.ci.as_ref().map(|c| json!({"root": c.root, "latest": c.latest.as_ref().map(|l| json!({"id": l.id, "status": l.status}))})),
         "windows": windows,
     })
@@ -262,8 +277,11 @@ pub fn state(snap: &Snapshot, cfg: &Config) -> Value {
     let usage = snap.usage.as_ref().map(|u| json!({"five_hour": window(u.five_hour, 5 * 3600), "seven_day": window(u.seven_day, 7 * 24 * 3600)}));
     // Canonical, like base_dir, since a session's path can go through a symlink such as /home.
     let by_dir = canonical_dirs(snap);
+    let servers = crate::servers::all();
+    let github = crate::plugins::on("github");
+    let extra = Extra { servers: &servers, paths: snap.workspaces.iter().map(|w| w.path.as_str()).collect(), github };
     json!({
-        "workspaces": snap.workspaces.iter().map(|w| workspace(w, snap, &by_dir)).collect::<Vec<_>>(),
+        "workspaces": snap.workspaces.iter().map(|w| workspace(w, snap, &by_dir, &extra)).collect::<Vec<_>>(),
         "agents": snap.agents.iter().map(agent).collect::<Vec<_>>(),
         // Apart from the lists above, since they change often and the page gets a whole field again on any change.
         "activity": snap.agents.iter().map(|a| (a.key.clone(), json!(activity(a)))).collect::<serde_json::Map<_, _>>(),
@@ -287,7 +305,13 @@ pub fn state(snap: &Snapshot, cfg: &Config) -> Value {
             "issues": snap.issues.iter().map(issue).collect::<Vec<_>>(),
             "todos": snap.todos.iter().map(todo).collect::<Vec<_>>(),
         },
+        // Every dev server, also those outside any workspace, for the Dev servers view.
+        "servers": servers.iter().map(|s| json!({
+            "port": s.port, "pid": s.pid, "name": s.name, "local": s.local, "dir": shorten(&s.cwd),
+            "workspace": crate::servers::owner(s, &extra.paths).and_then(|p| snap.workspaces.iter().find(|w| w.path == p)).map(|w| &w.name),
+        })).collect::<Vec<_>>(),
         "plugins": crate::plugins::state(),
+        "github": github.then(crate::github::state),
         "closed": crate::closed::list().iter().map(|c| json!({
             "key": c.id,
             "id": c.id,

@@ -14,7 +14,9 @@ const EMPTY: State = {
   usage: null,
   agent: { command: "claude", name: "claude", label: "Claude", claude: true, installed: true, known: [] },
   gitlab: { enabled: false, loading: false, errors: [], reviews: [], authored: [], assigned: [], issues: [], todos: [] },
+  servers: [],
   plugins: {},
+  github: null,
   closed: [],
   chat_dir: "~/chats",
   web_theme: readStored("config-theme") ?? "jugglr",
@@ -46,6 +48,8 @@ export type Route =
   | { view: "agents" }
   | { view: "insights" }
   | { view: "plugins" }
+  | { view: "servers" }
+  | { view: "github" }
   | { view: "gitlab"; key: string | null }
   | { view: "workspace"; name: string; window: string | null }
   | { view: "agent"; key: string }
@@ -60,6 +64,10 @@ function parse(hash: string): Route {
       return { view: "insights" };
     case "plugins":
       return { view: "plugins" };
+    case "servers":
+      return { view: "servers" };
+    case "github":
+      return { view: "github" };
     case "gitlab":
       return { view: "gitlab", key: parts.slice(1).join("/") || null };
     case "w":
@@ -85,6 +93,10 @@ export function href(r: Route): string {
       return "#/insights";
     case "plugins":
       return "#/plugins";
+    case "servers":
+      return "#/servers";
+    case "github":
+      return "#/github";
     case "gitlab":
       return r.key ? `#/gitlab/${encodeURIComponent(r.key)}` : "#/gitlab";
     case "workspace":

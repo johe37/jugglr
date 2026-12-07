@@ -480,7 +480,7 @@ export function Settings() {
                 />
               </Row>
               <Row label="Sidebar items" hint="Hidden items stay in the palette and keep their keys" meta={sidebarHiddenMeta}>
-                <Chips label="Sidebar items" items={SIDEBAR_ITEMS} labels={{ new: "New", workspaces: "Workspaces", agents: "Agents", insights: "Insights", gitlab: "GitLab", shortcuts: "Shortcuts" }} hidden={sidebarHidden} toggle={toggleSidebarHidden} />
+                <Chips label="Sidebar items" items={SIDEBAR_ITEMS} labels={{ new: "New", workspaces: "Workspaces", agents: "Agents", servers: "Dev servers", insights: "Insights", gitlab: "GitLab", github: "GitHub", shortcuts: "Shortcuts" }} hidden={sidebarHidden} toggle={toggleSidebarHidden} />
               </Row>
               <Row label="Sidebar views" hint="Agents, Insights and GitLab as a list or a row of icons in the menu on narrow screens" meta={sidebarNavMeta}>
                 <Segmented
@@ -494,7 +494,7 @@ export function Settings() {
                 />
               </Row>
               <Row label="Side panel tabs" hint="Pipelines shows only where there is a CI config" meta={panelTabsHiddenMeta}>
-                <Chips label="Side panel tabs" items={PANEL_TAB_IDS} labels={{ agents: "Agents", files: "Files", git: "Git", review: "Review", ci: "Pipelines" }} hidden={panelTabHidden} toggle={togglePanelTabHidden} />
+                <Chips label="Side panel tabs" items={PANEL_TAB_IDS} labels={{ agents: "Agents", files: "Files", git: "Git", servers: "Servers", review: "Review", pr: "Pull request", ci: "Pipelines" }} hidden={panelTabHidden} toggle={togglePanelTabHidden} />
               </Row>
               <Row label="5-hour limit" hint="Meter in the sidebar" meta={showFiveHourMeta}>
                 <Toggle label="5-hour limit" on={showFiveHour()} onChange={setShowFiveHour} />
