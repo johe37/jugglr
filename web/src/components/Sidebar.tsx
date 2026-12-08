@@ -1,6 +1,6 @@
 import { type JSX, For, Show, createMemo, createRoot, createSignal, onCleanup } from "solid-js";
 import { Dynamic } from "solid-js/web";
-import type { Agent, ClosedWorkspace, UsageWindow, Win, Workspace } from "../api";
+import type { Agent, ClosedWorkspace, Status, UsageWindow, Win, Workspace } from "../api";
 import { act, agentRoute, chatWorkspace, readStored, writeStored, closeChat, closeDiff, pinDiff, diffId, diffLabel, diffTabs, closeWindow, closeWorkspace, connection, creating, go, href, now, isBusy, newChat, openPalette, reopen, route, setComposer, setPrefix, setSettingsOpen, state, store, type Route } from "../store";
 import { setSidebarNav, showFiveHour, showTokens, showWeekly, sidebarHidden, sidebarNav, tabsMode, toggleSidebarHidden, type SidebarItem } from "../settings";
 import { MenuItem, Popup } from "./Commits";
@@ -8,7 +8,7 @@ import { alive, keyText, cls, tokens, until, worst } from "../util";
 import { Bot, Branch, Chart, Chat, Check, ChevronDown, diffIcon, Cog, Folder, Globe, History, Keyboard, PanelLeft, Plus, Puzzle, Refresh, Search, Sparkles, Clock, Workspaces, X } from "./icons";
 import { RAIL_WIDTH, moveSection, navWidth, pickSection, section, sectionOrder, setPeek, setSidebarSlot, stored, toggleNav, workspaceRoute, type Section } from "../layout";
 import { desktop } from "../keymap";
-import { runsNeedingYou } from "../schedule";
+import { runsNeedingYou, view as runView, type RunState } from "../schedule";
 import { pipelineStatus, railItems, troubled } from "../plugins";
 import { IconButton, Kbd, RailBadge, RailMark, Spinner, StatusDot, WindowIcon, kindIcon, SectionTitle, Ago, railItem } from "./ui";
 
@@ -20,8 +20,15 @@ const toggleClosed = () => setShowClosed(!showClosed());
 const [workspacesOpen, setWorkspacesOpen] = stored("nav-workspaces-open", true);
 const [chatsOpen, setChatsOpen] = stored("nav-chats-open", true);
 const [othersOpen, setOthersOpen] = stored("nav-others-open", true);
+const [scheduledOpen, setScheduledOpen] = stored("nav-scheduled-open", true);
+// Scheduled runs whose agent's window is still open; the closed ones stay in the Scheduled view.
+const openRuns = () => state.schedules.runs.filter((r) => r.open).map((r) => ({ run: r, v: runView(r) }));
+const runAgents = () => openRuns().flatMap((x) => (x.v.agent ? [x.v.agent] : []));
 // Claude sessions started outside jugglr, in another tmux pane or terminal.
-const otherAgents = () => state.agents.filter((a) => !a.workspace && alive(a.status));
+const otherAgents = () => {
+  const scheduled = new Set(state.schedules.runs.map((r) => r.agent).filter(Boolean));
+  return state.agents.filter((a) => !a.workspace && alive(a.status) && !scheduled.has(a.key));
+};
 
 function storedSet(key: string) {
   const list = (() => {
@@ -459,6 +466,49 @@ function OtherAgents(p: { onNavigate?: () => void }) {
   );
 }
 
+const RUN_STATUS: Record<RunState, Status> = { working: "working", waiting: "waiting", done: "idle", failed: "waiting", closed: "ended" };
+
+function ScheduledList(p: { onNavigate?: () => void }) {
+  return (
+    <For each={openRuns()}>
+      {(x) => {
+        const to = (): Route => (x.v.agent ? agentRoute(x.v.agent) : { view: "scheduled" });
+        const on = () => {
+          const r = route();
+          return x.v.agent ? r.view === "agent" && r.key === x.v.agent.key : false;
+        };
+        const title = () => x.run.prompt.split("\n")[0] ?? "";
+        return (
+          <a
+            href={href(to())}
+            onClick={(e) => {
+              e.preventDefault();
+              p.onNavigate?.();
+              go(to());
+            }}
+            aria-current={on() ? "page" : undefined}
+            title={x.run.prompt}
+            class={cls("group flex items-center gap-2.5 rounded-lg py-1.5 pl-2.5 pr-2 transition-colors", on() ? "bg-hover" : "hover:bg-hover/70")}
+          >
+            <span class="grid size-[15px] shrink-0 place-items-center">
+              <StatusDot status={RUN_STATUS[x.v.state]} size={7} />
+            </span>
+            <div class="min-w-0 flex-1">
+              <div class={cls("truncate text-base", on() ? "text-fg" : "text-fg-2 group-hover:text-fg")}>{title()}</div>
+              <div class="truncate text-xs text-fg-3">
+                <Ago ts={x.run.started} suffix />
+              </div>
+            </div>
+            <Show when={x.v.state === "waiting"}>
+              <span class="rounded-full bg-waiting px-1.5 text-xs font-semibold leading-[18px] text-waiting-fg">1</span>
+            </Show>
+          </a>
+        );
+      }}
+    </For>
+  );
+}
+
 function ChatList(p: { onNavigate?: () => void }) {
   const r = route;
   return (
@@ -717,6 +767,20 @@ export function Sidebar(p: { onNavigate?: () => void; rail?: boolean }) {
         />
         <Show when={chatsOpen()}>
           <ChatList onNavigate={p.onNavigate} />
+        </Show>
+
+        <Show when={openRuns().length}>
+          <GroupHeader
+            title="Scheduled"
+            class="mt-4"
+            count={openRuns().length}
+            open={scheduledOpen()}
+            onToggle={() => setScheduledOpen(!scheduledOpen())}
+            agents={runAgents()}
+          />
+          <Show when={scheduledOpen()}>
+            <ScheduledList onNavigate={p.onNavigate} />
+          </Show>
         </Show>
 
         <Show when={otherAgents().length}>
