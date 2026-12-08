@@ -28,6 +28,7 @@ fn git(g: &GitStatus) -> Value {
         "base_ahead": g.base_ahead,
         "base_behind": g.base_behind,
         "remotes": g.remotes,
+        "on_remote": g.on_remote,
         "push_remote": g.push_remote(),
         "added": g.added,
         "removed": g.removed,
@@ -201,7 +202,7 @@ fn workspace(ws: &Workspace, snap: &Snapshot, by_dir: &HashMap<String, &str>, x:
         })
         .collect();
     let forge = ws.git.as_ref().and_then(|g| g.remote_url()).map(crate::github::forge);
-    let pr = ws.git.as_ref().filter(|g| x.github && forge.as_ref().is_some_and(|f| f.0 == "github")).and_then(|g| {
+    let pr = ws.git.as_ref().filter(|g| g.on_remote && x.github && forge.as_ref().is_some_and(|f| f.0 == "github")).and_then(|g| {
         let repos = g.remote_urls.iter().filter_map(|u| crate::github::forge(u).1).collect();
         crate::github::pr(&ws.path, g.branch.as_deref()?, repos)
     });

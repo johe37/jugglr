@@ -1071,12 +1071,17 @@ fn remote_for(remotes: &str, project: &str) -> Option<String> {
     remotes.lines().find_map(|l| {
         let (key, url) = l.split_once(' ')?;
         let name = key.strip_prefix("remote.")?.strip_suffix(".url")?;
-        let path = match url.split_once("://") {
-            Some((_, rest)) => rest.split_once('/')?.1,
-            None => url.split_once(':')?.1,
-        };
-        (path.trim_end_matches('/').trim_end_matches(".git") == project).then(|| name.to_string())
+        (url_project(url)? == project).then(|| name.to_string())
     })
+}
+
+/// The project path a remote URL points at: `acme/app` for `git@host:acme/app.git`.
+pub fn url_project(url: &str) -> Option<&str> {
+    let path = match url.split_once("://") {
+        Some((_, rest)) => rest.split_once('/')?.1,
+        None => url.split_once(':')?.1,
+    };
+    Some(path.trim_end_matches('/').trim_end_matches(".git"))
 }
 
 /// Remove the worktree of your MR's branch. Git refuses while it has uncommitted changes; commits stay on the branch.

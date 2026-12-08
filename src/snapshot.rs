@@ -635,13 +635,22 @@ impl Collector {
             let sections: Vec<Section> = self.cfg.sections.iter().copied().chain([Section::GitlabTodos]).collect();
             self.inbox.get(seen, &sections)
         } else { crate::gitlab::Inbox { loaded: true, ..Default::default() } };
-        // A review checkout is detached, so its branch finds no MR: match it by the directory the hub checked it out to.
+        // Workspaces whose branch glab found no MR for. A review checkout is detached: match it by the directory the hub
+        // checked it out to. glab only looks in the remote it picks, so a branch pushed to another remote, like upstream,
+        // is matched by its name and a remote that points at the MR's source project, so a fork's branch of the same name is not.
+        let listed: Vec<&crate::gitlab::Mr> = inbox.reviews.iter().chain(&inbox.authored).chain(&inbox.assigned).collect();
         for ws in workspaces.iter_mut().filter(|w| w.mr.is_none()) {
             let path = tmux::canonical(&ws.path);
             let dir_of = |m: &crate::gitlab::Mr| [m.review_dir(), m.branch_dir()].iter().any(|d| tmux::canonical(&d.display().to_string()) == path);
-            if let Some(m) = inbox.reviews.iter().chain(&inbox.authored).chain(&inbox.assigned).find(|m| dir_of(m)) {
-                ws.mr = self.mrs.get(&ws.path, &m.branch, seen).or_else(|| Some(m.clone()));
+            if let Some(m) = listed.iter().find(|m| dir_of(m)) {
+                ws.mr = self.mrs.get(&ws.path, &m.branch, seen).or_else(|| Some((*m).clone()));
+                continue;
             }
+            let Some(g) = &ws.git else { continue };
+            let projects: Vec<&str> = g.remote_urls.iter().filter_map(|u| crate::gitlab::url_project(u)).collect();
+            let source = |m: &crate::gitlab::Mr| if m.source_project.is_empty() { m.project.clone() } else { m.source_project.clone() };
+            let ours = |m: &&&crate::gitlab::Mr| g.on_remote && g.branch.as_deref() == Some(m.branch.as_str()) && projects.contains(&source(m).as_str());
+            ws.mr = listed.iter().find(ours).map(|m| (*m).clone());
         }
         Snapshot {
             workspaces,

@@ -8,6 +8,8 @@ export interface Git {
   behind: number;
   /** Like origin/main; a new branch tracks the branch it was made from until its first push. */
   upstream: string | null;
+  /** A remote has a branch of this name, upstream or not. */
+  on_remote: boolean;
   /** The branch this one was started from in jugglr, and where merge_back puts it. */
   base: string | null;
   /** Commits that base lacks, and commits on base since this branch was made. */

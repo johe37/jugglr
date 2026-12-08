@@ -22,6 +22,8 @@ pub struct GitStatus {
     pub remotes: Vec<String>,
     /// The fetch URL of each remote, in the order of remotes.
     pub remote_urls: Vec<String>,
+    /// A remote has a branch of this name, even when it is not the upstream: pushed with a plain `git push <remote> <branch>`.
+    pub on_remote: bool,
     pub added: u32,
     pub removed: u32,
     /// (XY status code or ??, path)
@@ -247,6 +249,10 @@ impl GitCache {
                 st.remote_urls.push(url.into());
             }
         }
+        st.on_remote = st.branch.as_deref().is_some_and(|b| {
+            st.upstream.as_deref().is_some_and(|u| u.ends_with(&format!("/{b}")))
+                || git(repo, &["for-each-ref", "--count=1", "--format=%(refname)", &format!("refs/remotes/*/{b}")]).is_some_and(|o| !o.trim().is_empty())
+        });
         let numstat = if st.dirty > 0 { git(repo, &["diff", "--numstat", "HEAD"]).unwrap_or_default() } else { String::new() };
         for line in numstat.lines() {
             let mut f = line.split('\t');

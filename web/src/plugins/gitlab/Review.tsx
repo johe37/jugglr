@@ -86,7 +86,7 @@ function Row(p: { label: string; children: any; onClick?: () => void }) {
 export function ReviewPanel(p: { ws: Workspace }) {
   const f = () => FORGE[forgeOf(p.ws) ?? "gitlab"];
   const g = () => p.ws.git;
-  const pushed = () => !!g()?.branch && !!g()!.upstream?.endsWith(`/${g()!.branch}`);
+  const pushed = () => !!g()?.on_remote;
   const canOpen = () => state.gitlab.enabled && pushed() && !["main", "master"].includes(g()!.branch!);
   const openMr = () =>
     ask({
