@@ -212,7 +212,9 @@ export function Conversation(p: { agent: Agent; action?: (text: string) => JSX.E
   // After a switch to another agent the last one's transcript stays in conv.latest until the new one loads.
   const current = () => {
     const c = conv.latest;
-    return c?.key === a().key ? c : undefined;
+    if (c?.key === a().key) return c;
+    // A new Claude writes no transcript before its first prompt: show its greeting at once, not a skeleton that the greeting then replaces.
+    return a().activity ? undefined : { key: a().key, items: [] };
   };
 
   const plan = createMemo(() => planOf(current()?.items ?? []));
