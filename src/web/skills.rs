@@ -1,0 +1,216 @@
+//! The skills and slash commands Claude Code finds for a directory: the user's, the project's,
+//! the enabled plugins' and the ones synced from claude.ai.
+
+use std::path::{Path, PathBuf};
+
+use serde_json::{Value, json};
+
+#[derive(Debug, Default, PartialEq)]
+struct Front {
+    name: Option<String>,
+    description: String,
+    hint: String,
+    /// `user-invocable: false` hides a skill from the / menu; Claude can still load it.
+    hidden: bool,
+}
+
+/// The YAML front matter's few keys we show, without a YAML parser: plain, quoted and folded values.
+fn front(text: &str) -> Front {
+    let mut f = Front::default();
+    let Some(head) = text.strip_prefix("---\n").and_then(|t| t.split_once("\n---")).map(|(h, _)| h) else {
+        f.description = first_line(text);
+        return f;
+    };
+    let lines: Vec<&str> = head.lines().collect();
+    let mut i = 0;
+    while i < lines.len() {
+        let line = lines[i];
+        i += 1;
+        let Some((key, value)) = line.split_once(':').filter(|_| !line.starts_with([' ', '\t'])) else { continue };
+        let mut value = value.trim().to_string();
+        if value.is_empty() || value.starts_with(['>', '|']) {
+            let mut more = vec![];
+            while i < lines.len() && (lines[i].starts_with([' ', '\t']) || lines[i].trim().is_empty()) {
+                more.push(lines[i].trim());
+                i += 1;
+            }
+            value = more.join(" ").trim().to_string();
+        }
+        let value = unquote(&value);
+        match key.trim() {
+            "name" => f.name = Some(value),
+            "description" => f.description = value,
+            "argument-hint" => f.hint = value,
+            "user-invocable" => f.hidden = value == "false",
+            _ => {}
+        }
+    }
+    f
+}
+
+fn unquote(v: &str) -> String {
+    for q in ['"', '\''] {
+        if let Some(inner) = v.strip_prefix(q).and_then(|s| s.strip_suffix(q)) {
+            return if q == '"' { inner.replace("\\\"", "\"") } else { inner.replace("''", "'") };
+        }
+    }
+    v.to_string()
+}
+
+/// A command file without front matter describes itself in its first line of text.
+fn first_line(text: &str) -> String {
+    text.lines().map(|l| l.trim().trim_start_matches('#').trim()).find(|l| !l.is_empty()).unwrap_or_default().chars().take(200).collect()
+}
+
+struct Found {
+    command: String,
+    path: PathBuf,
+    scope: String,
+    kind: &'static str,
+    front: Front,
+}
+
+/// Each `<dir>/<name>/SKILL.md`, run as `/<prefix><name>`.
+fn skills(dir: &Path, prefix: &str, scope: &str, out: &mut Vec<Found>) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    let mut dirs: Vec<PathBuf> = entries.flatten().map(|e| e.path()).filter(|p| p.join("SKILL.md").is_file()).collect();
+    dirs.sort();
+    for d in dirs {
+        let path = d.join("SKILL.md");
+        let front = front(&std::fs::read_to_string(&path).unwrap_or_default());
+        let name = front.name.clone().unwrap_or_else(|| d.file_name().unwrap_or_default().to_string_lossy().into_owned());
+        out.push(Found { command: format!("{prefix}{name}"), path, scope: scope.into(), kind: "skill", front });
+    }
+}
+
+/// Each `<dir>/**/<name>.md`; a subfolder adds `folder:` to the name.
+fn commands(dir: &Path, prefix: &str, scope: &str, out: &mut Vec<Found>) {
+    fn walk(dir: &Path, base: &Path, prefix: &str, scope: &str, out: &mut Vec<Found>) {
+        let Ok(entries) = std::fs::read_dir(dir) else { return };
+        let mut paths: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
+        paths.sort();
+        for p in paths {
+            if p.is_dir() {
+                walk(&p, base, prefix, scope, out);
+            } else if p.extension().is_some_and(|e| e == "md") {
+                let rel = p.strip_prefix(base).unwrap_or(&p).with_extension("");
+                let name = rel.to_string_lossy().replace('/', ":");
+                let front = front(&std::fs::read_to_string(&p).unwrap_or_default());
+                out.push(Found { command: format!("{prefix}{name}"), path: p, scope: scope.into(), kind: "command", front });
+            }
+        }
+    }
+    walk(dir, dir, prefix, scope, out);
+}
+
+/// The plugins that settings files turn on, as `name@marketplace`.
+fn enabled_plugins(settings: &[PathBuf]) -> Vec<String> {
+    let mut on = std::collections::BTreeMap::new();
+    for s in settings {
+        let Some(v) = std::fs::read_to_string(s).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()) else { continue };
+        if let Some(m) = v.get("enabledPlugins").and_then(Value::as_object) {
+            for (k, v) in m {
+                on.insert(k.clone(), v.as_bool().unwrap_or(false));
+            }
+        }
+    }
+    on.into_iter().filter(|(_, v)| *v).map(|(k, _)| k).collect()
+}
+
+/// The newest cached version of a plugin.
+fn plugin_dir(cache: &Path, id: &str) -> Option<PathBuf> {
+    let (name, market) = id.split_once('@')?;
+    let versions = std::fs::read_dir(cache.join(market).join(name)).ok()?;
+    let key = |p: &PathBuf| p.file_name().unwrap_or_default().to_string_lossy().split('.').map(|n| n.parse::<u64>().unwrap_or(0)).collect::<Vec<_>>();
+    versions.flatten().map(|e| e.path()).filter(|p| p.is_dir()).max_by_key(key)
+}
+
+fn find(dir: &str) -> Vec<Found> {
+    let home = crate::config::home();
+    let claude = home.join(".claude");
+    let mut out = vec![];
+    // The project's own, from dir up to the home folder, or up to the repo root outside it;
+    // the nearest one wins a name. HOME can be a symlink to the canonical path dir has.
+    let homes = [home.clone(), home.canonicalize().unwrap_or_else(|_| home.clone())];
+    let top = super::model::toplevel(dir).map(PathBuf::from);
+    let mut settings = vec![claude.join("settings.json")];
+    for d in Path::new(dir).ancestors() {
+        if homes.iter().any(|h| d == h) {
+            break;
+        }
+        skills(&d.join(".claude/skills"), "", "Project", &mut out);
+        commands(&d.join(".claude/commands"), "", "Project", &mut out);
+        settings.push(d.join(".claude/settings.json"));
+        settings.push(d.join(".claude/settings.local.json"));
+        if top.as_deref() == Some(d) && !homes.iter().any(|h| d.starts_with(h)) {
+            break;
+        }
+    }
+    skills(&claude.join("skills"), "", "User", &mut out);
+    commands(&claude.join("commands"), "", "User", &mut out);
+    let cache = claude.join("plugins/cache");
+    for id in enabled_plugins(&settings) {
+        let Some(p) = plugin_dir(&cache, &id) else { continue };
+        let name = id.split('@').next().unwrap_or_default();
+        let scope = format!("Plugin {name}");
+        skills(&p.join("skills"), &format!("{name}:"), &scope, &mut out);
+        commands(&p.join("commands"), &format!("{name}:"), &scope, &mut out);
+    }
+    if let Ok(buckets) = std::fs::read_dir(claude.join("skills/synced")) {
+        for b in buckets.flatten().filter(|b| !b.file_name().to_string_lossy().starts_with('.')) {
+            skills(&b.path(), "anthropic-skills:", "Claude.ai", &mut out);
+        }
+    }
+    let mut seen = std::collections::HashSet::new();
+    out.retain(|f| seen.insert(f.command.clone()));
+    out
+}
+
+pub fn list(dir: &str) -> Value {
+    let items: Vec<Value> = find(dir)
+        .into_iter()
+        .filter(|f| !f.front.hidden)
+        .map(|f| {
+            json!({
+                "command": f.command,
+                "description": f.front.description,
+                "hint": f.front.hint,
+                "scope": f.scope,
+                "kind": f.kind,
+                "path": crate::config::shorten(&f.path.to_string_lossy()),
+                "text": std::fs::read_to_string(&f.path).unwrap_or_default(),
+            })
+        })
+        .collect();
+    json!({ "skills": items })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_front_matter() {
+        let f = front("---\nname: deploy\ndescription: \"Ship it: to prod\"\nargument-hint: [env]\n---\nBody");
+        assert_eq!(f, Front { name: Some("deploy".into()), description: "Ship it: to prod".into(), hint: "[env]".into(), hidden: false });
+        let f = front("---\ndescription: >\n  Two\n  lines\nuser-invocable: false\n---\n");
+        assert_eq!((f.description.as_str(), f.hidden), ("Two lines", true));
+        assert_eq!(front("# Review the diff\n\nMore").description, "Review the diff");
+    }
+
+    #[test]
+    fn finds_project_skills_and_commands() {
+        let root = std::env::temp_dir().join(format!("jugglr-skills-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join(".claude/skills/deploy")).unwrap();
+        std::fs::create_dir_all(root.join(".claude/commands/git")).unwrap();
+        std::fs::write(root.join(".claude/skills/deploy/SKILL.md"), "---\ndescription: Deploy\n---\n").unwrap();
+        std::fs::write(root.join(".claude/commands/git/sync.md"), "Sync the branch").unwrap();
+        let mut out = vec![];
+        skills(&root.join(".claude/skills"), "", "Project", &mut out);
+        commands(&root.join(".claude/commands"), "", "Project", &mut out);
+        let got: Vec<(&str, &str)> = out.iter().map(|f| (f.command.as_str(), f.front.description.as_str())).collect();
+        assert_eq!(got, [("deploy", "Deploy"), ("git:sync", "Sync the branch")]);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+}

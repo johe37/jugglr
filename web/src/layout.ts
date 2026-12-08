@@ -35,7 +35,7 @@ export function setPanelTab(t: PanelTab) {
   writeStored("panel-tab", t);
 }
 
-const CORE_TABS: PanelTab[] = ["agents", "files", "git", "servers", "ci"];
+const CORE_TABS: PanelTab[] = ["agents", "files", "git", "skills", "servers", "ci"];
 // The saved order may name tabs of plugins that are off; they keep their place for when they come back.
 const [savedTabs, setTabs] = createSignal<PanelTab[]>((readStored("panel-tabs") ?? "").split(",").filter((t, i, all) => t && all.indexOf(t) === i));
 export const panelTabs = (): PanelTab[] => {
@@ -76,11 +76,11 @@ export { peek, setPeek };
 export const toggleNav = () => (focus() || docked() ? flipNav() : setPeek(!peek()));
 
 /** The part of the app the left rail has picked. A part with a list shows it in the sidebar. */
-/** A core part (workspaces, agents, dev servers, insights) or a plugin's rail item, by id. */
+/** A core part (workspaces, agents, skills, dev servers, insights) or a plugin's rail item, by id. */
 export type Section = string;
 export const section = (): Section => {
   const r = route();
-  if (r.view === "agents" || r.view === "insights" || r.view === "servers" || r.view === "plugins") return r.view;
+  if (r.view === "agents" || r.view === "insights" || r.view === "servers" || r.view === "skills" || r.view === "plugins") return r.view;
   return railItems().find((x) => x.owns(r))?.id ?? "workspaces";
 };
 export const hasSidebar = () => section() === "workspaces" || !!railItems().find((x) => x.id === section())?.sidebar;
@@ -88,7 +88,7 @@ export const hasSidebar = () => section() === "workspaces" || !!railItems().find
 // The element a page fills with its own list, as GitLab does; null while no sidebar shows.
 export const [sidebarSlot, setSidebarSlot] = createSignal<HTMLElement | null>(null);
 
-const CORE_SECTIONS: Section[] = ["workspaces", "agents", "servers", "insights"];
+const CORE_SECTIONS: Section[] = ["workspaces", "agents", "skills", "servers", "insights"];
 const [savedSections, setSectionOrder] = createSignal<Section[]>((readStored("rail-order") ?? "").split(",").filter((s, i, all) => s && all.indexOf(s) === i));
 export const sectionOrder = (): Section[] => {
   const all = [...CORE_SECTIONS, ...railItems().map((x) => x.id)];

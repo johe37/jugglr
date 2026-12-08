@@ -9,6 +9,7 @@ pub mod daemon;
 mod model;
 mod now;
 mod review;
+mod skills;
 mod term;
 
 use std::collections::HashMap;
@@ -227,6 +228,7 @@ pub fn run(mut cfg: Config, listen: Listen, open: bool) -> ExitCode {
             .route("/api/files", get(files))
             .route("/api/file", get(file))
             .route("/api/memory", get(memory))
+            .route("/api/skills", get(skills_list))
             .route("/api/timeline", get(timeline))
             .route("/api/insights", get(insights))
             .route("/api/now", get(now::now))
@@ -691,6 +693,14 @@ async fn memory(State(hub): State<Arc<Hub>>, Query(q): Query<HashMap<String, Str
         Err(r) => return r,
     };
     Json(tokio::task::spawn_blocking(move || memory::list(&path)).await.unwrap_or_default()).into_response()
+}
+
+async fn skills_list(State(hub): State<Arc<Hub>>, Query(q): Query<HashMap<String, String>>) -> Response {
+    let path = match known_path(&hub, &q) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    Json(tokio::task::spawn_blocking(move || skills::list(&path)).await.unwrap_or_default()).into_response()
 }
 
 async fn file(State(hub): State<Arc<Hub>>, Query(q): Query<HashMap<String, String>>) -> Response {

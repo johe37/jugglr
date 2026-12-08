@@ -35,6 +35,7 @@ import {
 import { docked, focus, hasSidebar, navWidth, peek, setPeek, showNav, toggleFocus, toggleNav, workspaceRoute } from "./layout";
 import { atLeastMd, chordMod, cls, errorText } from "./util";
 
+const SkillsView = lazy(() => import("./components/Skills").then((m) => ({ default: m.SkillsView })));
 const ServersView = lazy(() => import("./components/Servers").then((m) => ({ default: m.ServersView })));
 const Plugins = lazy(() => import("./components/Plugins").then((m) => ({ default: m.Plugins })));
 const Insights = lazy(() => import("./components/Insights").then((m) => ({ default: m.Insights })));
@@ -118,6 +119,7 @@ export function App() {
       if (k === "a") go({ view: "agents" });
       else if (k === "i") go({ view: "insights" });
       else if (k === "s") go({ view: "servers" });
+      else if (k === "k") go({ view: "skills" });
       else {
         const x = railItems().find((r) => r.gKey === k);
         if (!x) return;
@@ -275,6 +277,9 @@ export function App() {
             </Match>
             <Match when={route().view === "insights"}>
               <Insights />
+            </Match>
+            <Match when={route().view === "skills"}>
+              <SkillsView />
             </Match>
             <Match when={route().view === "servers"}>
               <ServersView />

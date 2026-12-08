@@ -5,7 +5,7 @@ import { act, agentRoute, chatWorkspace, readStored, writeStored, closeChat, clo
 import { setSidebarNav, showFiveHour, showTokens, showWeekly, sidebarHidden, sidebarNav, tabsMode, toggleSidebarHidden, type SidebarItem } from "../settings";
 import { MenuItem, Popup } from "./Commits";
 import { alive, keyText, cls, tokens, until, worst } from "../util";
-import { Bot, Branch, Chart, Chat, Check, ChevronDown, diffIcon, Cog, Folder, Globe, History, Keyboard, PanelLeft, Plus, Puzzle, Refresh, Search, Workspaces, X } from "./icons";
+import { Bot, Branch, Chart, Chat, Check, ChevronDown, diffIcon, Cog, Folder, Globe, History, Keyboard, PanelLeft, Plus, Puzzle, Refresh, Search, Sparkles, Workspaces, X } from "./icons";
 import { RAIL_WIDTH, moveSection, navWidth, pickSection, section, sectionOrder, setPeek, setSidebarSlot, stored, toggleNav, workspaceRoute, type Section } from "../layout";
 import { desktop } from "../keymap";
 import { pipelineStatus, railItems, troubled } from "../plugins";
@@ -137,6 +137,7 @@ const HIDEABLE: [SidebarItem, string][] = [
   ["new", "New button"],
   ["workspaces", "Workspaces"],
   ["agents", "Agents"],
+  ["skills", "Skills"],
   ["servers", "Dev servers"],
   ["insights", "Insights"],
   ["shortcuts", "Shortcuts button"],
@@ -664,6 +665,9 @@ export function Sidebar(p: { onNavigate?: () => void; rail?: boolean }) {
           onNavigate={p.onNavigate}
         />
         </Show>
+        <Show when={!sidebarHidden("skills")}>
+          <NavItem to={{ view: "skills" }} icon={<Sparkles size={15} />} label="Skills" active={r().view === "skills"} onNavigate={p.onNavigate} />
+        </Show>
         <Show when={!sidebarHidden("servers")}>
           <NavItem to={{ view: "servers" }} icon={<Globe size={15} />} label="Dev servers" count={state.servers.length} active={r().view === "servers"} onNavigate={p.onNavigate} />
         </Show>
@@ -761,6 +765,7 @@ const CORE_ITEMS: Record<string, SectionItem> = {
   // The one count of agents that wait for you, wherever they run.
   workspaces: { label: "Workspaces", icon: Workspaces, to: workspaceRoute, count: () => store.waiting().length, tone: () => "waiting" },
   agents: { label: "Agents", icon: Bot, to: () => ({ view: "agents" }), count: () => 0, tone: () => undefined },
+  skills: { label: "Skills", icon: Sparkles, to: () => ({ view: "skills" }), count: () => 0, tone: () => undefined },
   servers: { label: "Dev servers", icon: Globe, to: () => ({ view: "servers" }), count: () => state.servers.length, tone: () => undefined },
   insights: { label: "Insights", icon: Chart, to: () => ({ view: "insights" }), count: () => 0, tone: () => undefined },
 };

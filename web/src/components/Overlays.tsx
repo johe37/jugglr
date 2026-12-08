@@ -170,7 +170,7 @@ const KEYS: [string, [string, string][]][] = [
       ["n", "New agent with a task"],
       ["Shift c", "New chat: Claude outside any repo"],
       ["o", "Open a workspace"],
-      ["g a / g i / g l", "Go to agents / insights / GitLab"],
+      ["g a / g k / g s / g i", "Go to agents / skills / dev servers / insights"],
       ["w", "Next agent that needs you"],
       ["|", "Hide or show the sidebar"],
       ["z", "Focus mode: only the content"],

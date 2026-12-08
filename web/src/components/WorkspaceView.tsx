@@ -13,9 +13,10 @@ import { Stashes, askStash } from "./Stashes";
 import { Conversation } from "./Conversation";
 import { MemoryPanel } from "./Memory";
 import { ServersPanel } from "./Servers";
+import { SkillsPanel } from "./Skills";
 import { questionsOf } from "../questions";
 import { AgentHistory, SessionPane, showAgentHistory } from "./AgentHistory";
-import { Archive, ArrowDown, ArrowUp, Bot, Check, ChevronDown, Hand, Done, History, More, Branch, Chat, File, Globe, Layers, Maximize, Minimize, Minus, Pipeline, Plus, Refresh, Rename, Terminal as TermIcon, Trash, Undo, X } from "./icons";
+import { Archive, ArrowDown, ArrowUp, Bot, Check, ChevronDown, Hand, Done, History, More, Branch, Chat, File, Globe, Layers, Maximize, Minimize, Minus, Pipeline, Plus, Refresh, Rename, Sparkles, Terminal as TermIcon, Trash, Undo, X } from "./icons";
 import { Badge, Button, Edge, Empty, Guard, IconButton, MenuButton, RailBadge, RailMark, Spinner, railItem, StatusPill, WindowIcon, kindIcon, SectionTitle, Resizer, type MenuItem } from "./ui";
 import { agentsView, setAgentsView, focus, groupOf, movePanelTab, panelTab, panelTabs, panelWidth, setPanelTab, showTree, splitWith, type PanelTab, showPanel, toggleFocus, togglePanel } from "../layout";
 import { type Edge as Side, type Node } from "../splits";
@@ -202,6 +203,7 @@ const CORE_PANELS: PanelItem[] = [
   },
   { id: "files", label: "Files", icon: File, view: FilesPanel },
   { id: "git", label: "Git", icon: Branch, badge: (p) => <RailBadge count={p.ws.git?.files.length} />, view: GitPanel },
+  { id: "skills", label: "Skills", icon: Sparkles, view: SkillsPanel },
   { id: "servers", label: "Dev servers", icon: Globe, badge: (p) => <RailBadge count={p.ws.servers.length} />, view: ServersPanel },
   {
     id: "ci",

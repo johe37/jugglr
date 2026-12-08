@@ -49,6 +49,7 @@ export type Route =
   | { view: "insights" }
   | { view: "plugins" }
   | { view: "servers" }
+  | { view: "skills" }
   | { view: "github" }
   | { view: "gitlab"; key: string | null }
   | { view: "workspace"; name: string; window: string | null }
@@ -66,6 +67,8 @@ function parse(hash: string): Route {
       return { view: "plugins" };
     case "servers":
       return { view: "servers" };
+    case "skills":
+      return { view: "skills" };
     case "github":
       return { view: "github" };
     case "gitlab":
@@ -95,6 +98,8 @@ export function href(r: Route): string {
       return "#/plugins";
     case "servers":
       return "#/servers";
+    case "skills":
+      return "#/skills";
     case "github":
       return "#/github";
     case "gitlab":
