@@ -902,6 +902,14 @@ pub fn send_key(socket: &str, pane: &str, key: &str) -> Result<(), String> {
     on_socket(socket, &["send-keys", "-t", pane, key])
 }
 
+/// Answer yes to Claude Code's question whether it may trust a folder. "No, exit" is first and highlighted
+/// (Claude Code 2.1.332), so Enter alone would exit Claude.
+pub fn accept_trust(socket: &str, pane: &str) -> Result<(), String> {
+    send_key(socket, pane, "Down")?;
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    send_key(socket, pane, "Enter")
+}
+
 /// What send-keys needs to press key in a pane: Ok for text typed as is, Err for a tmux key name.
 pub fn key_for(k: KeyEvent) -> Option<Result<String, String>> {
     let m = k.modifiers;

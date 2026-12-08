@@ -596,8 +596,7 @@ pub fn dismiss(hub: &Hub, id: &str) -> Result<String, String> {
 pub fn trust(id: &str) -> Result<String, String> {
     let run = find_run(id)?;
     let pane = live_pane(&run).ok_or("This run's window is closed")?;
-    // Enter takes the highlighted "Yes, proceed".
-    crate::tmux::send_key(&crate::tmux::socket_path(), &pane, "Enter")?;
+    crate::tmux::accept_trust(&crate::tmux::socket_path(), &pane)?;
     Ok(format!("Trusted {}", shorten(run.dir.as_deref().unwrap_or_default())))
 }
 

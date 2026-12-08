@@ -498,8 +498,7 @@ pub fn run(hub: &Hub, action: Action) -> Result<Done, String> {
                 return Err("This agent no longer asks about its folder".into());
             }
             let (sock, pane) = target(&a)?;
-            // Enter takes the highlighted "Yes, proceed"; Escape exits Claude.
-            tmux::send_key(&sock, &pane, if trust { "Enter" } else { "Escape" })?;
+            if trust { tmux::accept_trust(&sock, &pane) } else { tmux::send_key(&sock, &pane, "Escape") }?;
             Ok(said(if trust { format!("Trusted {}", shorten(&a.path)) } else { format!("Closed Claude in {}", shorten(&a.path)) }))
         }
         Action::Reply { agent: key, text } => {
