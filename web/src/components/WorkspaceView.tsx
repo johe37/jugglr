@@ -2,7 +2,7 @@ import { For, Match, Show, Switch, createEffect, createMemo, createSignal, lazy,
 import { Dynamic } from "solid-js/web";
 import { getJSON, type Agent, type Branches, type Commit, type GitFile, type Win, type Workspace } from "../api";
 import { act, agentLabel, ask, backTo, closeAllWindows, closeWindow as closeWin, closeWindows, closeWorkspace as closeWs, draft, forgetLastWindow, go, hasAgent, isBusy, modalOpen, lastWindow, moveWindow, noAgent, openDiff, pinDiff, type DiffTarget, diffId, diffTabs, goWhenShown, isDiff, setModes, startBranch, state, store, tilde, toast, viewOf } from "../store";
-import { active, fromPlugin, panelItems, pipelineSources, pipelineStatus, tabView } from "../plugins";
+import { active, fromPlugin, panelItems, pipelineSources, pipelineStatus, pluginOf, tabView } from "../plugins";
 import type { PanelItem } from "../plugins/types";
 import { atLeastLg, cls, layoutChar, modelName, tokens } from "../util";
 import { DiffPane } from "./ChangesReview";
@@ -226,6 +226,13 @@ const CORE_PANELS: PanelItem[] = [
 ];
 const isCorePanel = (id: PanelTab) => CORE_PANELS.some((x) => x.id === id);
 const panelOf = (id: PanelTab) => [...CORE_PANELS, ...panelItems()].find((x) => x.id === id) ?? CORE_PANELS[2];
+/** With one source of pipelines, the Pipelines tab takes that plugin's icon and name, as the Plugins view shows them. */
+function panelLook(id: PanelTab, ws: Workspace) {
+  const it = panelOf(id);
+  const src = id === "ci" ? pipelineSources(ws) : [];
+  const plugin = src.length === 1 ? pluginOf(src[0].id) : undefined;
+  return plugin ? { label: plugin.name, icon: plugin.icon } : { label: it.label, icon: it.icon };
+}
 const [draggingTab, setDraggingTab] = createSignal<PanelTab | null>(null);
 
 /** The tabs a workspace's side panel shows, and the one on screen. */
@@ -282,8 +289,8 @@ function PanelRail(p: { ws: Workspace }) {
             <button
               role="tab"
               aria-selected={on()}
-              aria-label={panelOf(tab).label}
-              title={`${fromPlugin(tab, panelOf(tab).label)}. Drag to reorder. Right-click to hide tabs`}
+              aria-label={panelLook(tab, p.ws).label}
+              title={`${fromPlugin(tab, panelLook(tab, p.ws).label)}. Drag to reorder. Right-click to hide tabs`}
               draggable="true"
               class={cls(railItem(on()), draggingTab() === tab && "opacity-50")}
               onClick={() => pick(tab)}
@@ -307,7 +314,7 @@ function PanelRail(p: { ws: Workspace }) {
               onDrop={(e) => e.preventDefault()}
             >
               <RailMark on={on()} side="right" />
-              <Dynamic component={panelOf(tab).icon} size={18} />
+              <Dynamic component={panelLook(tab, p.ws).icon} size={18} />
               <Show when={panelOf(tab).badge} keyed>
                 {(badge) => <Dynamic component={badge} ws={p.ws} />}
               </Show>
