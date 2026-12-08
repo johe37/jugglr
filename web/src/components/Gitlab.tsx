@@ -3,9 +3,9 @@ import type { JSX } from "solid-js";
 import { Portal } from "solid-js/web";
 import type { Issue, Mr, Thread, Todo } from "../api";
 import { allMrs, entries, goWorkspace, isMention, isReview, markDone, openMr, pipelineTone, startIssue, todos, type Entry, type Tab } from "../gitlab";
-import { GITLAB_HOST, act, agentLabel, diffId, diffTabs, go, goTab, isBusy, isDiff, modalOpen, openDiff, route, state, type DiffTarget, type MrPart } from "../store";
+import { GITLAB_HOST, loaded, act, agentLabel, diffId, diffTabs, go, goTab, isBusy, isDiff, modalOpen, openDiff, route, state, type DiffTarget, type MrPart } from "../store";
 import { atLeastMd, chordMod, cls, fuzzyWords } from "../util";
-import { Bell, Branch, Chat, Check, Chevron, Code, Done, External, Git, Layers, Pipeline, Refresh, Search, Juggle } from "./icons";
+import { Bell, Branch, Chat, Check, Chevron, Code, Done, External, Git, Gitlab as Tanuki, Layers, Pipeline, Refresh, Search, Juggle } from "./icons";
 import { Markdown } from "./Markdown";
 import { JobMark, Pipeline as PipelineTab } from "./MrPipeline";
 import { Changes, Commits, ReviewChat, askClaude, chatMr, createReview, lastDetailTab, pairReview, rememberDetailTab, setChatMr, setWantChanges, wantChanges, type DetailTab } from "./MrReview";
@@ -100,6 +100,24 @@ const TODO_ACTIONS: Record<string, string> = {
 
 export const todoWhat = (t: Todo) => `${t.author} ${TODO_ACTIONS[t.action] ?? t.action.replace(/_/g, " ")}`;
 export const todoRef = (t: Todo) => (t.iid == null ? "" : t.target_type === "MergeRequest" ? `!${t.iid}` : `#${t.iid}`);
+
+/** In place of an MR or issue that is not in the lists: while they load, it may still come. */
+export function MrGone() {
+  return (
+    <Show
+      when={loaded() && !state.gitlab.loading}
+      fallback={
+        <Empty icon={<Tanuki size={22} />} title="Loading GitLab" class="h-full">
+          <Spinner />
+        </Empty>
+      }
+    >
+      <Empty icon={<Tanuki size={22} />} title="It is gone" class="h-full">
+        It was merged, closed or left your lists.
+      </Empty>
+    </Show>
+  );
+}
 
 export function TodoMark(p: { todo: Todo }) {
   const tone = () => (isMention(p.todo) ? "text-waiting" : p.todo.action === "build_failed" || p.todo.action === "unmergeable" ? "text-danger" : "text-fg-3");
@@ -829,7 +847,7 @@ export function Gitlab() {
             const id = diffId(d);
             const scroll = (el: JSX.Element) => <div class="h-full overflow-y-auto">{el}</div>;
             return (
-              <Show when={e()} fallback={<Empty icon={<Git size={22} />} title="It is gone" class="h-full">It was merged, closed or left your lists.</Empty>}>
+              <Show when={e()} fallback={<MrGone />}>
                 {(c) => (
                   <Switch>
                     <Match when={d.part === "chat" && c().mr}>{(m) => <ReviewChat mr={m()} onClose={close} />}</Match>

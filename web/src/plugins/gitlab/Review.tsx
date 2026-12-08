@@ -2,7 +2,7 @@ import { For, Show } from "solid-js";
 import type { Mr, Workspace } from "../../api";
 import { allMrs, pipelineTone } from "../../gitlab";
 import { act, ask, diffId, go, isBusy, openDiff, state, type DiffTarget, type MrPart } from "../../store";
-import { MrDetail } from "../../components/Gitlab";
+import { MrDetail, MrGone } from "../../components/Gitlab";
 import { JobMark } from "../../components/MrPipeline";
 import { ReviewChat, type DetailTab } from "../../components/MrReview";
 import { External, Git, Gitlab, Juggle, Pipeline, Plus } from "../../components/icons";
@@ -248,7 +248,7 @@ export function RemotePipeline(p: { ws: Workspace }) {
 export function MrTab(p: { target: DiffTarget; onClose: () => void }) {
   const mr = () => allMrs().find((m) => m.key === p.target.item);
   return (
-    <Show when={mr()} fallback={<Empty icon={<Git size={22} />} title="It is gone" class="h-full">It was merged, closed or left your lists.</Empty>}>
+    <Show when={mr()} fallback={<MrGone />}>
       {(m) => (
         <Show when={p.target.part !== "chat"} fallback={<ReviewChat mr={m()} onClose={p.onClose} />}>
           <div class="h-full overflow-y-auto">
