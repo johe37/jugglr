@@ -120,7 +120,7 @@ export function reviewAgent(m: Mr): Agent | undefined {
 export async function askClaude(m: Mr, text: string) {
   setChatMr(m.key);
   const a = reviewAgent(m);
-  if (a && !a.needs_trust) return setDraft({ agent: a.key, text });
+  if (a?.id && !a.needs_trust) return setDraft({ agent: a.key, text });
   const starting = !!a || pendingAsk()?.mr === m.key;
   setPendingAsk({ mr: m.key, text });
   if (starting) return;
@@ -165,8 +165,8 @@ export function ReviewChat(p: { mr: Mr; onClose?: () => void; header?: (e: Point
   createEffect(() => {
     const a = agent();
     const pa = pendingAsk();
-    // Not while Claude asks about the folder: its key changes once trusted, and the draft would be lost.
-    if (a && !a.needs_trust && pa && pa.mr === p.mr.key) {
+    // Not before Claude reports its session: until then its key is the window's, and the draft would stay on that key.
+    if (a?.id && !a.needs_trust && pa && pa.mr === p.mr.key) {
       setDraft({ agent: a.key, text: pa.text });
       setPendingAsk(null);
     }
