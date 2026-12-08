@@ -1,9 +1,10 @@
 import { For, Show, createMemo, createSignal, type JSX } from "solid-js";
 import { getJSON, type Workspace } from "../api";
 import { workspaceRoute } from "../layout";
-import { act, goWhenShown, isBusy, state } from "../store";
+import { act, goWhenShown, isBusy, setScheduleForm, state } from "../store";
+import { blankDraft } from "../schedule";
 import { cls, safeResource } from "../util";
-import { Bot, ChevronDown, Play, Plus, Refresh, Rename, Search, Sparkles } from "./icons";
+import { Bot, ChevronDown, Clock, Play, Plus, Refresh, Rename, Search, Sparkles } from "./icons";
 import { Markdown } from "./Markdown";
 import { Badge, Button, Empty, IconButton } from "./ui";
 
@@ -94,6 +95,9 @@ function SkillRow(p: { ws: Workspace; skill: Skill; open: boolean; toggle: () =>
               />
               <Button size="sm" variant="primary" type="submit" loading={isBusy(`skill:${p.skill.command}`)}>
                 <Play size={12} /> {p.compact ? "Run" : `Run in ${p.ws.name}`}
+              </Button>
+              <Button size="sm" variant="secondary" type="button" title="Run it at set times, in its own copy" onClick={() => setScheduleForm({ draft: blankDraft(p.ws.path), skill: { command: p.skill.command, hint: p.skill.hint } })}>
+                <Clock size={12} /> Schedule
               </Button>
             </form>
           </Show>

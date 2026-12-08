@@ -4,6 +4,7 @@ import { AgentPage, Agents } from "./components/Agents";
 import { railItems } from "./plugins";
 import { Menu, Puzzle, Workspaces, X } from "./components/icons";
 import { NewAgent } from "./components/NewAgent";
+import { ScheduleForm } from "./components/ScheduleForm";
 import { OpenWorkspace } from "./components/OpenWorkspace";
 import { AskKeeper, ChangesReview } from "./components/ChangesReview";
 import { Eggs } from "./components/Eggs";
@@ -35,6 +36,7 @@ import {
 import { docked, focus, hasSidebar, navWidth, peek, setPeek, showNav, toggleFocus, toggleNav, workspaceRoute } from "./layout";
 import { atLeastMd, chordMod, cls, errorText } from "./util";
 
+const ScheduledView = lazy(() => import("./components/Scheduled").then((m) => ({ default: m.ScheduledView })));
 const SkillsView = lazy(() => import("./components/Skills").then((m) => ({ default: m.SkillsView })));
 const ServersView = lazy(() => import("./components/Servers").then((m) => ({ default: m.ServersView })));
 const Plugins = lazy(() => import("./components/Plugins").then((m) => ({ default: m.Plugins })));
@@ -120,6 +122,7 @@ export function App() {
       else if (k === "i") go({ view: "insights" });
       else if (k === "s") go({ view: "servers" });
       else if (k === "k") go({ view: "skills" });
+      else if (k === "t") go({ view: "scheduled" });
       else {
         const x = railItems().find((r) => r.gKey === k);
         if (!x) return;
@@ -281,6 +284,9 @@ export function App() {
             <Match when={route().view === "skills"}>
               <SkillsView />
             </Match>
+            <Match when={route().view === "scheduled"}>
+              <ScheduledView />
+            </Match>
             <Match when={route().view === "servers"}>
               <ServersView />
             </Match>
@@ -309,6 +315,7 @@ export function App() {
       </div>
       <Palette />
       <NewAgent />
+      <ScheduleForm />
       <ChangesReview />
       <AskKeeper />
       <Eggs />

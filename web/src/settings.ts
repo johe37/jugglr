@@ -201,7 +201,7 @@ export type TabLabels = "auto" | "labels" | "icons";
 // No longer used, as the side panel tabs are icons in a rail now. Kept so an older config.toml does not warn.
 export const [panelTabLabels, setPanelTabLabels, panelTabLabelsMeta] = setting<TabLabels>("panel-tab-labels", "panel_tab_labels", "auto", oneOf("auto", "labels", "icons"), quoted("auto", "labels", "icons"));
 
-export const SIDEBAR_ITEMS = ["new", "workspaces", "agents", "skills", "servers", "insights", "gitlab", "github", "shortcuts"] as const;
+export const SIDEBAR_ITEMS = ["new", "workspaces", "agents", "skills", "scheduled", "servers", "insights", "gitlab", "github", "shortcuts"] as const;
 export type SidebarItem = (typeof SIDEBAR_ITEMS)[number];
 export const [sidebarHidden, toggleSidebarHidden, sidebarHiddenMeta] = listSetting("sidebar-hidden", "sidebar_hidden", SIDEBAR_ITEMS, false, "agents");
 export type SidebarNav = "list" | "icons";

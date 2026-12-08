@@ -9,6 +9,7 @@ pub mod daemon;
 mod model;
 mod now;
 mod review;
+mod schedule;
 mod skills;
 mod term;
 
@@ -174,6 +175,7 @@ pub fn run(mut cfg: Config, listen: Listen, open: bool) -> ExitCode {
         let hub = Arc::new(Hub { snap: RwLock::default(), cmd: Mutex::new(cmd), token, port, state: state_tx, events, asked: AtomicU64::new(0), served: watch::channel(0).0, viewers: Mutex::new(0) });
 
         crate::machine::start();
+        schedule::spawn(Arc::clone(&hub));
         let bridge = Arc::clone(&hub);
         std::thread::spawn(move || {
             for snap in snaps {
@@ -229,6 +231,7 @@ pub fn run(mut cfg: Config, listen: Listen, open: bool) -> ExitCode {
             .route("/api/file", get(file))
             .route("/api/memory", get(memory))
             .route("/api/skills", get(skills_list))
+            .route("/api/schedule/next", get(schedule_next))
             .route("/api/timeline", get(timeline))
             .route("/api/insights", get(insights))
             .route("/api/now", get(now::now))
@@ -701,6 +704,10 @@ async fn skills_list(State(hub): State<Arc<Hub>>, Query(q): Query<HashMap<String
         Err(r) => return r,
     };
     Json(tokio::task::spawn_blocking(move || skills::list(&path)).await.unwrap_or_default()).into_response()
+}
+
+async fn schedule_next(Query(q): Query<HashMap<String, String>>) -> Json<Value> {
+    Json(schedule::preview(q.get("when").map_or("", String::as_str)))
 }
 
 async fn file(State(hub): State<Arc<Hub>>, Query(q): Query<HashMap<String, String>>) -> Response {

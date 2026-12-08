@@ -1,6 +1,6 @@
 import { batch, createEffect, createMemo, createRoot, createSignal, untrack } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
-import { post, wsURL, type Action, type ActionResult, type Agent, type Commit, type State, type Win, type Workspace } from "./api";
+import { post, wsURL, type Action, type ActionResult, type Agent, type Commit, type ScheduleDraft, type State, type Win, type Workspace } from "./api";
 import { apply, choiceLabel, isChoice, resolve, withAccent } from "./themes";
 import { accentColor, agentView, connectSettings, lastAgentView, notifyFinished, notifyInFocus, notifySound, notifyWaiting, saveScope, saver, settingProblems, settingsArrived } from "./settings";
 import { STATUS, alive } from "./util";
@@ -20,6 +20,7 @@ const EMPTY: State = {
   plugins: {},
   github: null,
   closed: [],
+  schedules: { schedules: [], runs: [] },
   chat_dir: "~/chats",
   web_theme: readStored("config-theme") ?? "jugglr",
   web: (() => {
@@ -52,6 +53,7 @@ export type Route =
   | { view: "plugins" }
   | { view: "servers" }
   | { view: "skills" }
+  | { view: "scheduled" }
   | { view: "github" }
   | { view: "gitlab"; key: string | null }
   | { view: "workspace"; name: string; window: string | null }
@@ -71,6 +73,8 @@ function parse(hash: string): Route {
       return { view: "servers" };
     case "skills":
       return { view: "skills" };
+    case "scheduled":
+      return { view: "scheduled" };
     case "github":
       return { view: "github" };
     case "gitlab":
@@ -102,6 +106,8 @@ export function href(r: Route): string {
       return "#/servers";
     case "skills":
       return "#/skills";
+    case "scheduled":
+      return "#/scheduled";
     case "github":
       return "#/github";
     case "gitlab":
@@ -853,8 +859,10 @@ export const [confirmBox, setConfirmBox] = createSignal<{
   /** With an input, the first argument is its text and the second the choice. */
   run: (value?: string, choice?: string) => void;
 } | null>(null);
+/** The schedule form: a new schedule's draft has no id. With skill, the task is that skill and its arguments. */
+export const [scheduleForm, setScheduleForm] = createSignal<{ draft: ScheduleDraft; skill?: { command: string; hint: string } } | null>(null);
 /** A dialog or overlay has the keyboard: the views' single-key shortcuts must not act behind it. */
-export const modalOpen = () => !!(paletteOpen() || composer() || confirmBox() || diffView() || helpOpen() || settingsOpen());
+export const modalOpen = () => !!(paletteOpen() || composer() || confirmBox() || diffView() || helpOpen() || settingsOpen() || scheduleForm());
 /** Chat or terminal for each agent window you switched; the others follow agentView. */
 export const [modes, setModes] = createSignal<Record<string, "chat" | "terminal">>({});
 export const viewOf = (window: string): "chat" | "terminal" => {

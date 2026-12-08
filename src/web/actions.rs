@@ -69,6 +69,18 @@ pub enum Action {
     /// Without kind, only finds the open workspace for path; with it, opens one with a window of that kind.
     OpenWorkspace { path: String, kind: Option<String> },
     CloseWorkspace { workspace: String },
+    /// Save a scheduled task: a new one without id.
+    ScheduleSave { schedule: super::schedule::Draft },
+    /// Start a scheduled task's run now, saved or not.
+    ScheduleRunNow { schedule: super::schedule::Draft },
+    SchedulePause { id: String, paused: bool },
+    ScheduleDelete { id: String },
+    /// Merge a run's branch into the branch it started from, and clean it up.
+    ScheduleMerge { run: String },
+    /// Remove a run's workspace, worktree and branch, with any changes.
+    ScheduleDiscard { run: String },
+    /// Take a finished run off the list.
+    ScheduleDismiss { run: String },
     /// Make branch from the workspace's branch in its own worktree, and open a workspace there with the agent.
     StartBranch { workspace: String, branch: String },
     /// Open the worktree that has branch, checking it out next to the workspace when none has it.
@@ -293,7 +305,7 @@ fn workspace_name(path: &str) -> String {
 }
 
 /// A new workspace for path whose first window is kind, and that window's id.
-fn new_workspace(path: &str, kind: &str, command: Option<&str>) -> Result<(String, Option<String>), String> {
+pub(super) fn new_workspace(path: &str, kind: &str, command: Option<&str>) -> Result<(String, Option<String>), String> {
     let session = tmux::ensure_workspace_with(path, &workspace_name(path), kind, command)?;
     let w = tmux::call(&["list-windows", "-t", &format!("={session}:"), "-F", "#{window_id}"])?.lines().next().map(String::from);
     Ok((session, w))
@@ -674,6 +686,23 @@ pub fn run(hub: &Hub, action: Action) -> Result<Done, String> {
                 None => window(&session, &path, &name, Some(&command))?,
             };
             Ok(Done { message: Some(message(&session)), workspace: Some(session), window: Some(w), path: None, pipeline: None })
+        }
+        Action::ScheduleSave { schedule } => Ok(said(super::schedule::save(schedule)?)),
+        Action::ScheduleRunNow { schedule } => {
+            let id = schedule.id.clone();
+            let run = super::schedule::start(hub, &schedule, id, None)?;
+            if let Some(e) = run.error {
+                return Err(e);
+            }
+            Ok(Done { message: Some("Started the run".into()), workspace: run.workspace, path: run.dir, ..Done::default() })
+        }
+        Action::SchedulePause { id, paused } => Ok(said(super::schedule::set_enabled(&id, !paused)?)),
+        Action::ScheduleDelete { id } => Ok(said(super::schedule::delete(&id)?)),
+        Action::ScheduleMerge { run } => Ok(said(super::schedule::merge(hub, &run)?)),
+        Action::ScheduleDiscard { run } => Ok(said(super::schedule::discard(hub, &run)?)),
+        Action::ScheduleDismiss { run } => {
+            super::schedule::dismiss(&run)?;
+            Ok(Done::default())
         }
         Action::SetAgent { command } => {
             crate::agent::set(&command)?;

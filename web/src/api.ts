@@ -317,6 +317,54 @@ export interface Agent {
   activity: number;
 }
 
+/** When a schedule runs, in the hub machine's local time. day 0 is Sunday. */
+export type When =
+  | { kind: "daily"; time: string }
+  | { kind: "weekdays"; time: string }
+  | { kind: "weekly"; day: number; time: string }
+  | { kind: "once"; date: string; time: string }
+  | { kind: "cron"; cron: string };
+
+export type Permission = "accept_edits" | "ask";
+
+export interface ScheduleDraft {
+  id?: string;
+  path: string;
+  prompt: string;
+  when: When;
+  permission: Permission;
+  model: string;
+  tools: string;
+}
+
+export interface Schedule extends Required<ScheduleDraft> {
+  short_path: string;
+  repo: string;
+  enabled: boolean;
+  /** Null when paused, or a one-off that ran. */
+  next: number | null;
+  last: number | null;
+}
+
+export interface ScheduleRun {
+  id: string;
+  schedule: string | null;
+  prompt: string;
+  path: string;
+  repo: string;
+  started: number;
+  /** The slot it was due at, when jugglr was not running then. */
+  late_for: number | null;
+  dir: string | null;
+  branch: string | null;
+  base: string | null;
+  workspace: string | null;
+  error: string | null;
+  merged: string | null;
+  /** Its worktree was removed outside the Scheduled view. */
+  gone: boolean;
+}
+
 export interface ClosedWorkspace {
   key: string;
   id: string;
@@ -442,6 +490,7 @@ export interface State {
   /** Set while the GitHub plugin is on. */
   github: { loading: boolean; errors: [string, string][]; reviews: GithubItem[]; authored: GithubItem[]; issues: GithubItem[] } | null;
   closed: ClosedWorkspace[];
+  schedules: { schedules: Schedule[]; runs: ScheduleRun[] };
   chat_dir: string;
   /** The theme from config.toml, used when this browser has not picked one. */
   web_theme: string;
@@ -491,6 +540,13 @@ export type Action =
   | { type: "set_web_setting"; key: string; value: unknown }
   | { type: "set_prompt"; kind: PromptKind; name: string; text: string }
   | { type: "new_agent"; path: string; prompt?: string }
+  | { type: "schedule_save"; schedule: ScheduleDraft }
+  | { type: "schedule_run_now"; schedule: ScheduleDraft }
+  | { type: "schedule_pause"; id: string; paused: boolean }
+  | { type: "schedule_delete"; id: string }
+  | { type: "schedule_merge"; run: string }
+  | { type: "schedule_discard"; run: string }
+  | { type: "schedule_dismiss"; run: string }
   | { type: "open_workspace"; path: string; kind?: "agent" | "shell" | "nvim" }
   | { type: "close_workspace"; workspace: string }
   | { type: "start_branch"; workspace: string; branch: string }

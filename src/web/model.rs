@@ -315,6 +315,7 @@ pub fn state(snap: &Snapshot, cfg: &Config) -> Value {
         "hostname": crate::machine::hostname(),
         "plugins": crate::plugins::state(),
         "github": github.then(crate::github::state),
+        "schedules": super::schedule::state(),
         "closed": crate::closed::list().iter().map(|c| json!({
             "key": c.id,
             "id": c.id,

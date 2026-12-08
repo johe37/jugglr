@@ -76,11 +76,11 @@ export { peek, setPeek };
 export const toggleNav = () => (focus() || docked() ? flipNav() : setPeek(!peek()));
 
 /** The part of the app the left rail has picked. A part with a list shows it in the sidebar. */
-/** A core part (workspaces, agents, skills, dev servers, insights) or a plugin's rail item, by id. */
+/** A core part (workspaces, agents, skills, scheduled, dev servers, insights) or a plugin's rail item, by id. */
 export type Section = string;
 export const section = (): Section => {
   const r = route();
-  if (r.view === "agents" || r.view === "insights" || r.view === "servers" || r.view === "skills" || r.view === "plugins") return r.view;
+  if (r.view === "agents" || r.view === "insights" || r.view === "servers" || r.view === "skills" || r.view === "scheduled" || r.view === "plugins") return r.view;
   return railItems().find((x) => x.owns(r))?.id ?? "workspaces";
 };
 export const hasSidebar = () => section() === "workspaces" || !!railItems().find((x) => x.id === section())?.sidebar;
@@ -88,7 +88,7 @@ export const hasSidebar = () => section() === "workspaces" || !!railItems().find
 // The element a page fills with its own list, as GitLab does; null while no sidebar shows.
 export const [sidebarSlot, setSidebarSlot] = createSignal<HTMLElement | null>(null);
 
-const CORE_SECTIONS: Section[] = ["workspaces", "agents", "skills", "servers", "insights"];
+const CORE_SECTIONS: Section[] = ["workspaces", "agents", "skills", "scheduled", "servers", "insights"];
 const [savedSections, setSectionOrder] = createSignal<Section[]>((readStored("rail-order") ?? "").split(",").filter((s, i, all) => s && all.indexOf(s) === i));
 export const sectionOrder = (): Section[] => {
   const all = [...CORE_SECTIONS, ...railItems().map((x) => x.id)];
