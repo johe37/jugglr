@@ -157,13 +157,15 @@ export interface Resizable {
   resizing: () => boolean;
   set: (w: number) => void;
   reset: () => void;
-  /** dir is 1 when the column grows as the pointer moves right, -1 when it grows to the left. */
-  start: (e: PointerEvent, dir: 1 | -1) => void;
+  /** dir is 1 when the column grows as the pointer moves right, -1 when it grows to the left. fold overrides how the column hides. */
+  start: (e: PointerEvent, dir: 1 | -1, fold?: Collapse) => void;
 }
+
+export type Collapse = { threshold: number; hidden: () => boolean; setHidden: (v: boolean) => void };
 
 /** A column width that the user drags, kept in this browser. */
 /** With collapse, a drag below threshold folds the column away and a drag out again brings it back. */
-export function resizable(key: string, initial: number, min: number, max: number, collapse?: { threshold: number; hidden: () => boolean; setHidden: (v: boolean) => void }): Resizable {
+export function resizable(key: string, initial: number, min: number, max: number, collapse?: Collapse): Resizable {
   const clamp = (w: number) => Math.round(Math.min(max, Math.max(min, w)));
   const saved = Number(readStored(key));
   const [width, setWidth] = createSignal(saved ? clamp(saved) : initial);
@@ -174,21 +176,21 @@ export function resizable(key: string, initial: number, min: number, max: number
     setWidth(clamp(w));
     writeStored(key, String(width()));
   };
-  const start = (e: PointerEvent, dir: 1 | -1) => {
+  const start = (e: PointerEvent, dir: 1 | -1, fold = collapse) => {
     if (e.button !== 0) return;
     e.preventDefault();
     const x0 = e.clientX;
-    const w0 = collapse?.hidden() ? 0 : width();
+    const w0 = fold?.hidden() ? 0 : width();
     // Captured, so a release over an iframe or outside the window still ends the drag.
     const el = e.currentTarget as HTMLElement;
     el.setPointerCapture(e.pointerId);
     const move = (ev: PointerEvent) => {
       if (ev.buttons === 0) return up();
       const w = w0 + dir * (ev.clientX - x0);
-      if (collapse) {
-        const fold = w < collapse.threshold;
-        if (fold !== collapse.hidden()) collapse.setHidden(fold);
-        if (fold) return;
+      if (fold) {
+        const hide = w < fold.threshold;
+        if (hide !== fold.hidden()) fold.setHidden(hide);
+        if (hide) return;
       }
       setWidth(clamp(w));
     };
@@ -210,6 +212,8 @@ export function resizable(key: string, initial: number, min: number, max: number
   return { width, resizing, set, reset: () => set(initial), start };
 }
 
+// The floating sidebar folds by closing, so the saved state stays as it was.
+export const navFloat: Collapse = { threshold: 120, hidden: () => !peek(), setHidden: (v) => setPeek(!v) };
 export const navWidth = resizable("nav-width", 248, 200, 480, { threshold: 120, hidden: navHidden, setHidden: setNavHidden });
 export const panelWidth = resizable("panel-width", 300, 240, 640, { threshold: 120, hidden: panelHidden, setHidden: setPanelHidden });
 

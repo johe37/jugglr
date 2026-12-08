@@ -33,7 +33,7 @@ import {
   store,
   theme,
 } from "./store";
-import { docked, focus, hasSidebar, navWidth, peek, setPeek, showNav, toggleFocus, toggleNav, workspaceRoute } from "./layout";
+import { docked, focus, hasSidebar, navFloat, navWidth, peek, setPeek, showNav, toggleFocus, toggleNav, workspaceRoute } from "./layout";
 import { atLeastMd, chordMod, cls, errorText } from "./util";
 
 const ScheduledView = lazy(() => import("./components/Scheduled").then((m) => ({ default: m.ScheduledView })));
@@ -77,6 +77,7 @@ function drawFavicon(waiting: number, fill: string, ring: string) {
 
 export function App() {
   const [drawer, setDrawer] = createSignal(false);
+  let edgeX = 0;
   const [hiddenWarnings, setHiddenWarnings] = createSignal("");
 
   createEffect(() => {
@@ -209,9 +210,13 @@ export function App() {
             <Show when={hasSidebar() && !docked()}>
               <div
                 data-nav-edge
-                title="Show the sidebar (|)"
-                class={cls("absolute inset-y-0 -right-[3px] z-10 w-[5px] cursor-pointer transition-colors hover:bg-accent/40", peek() && "bg-accent/40")}
-                onPointerDown={() => setPeek(!peek())}
+                title="Drag or click to show the sidebar (|)"
+                class={cls("absolute inset-y-0 -right-[3px] z-10 w-[5px] cursor-col-resize transition-colors hover:bg-accent/40", peek() && "bg-accent/40")}
+                onPointerDown={(e) => {
+                  edgeX = e.clientX;
+                  navWidth.start(e, 1, navFloat);
+                }}
+                onPointerUp={(e) => Math.abs(e.clientX - edgeX) < 4 && setPeek(!peek())}
               />
             </Show>
           </aside>

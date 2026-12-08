@@ -6,11 +6,11 @@ import { setSidebarNav, showFiveHour, showTokens, showWeekly, sidebarHidden, sid
 import { MenuItem, Popup } from "./Commits";
 import { alive, keyText, cls, tokens, until, worst } from "../util";
 import { Bot, Branch, Chart, Chat, Check, ChevronDown, diffIcon, Cog, Folder, Globe, History, Keyboard, PanelLeft, Plus, Puzzle, Refresh, Search, Sparkles, Clock, Workspaces, X } from "./icons";
-import { RAIL_WIDTH, moveSection, navWidth, pickSection, section, sectionOrder, setPeek, setSidebarSlot, stored, toggleNav, workspaceRoute, type Section } from "../layout";
+import { RAIL_WIDTH, moveSection, navFloat, navWidth, pickSection, section, sectionOrder, setPeek, setSidebarSlot, stored, toggleNav, workspaceRoute, type Section } from "../layout";
 import { desktop } from "../keymap";
 import { runsNeedingYou, view as runView, type RunState } from "../schedule";
 import { pipelineStatus, railItems, troubled } from "../plugins";
-import { IconButton, Kbd, RailBadge, RailMark, Spinner, StatusDot, WindowIcon, kindIcon, SectionTitle, Ago, railItem } from "./ui";
+import { IconButton, Kbd, RailBadge, RailMark, Spinner, StatusDot, WindowIcon, kindIcon, SectionTitle, Ago, railItem, Resizer } from "./ui";
 
 /** The desktop app and an installed web app have no reload button of their own. */
 const chromeless = desktop || matchMedia("(display-mode: standalone)").matches;
@@ -1050,6 +1050,7 @@ export function SidebarFloat() {
   return (
     <aside ref={el} class="fixed inset-y-0 z-40 border-r border-line bg-panel shadow-float animate-fade-in" style={{ left: `${RAIL_WIDTH}px`, width: `${navWidth.width()}px` }}>
       <SidebarContent onNavigate={() => setPeek(false)} />
+      <Resizer size={navWidth} side="right" label="Sidebar width" fold={navFloat} />
     </aside>
   );
 }

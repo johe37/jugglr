@@ -3,7 +3,7 @@ import { Dynamic, Portal } from "solid-js/web";
 import type { Status, Win } from "../api";
 import { STATUS, age, cls, errorText, keyParts, keyText, tokens } from "../util";
 import { now } from "../store";
-import type { Resizable } from "../layout";
+import type { Collapse, Resizable } from "../layout";
 import { Bot, Chevron, ChevronDown, Code, Terminal } from "./icons";
 
 export function kindIcon(w: Win, size = 14) {
@@ -413,7 +413,7 @@ export function MenuButton(p: {
  * A drag handle on the edge of a column. side is the edge it sits on.
  * The parent must be positioned. Arrow keys resize too; a double-click resets.
  */
-export function Resizer(p: { size: Resizable; side: "left" | "right"; label: string; class?: string }) {
+export function Resizer(p: { size: Resizable; side: "left" | "right"; label: string; class?: string; fold?: Collapse }) {
   const dir = () => (p.side === "right" ? 1 : -1);
   return (
     <div
@@ -423,7 +423,7 @@ export function Resizer(p: { size: Resizable; side: "left" | "right"; label: str
       aria-valuenow={p.size.width()}
       tabIndex={0}
       title="Drag to resize. Double-click to reset."
-      onPointerDown={(e) => p.size.start(e, dir())}
+      onPointerDown={(e) => p.size.start(e, dir(), p.fold)}
       onDblClick={() => p.size.reset()}
       onKeyDown={(e) => {
         if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
