@@ -402,7 +402,7 @@ fn check(d: &Draft) -> Result<(), String> {
     spec(&d.when).map(|_| ())
 }
 
-const SESSION: &str = "_scheduled";
+const SESSION: &str = crate::tmux::SCHEDULED_SESSION;
 
 /// A window in the hidden session that runs command in dir; its window and pane ids.
 fn spawn_window(dir: &str, name: &str, command: &str) -> Result<(String, String), String> {

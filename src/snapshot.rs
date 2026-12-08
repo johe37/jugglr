@@ -568,9 +568,11 @@ impl Collector {
         let sessions = load_sessions_from(live, self.cfg.stale_minutes);
 
         let on_hub = |s: &Session| s.tmux_socket.as_deref().is_some_and(|sock| tmux::canonical(sock) == hub_socket);
+        // Scheduled runs have no workspace, so their Claudes count as agents elsewhere.
+        let scheduled: HashSet<&str> = all_panes.iter().filter(|p| p.session == tmux::SCHEDULED_SESSION).map(|p| p.pane_id.as_str()).collect();
         let in_hub: HashMap<String, Session> = sessions
             .iter()
-            .filter(|s| s.status.alive() && on_hub(s))
+            .filter(|s| s.status.alive() && on_hub(s) && !s.tmux_pane.as_deref().is_some_and(|p| scheduled.contains(p)))
             .filter_map(|s| Some((s.tmux_pane.clone()?, s.clone())))
             .collect();
         let mut closed: Vec<Session> = sessions.iter().filter(|s| !s.status.alive() && !s.cwd.is_empty()).cloned().collect();

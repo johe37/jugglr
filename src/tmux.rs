@@ -11,6 +11,8 @@ use crate::theme::*;
 pub const SOCKET_NAME: &str = "jugglr";
 pub const HUB_SESSION: &str = "_hub";
 pub const POOL_SESSION: &str = "_pool";
+/// Hidden, but its Claudes are agents: the scheduled runs.
+pub const SCHEDULED_SESSION: &str = "_scheduled";
 
 pub fn summary_file() -> PathBuf {
     state_dir().join("summary")
