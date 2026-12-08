@@ -239,7 +239,8 @@ pub fn live_claudes() -> Vec<Live> {
 }
 
 // shortcut: ~/.claude.json is Claude Code's internal config, not a public API. Claude trusts a folder when it or a
-// parent has hasTrustDialogAccepted. An unreadable file counts as trusted, so nothing shows a dialog that is not there.
+// parent has hasTrustDialogAccepted, or the main checkout of the git worktree it is in: Claude saves the trust there.
+// An unreadable file counts as trusted, so nothing shows a dialog that is not there.
 pub fn trusted(path: &str) -> bool {
     static CACHE: std::sync::Mutex<Option<(SystemTime, Option<Vec<String>>)>> = std::sync::Mutex::new(None);
     let file = home().join(".claude.json");
@@ -253,7 +254,17 @@ pub fn trusted(path: &str) -> bool {
         *cache = Some((modified, parsed));
     }
     let Some((_, Some(dirs))) = cache.as_ref() else { return true };
-    std::path::Path::new(path).ancestors().any(|a| dirs.iter().any(|d| std::path::Path::new(d) == a))
+    let within = |p: &std::path::Path| p.ancestors().any(|a| dirs.iter().any(|d| std::path::Path::new(d) == a));
+    let path = std::path::Path::new(path);
+    within(path) || main_checkout(path).is_some_and(|m| within(&m))
+}
+
+/// The main checkout of the git worktree that path is in, from the gitdir in its .git file.
+fn main_checkout(path: &std::path::Path) -> Option<PathBuf> {
+    let dot_git = path.ancestors().map(|a| a.join(".git")).find(|g| g.exists())?;
+    let text = std::fs::read_to_string(dot_git).ok()?;
+    let gitdir = text.trim().strip_prefix("gitdir:")?.trim();
+    gitdir.split_once("/.git/worktrees/").map(|(root, _)| PathBuf::from(root))
 }
 
 /// Where Claude Code keeps the transcripts of sessions started in cwd.
@@ -336,5 +347,20 @@ mod live_tests {
     fn project_dir_mangles_like_claude_code() {
         assert_eq!(super::project_dir("/var/home/me/repos/agents-hub"), "-var-home-me-repos-agents-hub");
         assert_eq!(super::project_dir("/a/b.c_d"), "-a-b-c-d");
+    }
+}
+
+#[cfg(test)]
+mod trust_tests {
+    use super::*;
+
+    #[test]
+    fn finds_the_main_checkout_of_a_worktree() {
+        let dir = std::env::temp_dir().join(format!("jugglr-trust-{}", std::process::id()));
+        let wt = dir.join("reviews/x-1");
+        std::fs::create_dir_all(wt.join("sub")).unwrap();
+        std::fs::write(wt.join(".git"), "gitdir: /home/u/clones/x/.git/worktrees/x-1\n").unwrap();
+        assert_eq!(main_checkout(&wt.join("sub")), Some(PathBuf::from("/home/u/clones/x")));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }
