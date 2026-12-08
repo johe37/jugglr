@@ -635,6 +635,14 @@ impl Collector {
             let sections: Vec<Section> = self.cfg.sections.iter().copied().chain([Section::GitlabTodos]).collect();
             self.inbox.get(seen, &sections)
         } else { crate::gitlab::Inbox { loaded: true, ..Default::default() } };
+        // A review checkout is detached, so its branch finds no MR: match it by the directory the hub checked it out to.
+        for ws in workspaces.iter_mut().filter(|w| w.mr.is_none()) {
+            let path = tmux::canonical(&ws.path);
+            let dir_of = |m: &crate::gitlab::Mr| [m.review_dir(), m.branch_dir()].iter().any(|d| tmux::canonical(&d.display().to_string()) == path);
+            if let Some(m) = inbox.reviews.iter().chain(&inbox.authored).chain(&inbox.assigned).find(|m| dir_of(m)) {
+                ws.mr = self.mrs.get(&ws.path, &m.branch, seen).or_else(|| Some(m.clone()));
+            }
+        }
         Snapshot {
             workspaces,
             agents,
