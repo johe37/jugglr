@@ -166,24 +166,44 @@ fn find(dir: &str) -> Vec<Found> {
     out
 }
 
+/// The skills Claude has in every folder: your own, the plugins' your settings turn on, and claude.ai's.
+/// Then each repo's own, which Claude finds only when it starts in that repo.
+fn find_all(repos: &[String]) -> Vec<(Found, Option<String>)> {
+    // From the home folder, no folder's own skills are found: only the ones Claude has everywhere.
+    let mut out: Vec<(Found, Option<String>)> = find(&crate::config::home().to_string_lossy()).into_iter().map(|f| (f, None)).collect();
+    for repo in repos {
+        let mut found = vec![];
+        skills(&Path::new(repo).join(".claude/skills"), "", "Project", &mut found);
+        commands(&Path::new(repo).join(".claude/commands"), "", "Project", &mut found);
+        out.extend(found.into_iter().map(|f| (f, Some(repo.clone()))));
+    }
+    out
+}
+
+fn item(f: &Found, repo: Option<&str>) -> Value {
+    json!({
+        "command": f.command,
+        "description": f.front.description,
+        "hint": f.front.hint,
+        "scope": f.scope,
+        "kind": f.kind,
+        "path": crate::config::shorten(&f.path.to_string_lossy()),
+        "file": f.path.to_string_lossy(),
+        "editable": editable(&f.scope),
+        "text": std::fs::read_to_string(&f.path).unwrap_or_default(),
+        "repo": repo,
+        "repo_name": repo.and_then(|r| Path::new(r).file_name()).map(|n| n.to_string_lossy()),
+    })
+}
+
 pub fn list(dir: &str) -> Value {
-    let items: Vec<Value> = find(dir)
-        .into_iter()
-        .filter(|f| !f.front.hidden)
-        .map(|f| {
-            json!({
-                "command": f.command,
-                "description": f.front.description,
-                "hint": f.front.hint,
-                "scope": f.scope,
-                "kind": f.kind,
-                "path": crate::config::shorten(&f.path.to_string_lossy()),
-                "file": f.path.to_string_lossy(),
-                "editable": editable(&f.scope),
-                "text": std::fs::read_to_string(&f.path).unwrap_or_default(),
-            })
-        })
-        .collect();
+    let items: Vec<Value> = find(dir).iter().filter(|f| !f.front.hidden).map(|f| item(f, None)).collect();
+    json!({ "skills": items })
+}
+
+/// Every skill, apart from any workspace: the ones Claude has everywhere, and each repo's own with its repo.
+pub fn list_all(repos: &[String]) -> Value {
+    let items: Vec<Value> = find_all(repos).iter().filter(|(f, _)| !f.front.hidden).map(|(f, r)| item(f, r.as_deref())).collect();
     json!({ "skills": items })
 }
 
@@ -228,11 +248,15 @@ pub fn create(dir: &str, scope: &str, name: &str, description: &str, body: &str)
     Ok(path)
 }
 
-/// Only your own skills listed for dir can be written. `old` is the text the page loaded;
-/// a file changed since is not overwritten.
-pub fn save(dir: &str, file: &str, old: &str, text: &str) -> Result<(), String> {
+/// Only your own skills listed for dir, or among every repo's without dir, can be written.
+/// `old` is the text the page loaded; a file changed since is not overwritten.
+pub fn save(dir: Option<&str>, repos: &[String], file: &str, old: &str, text: &str) -> Result<(), String> {
     let path = PathBuf::from(file);
-    if !find(dir).iter().any(|f| f.path == path && editable(&f.scope)) {
+    let listed = match dir {
+        Some(d) => find(d).iter().any(|f| f.path == path && editable(&f.scope)),
+        None => find_all(repos).iter().any(|(f, _)| f.path == path && editable(&f.scope)),
+    };
+    if !listed {
         return Err(format!("{} is not one of your skills here", crate::config::shorten(file)));
     }
     if std::fs::read_to_string(&path).unwrap_or_default() != old {
@@ -277,6 +301,10 @@ mod tests {
         commands(&root.join(".claude/commands"), "", "Project", &mut out);
         let got: Vec<(&str, &str)> = out.iter().map(|f| (f.command.as_str(), f.front.description.as_str())).collect();
         assert_eq!(got, [("deploy", "Deploy"), ("git:sync", "Sync the branch")]);
+        let repo = root.display().to_string();
+        let all = find_all(std::slice::from_ref(&repo));
+        let mine: Vec<&str> = all.iter().filter(|(_, r)| r.as_ref() == Some(&repo)).map(|(f, _)| f.command.as_str()).collect();
+        assert_eq!(mine, ["deploy", "git:sync"], "a repo's own skills come with their repo");
         std::fs::remove_dir_all(&root).unwrap();
     }
 }

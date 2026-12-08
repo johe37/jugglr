@@ -1,6 +1,5 @@
 import { For, Show, createMemo, createSignal, type JSX } from "solid-js";
 import { getJSON, type Workspace } from "../api";
-import { workspaceRoute } from "../layout";
 import { act, goWhenShown, isBusy, setScheduleForm, state } from "../store";
 import { blankDraft } from "../schedule";
 import { cls, safeResource } from "../util";
@@ -8,27 +7,35 @@ import { Bot, ChevronDown, Clock, Play, Plus, Refresh, Rename, Search, Sparkles 
 import { Markdown } from "./Markdown";
 import { Badge, Button, Empty, IconButton } from "./ui";
 
-type Skill = { command: string; description: string; hint: string; scope: string; kind: "skill" | "command"; path: string; file: string; editable: boolean; text: string };
+/** repo is set for a project's skill in the list of every skill: Claude finds it only when it starts there. */
+type Skill = { command: string; description: string; hint: string; scope: string; kind: "skill" | "command"; path: string; file: string; editable: boolean; text: string; repo: string | null; repo_name: string | null };
 type Where = "project" | "user";
 
-// The project's own first, then the user's, plugins and claude.ai.
-const rank = (scope: string) => (scope === "Project" ? 0 : scope === "User" ? 1 : scope.startsWith("Plugin") ? 2 : 3);
+// In a workspace, the project's own come first; in the list of every skill, the ones Claude has everywhere do.
+const rank = (scope: string, inWorkspace: boolean) => {
+  if (scope.startsWith("Project")) return inWorkspace ? 0 : 4;
+  return scope === "User" ? 1 : scope.startsWith("Plugin") ? 2 : 3;
+};
+const group = (s: Skill) => (s.repo_name ? `Project · ${s.repo_name}` : s.scope);
 const body = (text: string) => text.replace(/^---\n[\s\S]*?\n---\n?/, "");
 
-/** Start an agent in the workspace that runs /command with the arguments. */
-async function run(ws: Workspace, s: Skill, args: string) {
-  const r = await act({ type: "new_agent", path: ws.path, prompt: `/${s.command} ${args}`.trim() }, { key: `skill:${s.command}` });
+/** Start an agent in path that runs /command with the arguments. */
+async function run(path: string, s: Skill, args: string) {
+  const r = await act({ type: "new_agent", path, prompt: `/${s.command} ${args}`.trim() }, { key: `skill:${s.command}` });
   if (r.ok && r.workspace && r.window) await goWhenShown(r.workspace, r.window);
 }
 
 const field = "w-full rounded-md border border-line-strong bg-raised px-2.5 text-sm outline-none placeholder:text-fg-3 focus:border-accent/60";
 
-function SkillRow(p: { ws: Workspace; skill: Skill; open: boolean; toggle: () => void; reload: () => void; compact?: boolean }) {
+/** Where a skill runs: in the workspace it is listed for, its own repo, or as a chat outside any repo. */
+const place = (s: Skill, ws?: Workspace) => ws?.path ?? s.repo ?? state.chat_dir;
+
+function SkillRow(p: { ws?: Workspace; skill: Skill; open: boolean; toggle: () => void; reload: () => void; compact?: boolean }) {
   const [args, setArgs] = createSignal("");
   const [read, setRead] = createSignal(false);
   const [editing, setEditing] = createSignal<string | null>(null);
   const save = async () => {
-    const r = await act({ type: "save_skill", workspace: p.ws.name, file: p.skill.file, old: p.skill.text, text: editing()! }, { key: `save-skill:${p.skill.file}` });
+    const r = await act({ type: "save_skill", workspace: p.ws?.name, file: p.skill.file, old: p.skill.text, text: editing()! }, { key: `save-skill:${p.skill.file}` });
     if (r.ok) {
       setEditing(null);
       p.reload();
@@ -82,7 +89,7 @@ function SkillRow(p: { ws: Workspace; skill: Skill; open: boolean; toggle: () =>
               class="flex items-center gap-2"
               onSubmit={(e) => {
                 e.preventDefault();
-                void run(p.ws, p.skill, args());
+                void run(place(p.skill, p.ws), p.skill, args());
               }}
             >
               <input
@@ -90,11 +97,11 @@ function SkillRow(p: { ws: Workspace; skill: Skill; open: boolean; toggle: () =>
                 value={args()}
                 onInput={(e) => setArgs(e.currentTarget.value)}
                 onKeyDown={(e) => e.key === "Escape" && p.toggle()}
-                placeholder={p.skill.hint || "Arguments (optional)"}
+                placeholder={p.skill.hint || (p.ws || p.skill.repo ? "Arguments (optional)" : "Arguments, such as a folder (optional)")}
                 class={cls(field, "h-8 min-w-0 flex-1 font-mono")}
               />
               <Button size="sm" variant="primary" type="submit" loading={isBusy(`skill:${p.skill.command}`)}>
-                <Play size={12} /> {p.compact ? "Run" : `Run in ${p.ws.name}`}
+                <Play size={12} /> {p.compact || !(p.ws ?? p.skill.repo_name) ? "Run" : `Run in ${p.ws?.name ?? p.skill.repo_name}`}
               </Button>
               {/* A scheduled run starts outside the project, where its own skills are not found. */}
               <Show when={p.skill.scope !== "Project"}>
@@ -103,6 +110,9 @@ function SkillRow(p: { ws: Workspace; skill: Skill; open: boolean; toggle: () =>
                 </Button>
               </Show>
             </form>
+          </Show>
+          <Show when={!p.ws && !p.skill.repo && editing() === null}>
+            <p class="text-xs text-fg-3">Starts a chat outside any repo. Name a folder in the arguments if the skill needs one.</p>
           </Show>
           <div class="flex items-center gap-3 text-xs text-fg-3">
             <span class="min-w-0 flex-1 truncate" title={p.skill.path}>
@@ -145,25 +155,27 @@ function WherePick(p: { value: Where; set: (w: Where) => void; ws: Workspace }) 
 }
 
 /** Make a skill: write it yourself, or describe it and let Claude write it. */
-function NewSkill(p: { ws: Workspace; skills: Skill[]; done: (opened?: string) => void }) {
+function NewSkill(p: { ws?: Workspace; skills: Skill[]; done: (opened?: string) => void }) {
   const [mode, setMode] = createSignal<"write" | "claude">("claude");
-  const [where, setWhere] = createSignal<Where>("project");
+  // Without a workspace, a skill is your own: a project's is made from its workspace.
+  const [where, setWhere] = createSignal<Where>(p.ws ? "project" : "user");
   const [name, setName] = createSignal("");
   const [description, setDescription] = createSignal("");
   const [text, setText] = createSignal("");
   const [idea, setIdea] = createSignal("");
   const slug = (v: string) => v.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+/, "").slice(0, 64);
   const create = async () => {
-    const r = await act({ type: "create_skill", workspace: p.ws.name, scope: where(), name: name(), description: description(), text: text() }, { key: "create-skill" });
+    const r = await act({ type: "create_skill", workspace: p.ws?.name, scope: where(), name: name(), description: description(), text: text() }, { key: "create-skill" });
     if (r.ok) p.done(`${where() === "project" ? "Project" : "User"}/${name()}`);
   };
   // skill-creator knows how to write a good skill; without it Claude gets the rules in the prompt.
   const creator = () => p.skills.find((s) => s.command.split(":").pop() === "skill-creator");
   const ask = async () => {
     const dir = where() === "project" ? ".claude/skills in the repo root" : "~/.claude/skills";
-    const task = `Write a Claude Code skill that does this: ${idea().trim()}\n\nRead the project first, so the skill fits it. Save it as <name>/SKILL.md in ${dir}. Give it front matter with a short lowercase name and a description that says what the skill does and when Claude should use it.`;
+    const read = p.ws ? "Read the project first, so the skill fits it. " : "";
+    const task = `Write a Claude Code skill that does this: ${idea().trim()}\n\n${read}Save it as <name>/SKILL.md in ${dir}. Give it front matter with a short lowercase name and a description that says what the skill does and when Claude should use it.`;
     const prompt = creator() ? `/${creator()!.command} ${task}` : task;
-    const r = await act({ type: "new_agent", path: p.ws.path, prompt }, { key: "create-skill" });
+    const r = await act({ type: "new_agent", path: p.ws?.path ?? state.chat_dir, prompt }, { key: "create-skill" });
     if (!r.ok) return;
     p.done();
     if (r.workspace && r.window) await goWhenShown(r.workspace, r.window);
@@ -180,7 +192,9 @@ function NewSkill(p: { ws: Workspace; skills: Skill[]; done: (opened?: string) =
             )}
           </For>
         </div>
-        <WherePick value={where()} set={setWhere} ws={p.ws} />
+        <Show when={p.ws} fallback={<span class="text-xs text-fg-3">In ~/.claude/skills, for every project. Make a project's skill from its workspace.</span>}>
+          {(ws) => <WherePick value={where()} set={setWhere} ws={ws()} />}
+        </Show>
       </div>
       <Show
         when={mode() === "write"}
@@ -196,7 +210,7 @@ function NewSkill(p: { ws: Workspace; skills: Skill[]; done: (opened?: string) =
             />
             <div class="flex flex-wrap items-center gap-2">
               <Button size="sm" variant="primary" disabled={!idea().trim()} loading={isBusy("create-skill")} onClick={ask}>
-                <Bot size={13} /> Start Claude in {p.ws.name}
+                <Bot size={13} /> {p.ws ? `Start Claude in ${p.ws.name}` : "Start Claude"}
               </Button>
               <Button size="sm" variant="ghost" onClick={() => p.done()}>
                 Cancel
@@ -237,11 +251,12 @@ function NewSkill(p: { ws: Workspace; skills: Skill[]; done: (opened?: string) =
   );
 }
 
-/** The skills and slash commands Claude finds in the workspace, grouped by where they come from, to run in a new agent. */
-export function SkillList(p: { ws: Workspace; compact?: boolean; lead?: JSX.Element }) {
+/** The skills and slash commands Claude finds, grouped by where they come from, to run in a new agent.
+ * With a workspace, the ones Claude has there; without, every skill, with each repo's own under its name. */
+export function SkillList(p: { ws?: Workspace; compact?: boolean; lead?: JSX.Element }) {
   const [list, { refetch }] = safeResource(
-    () => p.ws.path,
-    (path) => getJSON<{ skills: Skill[] }>(`/api/skills?path=${encodeURIComponent(path)}`),
+    () => p.ws?.path ?? "*",
+    (path) => getJSON<{ skills: Skill[] }>(path === "*" ? "/api/skills" : `/api/skills?path=${encodeURIComponent(path)}`),
   );
   const [q, setQ] = createSignal("");
   const [open, setOpen] = createSignal<string | null>(null);
@@ -251,9 +266,9 @@ export function SkillList(p: { ws: Workspace; compact?: boolean; lead?: JSX.Elem
     const by = new Map<string, Skill[]>();
     for (const s of list.latest?.skills ?? []) {
       if (words && !`${s.command} ${s.description}`.toLowerCase().includes(words)) continue;
-      by.set(s.scope, [...(by.get(s.scope) ?? []), s]);
+      by.set(group(s), [...(by.get(group(s)) ?? []), s]);
     }
-    return [...by.entries()].sort(([a], [b]) => rank(a) - rank(b) || a.localeCompare(b));
+    return [...by.entries()].sort(([a], [b]) => rank(a, !!p.ws) - rank(b, !!p.ws) || a.localeCompare(b));
   });
   return (
     <div class="flex flex-col">
@@ -307,7 +322,7 @@ export function SkillList(p: { ws: Workspace; compact?: boolean; lead?: JSX.Elem
                   <ul class="flex flex-col gap-0.5">
                     <For each={skills}>
                       {(s) => {
-                        const id = `${s.scope}/${s.command}`;
+                        const id = `${group(s)}/${s.command}`;
                         return <SkillRow ws={p.ws} skill={s} compact={p.compact} reload={refetch} open={open() === id} toggle={() => setOpen(open() === id ? null : id)} />;
                       }}
                     </For>
@@ -346,36 +361,15 @@ export function SkillsPanel(p: { ws: Workspace }) {
   );
 }
 
-/** Browse every skill Claude finds for a workspace and start one there. */
+/** Every skill: your own and the plugins' run anywhere, a project's own runs in its repo. */
 export function SkillsView() {
-  const workspaces = () => state.workspaces.filter((w) => w.path !== state.chat_dir);
-  const start = () => {
-    const r = workspaceRoute();
-    return r?.view === "workspace" ? r.name : (workspaces()[0]?.name ?? null);
-  };
-  const [picked, setPicked] = createSignal<string | null>(null);
-  const ws = () => workspaces().find((w) => w.name === (picked() ?? start())) ?? workspaces()[0];
   return (
     <div class="mx-auto w-full max-w-4xl px-4 pb-24 pt-6 sm:px-8">
       <header class="mb-5">
         <h1 class="text-xl font-semibold tracking-[-0.02em] text-fg">Skills</h1>
-        <p class="mt-0.5 text-fg-2">The skills and slash commands Claude has. Run one in a new agent, or make your own.</p>
+        <p class="mt-0.5 text-fg-2">The skills and slash commands Claude has. Your own run anywhere. A project's own run in its repo.</p>
       </header>
-      <Show when={ws()} fallback={<Empty icon={<Sparkles size={22} />} title="No workspace" class="mt-16">Open a workspace to see the skills you can run in it.</Empty>}>
-        {(w) => (
-          <SkillList
-            ws={w()}
-            lead={
-              <label class="flex h-8 items-center gap-2 rounded-lg border border-line-strong bg-raised pl-2.5 pr-1 text-sm">
-                <span class="text-fg-3">Workspace</span>
-                <select class="h-full bg-transparent pr-1 text-fg outline-none" value={w().name} onChange={(e) => setPicked(e.currentTarget.value)}>
-                  <For each={workspaces()}>{(x) => <option value={x.name}>{x.name}</option>}</For>
-                </select>
-              </label>
-            }
-          />
-        )}
-      </Show>
+      <SkillList />
     </div>
   );
 }

@@ -699,11 +699,25 @@ async fn memory(State(hub): State<Arc<Hub>>, Query(q): Query<HashMap<String, Str
 }
 
 async fn skills_list(State(hub): State<Arc<Hub>>, Query(q): Query<HashMap<String, String>>) -> Response {
+    if !q.contains_key("path") {
+        let repos = known_repos(&hub);
+        return Json(tokio::task::spawn_blocking(move || skills::list_all(&repos)).await.unwrap_or_default()).into_response();
+    }
     let path = match known_path(&hub, &q) {
         Ok(p) => p,
         Err(r) => return r,
     };
     Json(tokio::task::spawn_blocking(move || skills::list(&path)).await.unwrap_or_default()).into_response()
+}
+
+/// The repos under the roots and those of the open workspaces, each once.
+fn known_repos(hub: &Hub) -> Vec<String> {
+    let snap = hub.snapshot();
+    let mut repos: Vec<String> = snap.dirs.iter().filter(|(_, repo)| *repo).map(|(p, _)| p.clone()).collect();
+    repos.extend(snap.workspaces.iter().filter(|w| w.git.is_some()).map(|w| w.path.clone()));
+    let mut seen = std::collections::HashSet::new();
+    repos.retain(|r| seen.insert(crate::tmux::canonical(r)));
+    repos
 }
 
 async fn schedule_next(Query(q): Query<HashMap<String, String>>) -> Json<Value> {

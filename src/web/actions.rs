@@ -51,8 +51,23 @@ pub enum Action {
     /// Write an instruction file of the workspace; old is the text the page loaded.
     SaveMemory { workspace: String, file: String, old: String, text: String },
     /// Write a new skill for the workspace's project, or for the user with scope "user".
-    CreateSkill { workspace: String, scope: String, name: String, description: String, text: String },
-    SaveSkill { workspace: String, file: String, old: String, text: String },
+    /// Without workspace, only your own skills for every project can be made.
+    CreateSkill {
+        #[serde(default)]
+        workspace: Option<String>,
+        scope: String,
+        name: String,
+        description: String,
+        text: String,
+    },
+    /// Without workspace, the file must be one of your skills or a repo's own.
+    SaveSkill {
+        #[serde(default)]
+        workspace: Option<String>,
+        file: String,
+        old: String,
+        text: String,
+    },
     /// Open an instruction file of the workspace in the editor.
     OpenMemory { workspace: String, file: String },
     SetAgent { command: String },
@@ -620,13 +635,18 @@ pub fn run(hub: &Hub, action: Action) -> Result<Done, String> {
             Ok(said(format!("Saved {}", shorten(&file))))
         }
         Action::CreateSkill { workspace, scope, name, description, text } => {
-            let ws = hub.snapshot().workspaces.iter().find(|w| w.name == workspace).cloned().ok_or("This workspace is gone")?;
-            let path = super::skills::create(&ws.path, &scope, name.trim(), &description, &text)?;
+            let dir = match workspace {
+                Some(w) => workspace_path(hub, &w)?,
+                None if scope == "user" => crate::config::home().display().to_string(),
+                None => return Err("Make a project's skill from its workspace".into()),
+            };
+            let path = super::skills::create(&dir, &scope, name.trim(), &description, &text)?;
             Ok(said(format!("Made /{} in {}", name.trim(), shorten(&path.to_string_lossy()))))
         }
         Action::SaveSkill { workspace, file, old, text } => {
-            let ws = hub.snapshot().workspaces.iter().find(|w| w.name == workspace).cloned().ok_or("This workspace is gone")?;
-            super::skills::save(&ws.path, &file, &old, &text)?;
+            let dir = workspace.map(|w| workspace_path(hub, &w)).transpose()?;
+            let repos = super::known_repos(hub);
+            super::skills::save(dir.as_deref(), &repos, &file, &old, &text)?;
             Ok(said(format!("Saved {}", shorten(&file))))
         }
         Action::OpenMemory { workspace, file } => {
