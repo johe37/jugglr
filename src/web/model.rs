@@ -311,6 +311,8 @@ pub fn state(snap: &Snapshot, cfg: &Config) -> Value {
             "port": s.port, "pid": s.pid, "name": s.name, "local": s.local, "dir": shorten(&s.cwd),
             "workspace": crate::servers::owner(s, &extra.paths).and_then(|p| snap.workspaces.iter().find(|w| w.path == p)).map(|w| &w.name),
         })).collect::<Vec<_>>(),
+        "forwards": crate::servers::forwards(),
+        "hostname": crate::machine::hostname(),
         "plugins": crate::plugins::state(),
         "github": github.then(crate::github::state),
         "closed": crate::closed::list().iter().map(|c| json!({

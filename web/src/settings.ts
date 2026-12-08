@@ -182,6 +182,15 @@ function listSetting<T extends string>(key: string, configKey: string, items: re
   return [has, toggle, meta] as const;
 }
 
+// Dev server ports the desktop app does not forward. The hub hands the list to the app.
+const [forwardOffList, setForwardOffList] = setting<string>("forward-off", "forward_off", "", (v) => /^[\d,]*$/.test(v as string), "a comma-separated list of ports", true);
+export const forwardOff = (port: number) => forwardOffList().split(",").includes(String(port));
+export function toggleForward(port: number) {
+  const ports = forwardOffList().split(",").filter(Boolean);
+  const p = String(port);
+  setForwardOffList((ports.includes(p) ? ports.filter((x) => x !== p) : [...ports, p]).join(","));
+}
+
 // Built-in plugins, by id; see plugins/index.ts. Off until the user turns them on. The hub reads it too.
 export const PLUGIN_IDS = ["gitlab", "github", "glci"] as const;
 export const [pluginOn, togglePluginOn] = listSetting("plugins", "plugins", PLUGIN_IDS, false, "", true);

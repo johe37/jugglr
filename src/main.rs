@@ -38,7 +38,7 @@ use std::process::ExitCode;
 use ratatui::crossterm::event::{DisableMouseCapture, EnableMouseCapture};
 use ratatui::crossterm::execute;
 
-const USAGE: &str = "usage: jugglr [<dir> | <query>] | ui [--no-mouse] | web [--port N | --socket PATH] [--no-open] | server [stop] | restart | stop [-y] | report | statusline | install-hooks [-y]
+const USAGE: &str = "usage: jugglr [<dir> | <query>] | ui [--no-mouse] | web [--port N | --socket PATH] [--no-open] | server [stop] | restart | stop [-y] | report | statusline | install-hooks [-y] | ports <client> <json>
 
 Open the jugglr workspace manager. Give a directory to open a workspace there,
 or a search query to open the picker with it.
@@ -51,7 +51,8 @@ or a search query to open the picker with it.
   stop            stop the tmux engine and close all workspaces and agents
   report          hook handler: read hook JSON from stdin
   statusline      status line command: store plan usage for the hub
-  install-hooks   add jugglr hooks and status line to ~/.claude/settings.json";
+  install-hooks   add jugglr hooks and status line to ~/.claude/settings.json
+  ports           for the desktop app: report its port forwards and print the dev server ports";
 
 fn exe() -> String {
     std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_else(|_| "jugglr".into())
@@ -196,7 +197,7 @@ fn run_web(args: &[String]) -> ExitCode {
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let first = args.first().map(String::as_str);
-    if !matches!(first, Some("report" | "statusline")) {
+    if !matches!(first, Some("report" | "statusline" | "ports")) {
         migrate::run();
     }
     match first {
@@ -218,6 +219,7 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Some("server") => web::daemon::run(&args[1..]),
+        Some("ports") => servers::ports_cmd(&args[1..]),
         Some("restart") => restart(),
         Some("web") => run_web(&args[1..]),
         Some("stop") => stop(args.iter().any(|a| a == "-y" || a == "--yes")),

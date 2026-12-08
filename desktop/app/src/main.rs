@@ -32,6 +32,12 @@ struct AppState {
     control_dir: PathBuf,
     /// Holds `open_at_start`: connect to this machine when the app starts.
     settings: PathBuf,
+    /// This run of the app, for the hub to tell its forwards from another app's.
+    instance: String,
+}
+
+fn client_id(app: &AppHandle, port: u16) -> String {
+    format!("{}-{port}", app.state::<AppState>().instance)
 }
 
 #[derive(Clone, Serialize)]
@@ -187,7 +193,11 @@ fn open_window(app: &AppHandle, host: &str, port: u16, url: &str) {
     let Ok(url) = Url::parse(url) else { return };
     let opener = app.clone();
     let links = app.clone();
-    let keys = app.state::<AppState>().keys.init_script();
+    let mut keys = app.state::<AppState>().keys.init_script();
+    // Over ssh the page links dev servers to the ports this app forwards for it.
+    if host != LOCAL {
+        keys.push_str(&format!("window.__JUGGLR_CLIENT__ = {:?};", client_id(app, port)));
+    }
     let built = WebviewWindowBuilder::new(app, window_label(port), WebviewUrl::External(url))
         .title(format!("{host} — jugglr"))
         .inner_size(1400.0, 900.0)
@@ -272,6 +282,7 @@ fn connect(app: AppHandle, host: String) -> Result<(), String> {
         Options {
             target,
             port,
+            client: client_id(&app, port),
             dist: state.dist.clone(),
         },
         move |e| on_event(&handle, &name, port, e),
@@ -401,6 +412,7 @@ fn main() {
                 ports: Ports::new(config.join("ports.json")),
                 dist: Dist { dir: dist_dir(app.handle()) },
                 control_dir: control_dir(),
+                instance: format!("{:x}", SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_nanos() as u64 ^ u64::from(std::process::id())),
             });
             keys::watch(app.handle().clone());
             watch_sleep(app.handle().clone());

@@ -435,6 +435,9 @@ export interface State {
   /** Plugin id → whether it is on in config.toml, and the state of the tool it needs. */
   /** Every dev server of the user, with the workspace it runs in. */
   servers: (DevServer & { dir: string; workspace: string | null })[];
+  /** Desktop app client → host port → the local port it forwards that to. */
+  forwards: Record<string, Record<string, number>>;
+  hostname: string;
   plugins: Record<string, PluginState>;
   /** Set while the GitHub plugin is on. */
   github: { loading: boolean; errors: [string, string][]; reviews: GithubItem[]; authored: GithubItem[]; issues: GithubItem[] } | null;

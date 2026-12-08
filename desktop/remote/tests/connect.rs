@@ -35,6 +35,7 @@ fn installs_starts_forwards_and_reconnects() {
         Options {
             target: Target::Ssh { host: "devbox".into(), ssh, control_dir: ctl.clone() },
             port,
+            client: "test".into(),
             dist: Dist { dir: host.dist.clone() },
         },
         move |e| {

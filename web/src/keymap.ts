@@ -16,6 +16,8 @@ export { keyCaps } from "./keybindings";
 declare global {
   interface Window {
     __JUGGLR_DESKTOP__?: { keys?: string };
+    /** Set by the desktop app when it reaches the hub over ssh; it names the app's port forwards. */
+    __JUGGLR_CLIENT__?: string;
     __jugglrSetKeys?: (text: string) => void;
   }
 }

@@ -150,14 +150,18 @@ fn sample() {
     s.disk = disk;
 }
 
-fn host() -> Host {
+pub fn hostname() -> String {
     let mut buf = [0u8; 256];
     // SAFETY: the buffer is valid for its length; gethostname writes at most that much.
-    let name = if unsafe { libc::gethostname(buf.as_mut_ptr().cast(), buf.len()) } == 0 {
+    if unsafe { libc::gethostname(buf.as_mut_ptr().cast(), buf.len()) } == 0 {
         String::from_utf8_lossy(&buf[..buf.iter().position(|&b| b == 0).unwrap_or(buf.len())]).into_owned()
     } else {
         String::new()
-    };
+    }
+}
+
+fn host() -> Host {
+    let name = hostname();
     let os = if cfg!(target_os = "linux") {
         std::fs::read_to_string("/etc/os-release").ok().and_then(|t| os_release(&t)).unwrap_or_else(|| "Linux".into())
     } else {

@@ -136,6 +136,71 @@ fn lsof() -> Vec<Server> {
     found
 }
 
+/// A desktop app's report of its forwards counts this long; it reports every few seconds.
+const FRESH: Duration = Duration::from_secs(15);
+
+fn forwards_dir() -> std::path::PathBuf {
+    crate::config::state_dir().join("forwards")
+}
+
+/// The ports the page turned forwarding off for: the `forward_off` key of `[web]`, comma-separated.
+fn off() -> Vec<u16> {
+    crate::config::current().web.get("forward_off").and_then(|v| v.as_str()).unwrap_or_default().split(',').filter_map(|p| p.trim().parse().ok()).collect()
+}
+
+/// What each desktop app forwards now, by client: host port → its local port.
+pub fn forwards() -> serde_json::Value {
+    let mut out = serde_json::Map::new();
+    let Ok(dir) = std::fs::read_dir(forwards_dir()) else { return out.into() };
+    for e in dir.flatten() {
+        let fresh = e.metadata().and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|age| age < FRESH));
+        let path = e.path();
+        // `ports_cmd` writes a dot file first and renames it.
+        if e.file_name().to_string_lossy().starts_with('.') {
+            continue;
+        }
+        let Some(client) = path.file_stem().map(|s| s.to_string_lossy().into_owned()) else { continue };
+        if !fresh {
+            let _ = std::fs::remove_file(&path);
+            continue;
+        }
+        if let Some(v) = std::fs::read_to_string(&path).ok().and_then(|t| serde_json::from_str(&t).ok()) {
+            out.insert(client, v);
+        }
+    }
+    out.into()
+}
+
+/// Whether pid runs this jugglr, such as a hub started with `jugglr web --port`: `all` drops only its own process.
+fn is_hub(pid: u32) -> bool {
+    let me = std::env::current_exe().ok();
+    match std::fs::read_link(format!("/proc/{pid}/exe")) {
+        Ok(exe) => me.is_some_and(|m| m == exe),
+        Err(_) => std::process::Command::new("ps").args(["-o", "comm=", "-p", &pid.to_string()]).output().is_ok_and(|o| String::from_utf8_lossy(&o.stdout).trim().ends_with("jugglr")),
+    }
+}
+
+/// `jugglr ports <client> <forwards>`: for a desktop app over ssh. Keeps the client's forwards
+/// (JSON, host port → local port) for the page, and prints the ports it should forward.
+pub fn ports_cmd(args: &[String]) -> std::process::ExitCode {
+    let (Some(client), Some(forwards)) = (args.first(), args.get(1)) else {
+        eprintln!("usage: jugglr ports <client> <forwards as JSON>");
+        return std::process::ExitCode::FAILURE;
+    };
+    if client.is_empty() || !client.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') || serde_json::from_str::<serde_json::Value>(forwards).is_err() {
+        eprintln!("jugglr ports: bad client or forwards");
+        return std::process::ExitCode::FAILURE;
+    }
+    let dir = forwards_dir();
+    let path = dir.join(format!("{client}.json"));
+    let tmp = dir.join(format!(".{client}.json"));
+    let _ = std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&tmp, forwards)).and_then(|_| std::fs::rename(&tmp, &path));
+    let off = off();
+    let ports: Vec<u16> = all().iter().filter(|s| !is_hub(s.pid)).map(|s| s.port).filter(|p| !off.contains(p)).collect();
+    println!("{}", serde_json::json!({ "ports": ports }));
+    std::process::ExitCode::SUCCESS
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1,36 +1,78 @@
 import { For, Show } from "solid-js";
 import type { DevServer, Workspace } from "../api";
-import { go, state } from "../store";
+import { forwardOff, toggleForward } from "../settings";
+import { go, state, toast, writeClipboard } from "../store";
 import { cls } from "../util";
-import { External, Globe, Workspaces } from "./icons";
-import { Empty } from "./ui";
+import { Copy, External, Globe, Workspaces } from "./icons";
+import { Empty, IconButton } from "./ui";
 
 /** The browser runs on the hub's machine, so a server that listens on loopback only is reachable. */
 const sameMachine = () => ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
-const urlOf = (s: DevServer) => `http://${location.hostname}:${s.port}`;
+// The desktop app over ssh: the page runs on another computer, which reaches a server through the app's forward.
+const client = typeof window !== "undefined" ? window.__JUGGLR_CLIENT__ : undefined;
+
+type Reach = { url: string | null; local?: number; why?: string };
+function reach(s: DevServer): Reach {
+  if (client) {
+    if (forwardOff(s.port)) return { url: null, why: "Not forwarded" };
+    const local = state.forwards[client]?.[String(s.port)];
+    return local ? { url: `http://localhost:${local}`, local } : { url: null, why: "Forwarding…" };
+  }
+  if (!s.local || sameMachine()) return { url: `http://${location.hostname}:${s.port}` };
+  return { url: null, why: "localhost only" };
+}
 
 function ServerRow(p: { server: DevServer; dir?: string }) {
   const s = p.server;
-  const reachable = () => !s.local || sameMachine();
+  const r = () => reach(s);
+  const copySsh = () => {
+    const cmd = `ssh -N -L ${s.port}:localhost:${s.port} ${state.hostname || "<host>"}`;
+    writeClipboard(cmd).then(
+      () => toast(`Copied: ${cmd}`),
+      () => toast("Could not copy", true),
+    );
+  };
   return (
-    <li>
+    <li class={cls("group flex items-center gap-1 rounded-md pr-1", r().url && "hover:bg-hover")}>
       <a
-        href={reachable() ? urlOf(s) : undefined}
+        href={r().url ?? undefined}
         target="_blank"
         rel="noopener"
-        class={cls("group flex items-center gap-2.5 rounded-md px-2 py-1.5", reachable() && "hover:bg-hover")}
-        title={reachable() ? `Open ${urlOf(s)}` : "Listens on localhost only, so a browser on another machine cannot reach it"}
+        class="flex min-w-0 flex-1 items-center gap-2.5 px-2 py-1.5"
+        title={r().url ? `Open ${r().url}` : client ? "Forward the port to open it here" : "Listens on localhost only, so a browser on another machine cannot reach it"}
       >
-        <Globe size={14} class="shrink-0 text-idle" />
+        <Globe size={14} class={cls("shrink-0", r().local ? "text-add" : "text-idle")} />
         <span class="font-mono text-sm text-fg">:{s.port}</span>
+        <Show when={r().local && r().local !== s.port}>
+          <span class="font-mono text-xs text-fg-3" title={`Port ${s.port} is taken on this computer`}>
+            → :{r().local}
+          </span>
+        </Show>
         <span class="min-w-0 flex-1 truncate text-sm text-fg-3">
           {s.name} · {s.pid}
           <Show when={p.dir}> · {p.dir}</Show>
         </span>
-        <Show when={reachable()} fallback={<span class="shrink-0 text-xs text-fg-3">localhost only</span>}>
+        <Show when={r().url} fallback={<span class="shrink-0 text-xs text-fg-3">{r().why}</span>}>
           <External size={13} class="shrink-0 text-fg-3 opacity-0 group-hover:opacity-100" />
         </Show>
       </a>
+      <Show
+        when={client}
+        fallback={
+          <IconButton label="Copy an ssh command that forwards this port" class="opacity-0 group-hover:opacity-100 focus:opacity-100" onClick={copySsh}>
+            <Copy size={12} />
+          </IconButton>
+        }
+      >
+        <button
+          type="button"
+          class="shrink-0 rounded px-1.5 py-0.5 text-xs text-fg-3 hover:bg-hover hover:text-fg"
+          title={forwardOff(s.port) ? "Forward this port to this computer" : "Stop forwarding this port"}
+          onClick={() => toggleForward(s.port)}
+        >
+          {forwardOff(s.port) ? "Forward" : "Stop"}
+        </button>
+      </Show>
     </li>
   );
 }
@@ -65,7 +107,10 @@ export function ServersView() {
     <div class="mx-auto w-full max-w-4xl px-4 pb-24 pt-6 sm:px-8">
       <header class="mb-6">
         <h1 class="text-xl font-semibold tracking-[-0.02em] text-fg">Dev servers</h1>
-        <p class="mt-0.5 text-fg-2">The ports your processes listen on, by the workspace they run in.</p>
+        <p class="mt-0.5 text-fg-2">
+          The ports your processes listen on, by the workspace they run in.
+          <Show when={client}> The desktop app forwards each one to this computer.</Show>
+        </p>
       </header>
       <Show when={state.servers.length} fallback={<Empty icon={<Globe size={22} />} title="No dev servers" class="mt-16">A server you start shows here, with a link to open it.</Empty>}>
         <div class="flex flex-col gap-4">

@@ -4,6 +4,7 @@
 //! its socket. Only ssh has to be set up on the host. Here the same steps run without ssh, and a
 //! small proxy takes the forward's place.
 
+mod forward;
 mod ports;
 mod proxy;
 mod ssh_config;
@@ -82,6 +83,8 @@ pub struct Options {
     pub target: Target,
     /// The local port. Keep it the same for a host: the page's storage belongs to the port.
     pub port: u16,
+    /// Names this app's forwards to the host, so its page finds them among other clients'.
+    pub client: String,
     pub dist: Dist,
 }
 
@@ -326,6 +329,24 @@ impl Ssh {
         self.cmd().args(["-O", op]).arg(&self.host).stdin(Stdio::null()).output().map_err(|e| e.to_string())
     }
 
+    fn run_cmd(&self, script: &str) -> Command {
+        let mut c = self.cmd();
+        c.arg(&self.host).arg(format!("sh -c {}", quote(script))).stdin(Stdio::null());
+        c
+    }
+
+    /// sh runs `script` on the host, over the master, until `done`: over a dead connection ssh can hang for minutes.
+    fn run_until(&self, script: &str, done: &dyn Fn() -> bool) -> Result<Output, String> {
+        output_until(self.run_cmd(script), done)
+    }
+
+    /// `op` is forward or cancel; cancel takes the same spec that forward got.
+    fn tcp_forward(&self, op: &str, local: u16, remote: u16, done: &dyn Fn() -> bool) -> Result<(), String> {
+        let mut c = self.cmd();
+        c.args(["-O", op, "-L"]).arg(format!("localhost:{local}:localhost:{remote}")).arg(&self.host).stdin(Stdio::null());
+        check(&output_until(c, done)?, &format!("forwarding port {remote}"))
+    }
+
     fn forward(&self, port: u16, socket: &str) -> Result<(), String> {
         let out = self
             .cmd()
@@ -384,6 +405,22 @@ impl Ssh {
     }
 }
 
+/// The command's output, or an error once `done` while it still runs. Its output must fit the pipe buffers.
+fn output_until(mut c: Command, done: &dyn Fn() -> bool) -> Result<Output, String> {
+    let mut child = c.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| e.to_string())?;
+    loop {
+        if child.try_wait().map_err(|e| e.to_string())?.is_some() {
+            return child.wait_with_output().map_err(|e| e.to_string());
+        }
+        if done() {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err("stopped".into());
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
 fn check(out: &Output, what: &str) -> Result<(), String> {
     if out.status.success() {
         return Ok(());
@@ -410,7 +447,19 @@ fn keep_up(opts: &Options, link: &Link, stop: &AtomicBool, on_event: &dyn Fn(Eve
                     asked_hooks = true;
                     on_event(Event::NoHooks);
                 }
-                let error = link.wait_lost(stop);
+                let error = match link {
+                    // The dev servers are forwarded while the connection lasts.
+                    Link::Ssh(ssh) => {
+                        let lost = AtomicBool::new(false);
+                        std::thread::scope(|s| {
+                        s.spawn(|| forward::keep(ssh, &opts.client, &|| stop.load(Ordering::SeqCst) || lost.load(Ordering::SeqCst)));
+                        let error = link.wait_lost(stop);
+                        lost.store(true, Ordering::SeqCst);
+                        error
+                        })
+                    }
+                    Link::Local(_) => link.wait_lost(stop),
+                };
                 if stop.load(Ordering::SeqCst) {
                     break;
                 }

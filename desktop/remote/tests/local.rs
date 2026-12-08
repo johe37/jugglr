@@ -23,7 +23,7 @@ fn installs_starts_proxies_and_restarts() {
     let port = Ports::new(host.root.join("ports.json")).port("local").unwrap();
     let (tx, rx) = channel();
     let tx = std::sync::Mutex::new(tx);
-    let conn = Connection::open(Options { target: Target::Local, port, dist: Dist { dir: host.dist.clone() } }, move |e| {
+    let conn = Connection::open(Options { target: Target::Local, port, client: "test".into(), dist: Dist { dir: host.dist.clone() } }, move |e| {
         let _ = tx.lock().unwrap().send(e);
     });
 

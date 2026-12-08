@@ -15,6 +15,8 @@ const EMPTY: State = {
   agent: { command: "claude", name: "claude", label: "Claude", claude: true, installed: true, known: [] },
   gitlab: { enabled: false, loading: false, errors: [], reviews: [], authored: [], assigned: [], issues: [], todos: [] },
   servers: [],
+  forwards: {},
+  hostname: "",
   plugins: {},
   github: null,
   closed: [],
