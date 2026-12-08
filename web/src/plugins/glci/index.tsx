@@ -19,7 +19,7 @@ export const glci: Plugin = {
   pipelines: [
     {
       id: "glci",
-      label: () => "On this machine",
+      label: () => "Local GitLab CI",
       available: (ws) => !!ws.ci,
       status: (ws) => ws.ci?.latest?.status ?? null,
       view: LocalPipelines,
