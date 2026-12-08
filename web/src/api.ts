@@ -490,8 +490,8 @@ export interface State {
   /** Set while the GitHub plugin is on. */
   github: { loading: boolean; errors: [string, string][]; reviews: GithubItem[]; authored: GithubItem[]; issues: GithubItem[] } | null;
   closed: ClosedWorkspace[];
-  /** folder holds every schedule's own folder; the agents may reach the repos under roots. */
-  schedules: { folder: string; roots: string[]; schedules: Schedule[]; runs: ScheduleRun[] };
+  /** folder holds every schedule's own folder; the agents may reach the repos under roots, not under untrusted_roots. */
+  schedules: { folder: string; roots: string[]; untrusted_roots: string[]; schedules: Schedule[]; runs: ScheduleRun[] };
   chat_dir: string;
   /** The theme from config.toml, used when this browser has not picked one. */
   web_theme: string;

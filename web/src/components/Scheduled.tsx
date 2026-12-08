@@ -56,7 +56,7 @@ function Story(p: { run: ScheduleRun; v: RunView }) {
         <p class="line-clamp-2 text-sm text-fg-2">“{a()!.reply}”</p>
       </Match>
       <Match when={p.v.state === "working"}>
-        <p class="text-sm text-fg-3">{a()?.tool ? `Running ${a()!.tool}` : "Started"}</p>
+        <p class="text-sm text-fg-3">{!a() ? "Starting" : a()!.tool ? `Running ${a()!.tool}` : "Started"}</p>
       </Match>
     </Switch>
   );

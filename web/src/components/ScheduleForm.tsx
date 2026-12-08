@@ -78,6 +78,7 @@ export function ScheduleForm() {
     return state.schedules.schedules.find((x) => x.id === id)?.short_dir ?? next.latest?.folder ?? `${state.schedules.folder}/${slug(task())}`;
   };
   const roots = () => state.schedules.roots.join(", ");
+  const untrusted = () => state.schedules.untrusted_roots.join(", ");
   const missing = () => (!task() ? "Write what the agent should do" : null);
 
   const close = () => setScheduleForm(null);
@@ -199,6 +200,10 @@ export function ScheduleForm() {
                     Runs in its own folder, <span class="font-mono text-fg-2">{folder()}</span>.{" "}
                     <Show when={roots()} fallback="It can only reach that folder.">
                       It can reach your repos under <span class="font-mono text-fg-2">{roots()}</span>.
+                    </Show>
+                    <Show when={untrusted()}>
+                      {" "}
+                      Claude does not trust <span class="font-mono text-fg-2">{untrusted()}</span> yet, so the agent cannot reach it. Start Claude there once and trust it.
                     </Show>
                   </span>
                 </div>

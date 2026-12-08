@@ -362,9 +362,17 @@ pub fn folder_for(prompt: &str) -> String {
     shorten(&draft_folder(&load(), prompt))
 }
 
-/// The roots from config.toml that exist: the agent may read and edit the repos under them.
+/// The roots from config.toml that exist, and whether Claude trusts them.
+fn all_roots() -> Vec<(String, bool)> {
+    let cfg = crate::config::current();
+    let roots = cfg.roots.iter().map(|r| crate::config::expand(r)).filter(|r| Path::new(r).is_dir());
+    roots.map(|r| (r.clone(), crate::state::trusted(&r))).collect()
+}
+
+/// The roots the agent may read and edit the repos under. An untrusted one is left out: with --add-dir,
+/// Claude asks about it before it starts, and its default answer exits.
 fn roots() -> Vec<String> {
-    crate::config::current().roots.iter().map(|r| crate::config::expand(r)).filter(|r| Path::new(r).is_dir()).collect()
+    all_roots().into_iter().filter(|(_, t)| *t).map(|(r, _)| r).collect()
 }
 
 /// The command line that starts Claude on the task, unattended.
@@ -599,6 +607,7 @@ pub fn state(snap: &crate::snapshot::Snapshot) -> Value {
     json!({
         "folder": shorten(&base().display().to_string()),
         "roots": roots().iter().map(|r| shorten(r)).collect::<Vec<_>>(),
+        "untrusted_roots": all_roots().iter().filter(|(_, t)| !t).map(|(r, _)| shorten(r)).collect::<Vec<_>>(),
         "schedules": store.schedules.iter().map(|s| json!({
             "id": s.id,
             "dir": s.dir,

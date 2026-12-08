@@ -71,7 +71,7 @@ export function view(r: ScheduleRun): RunView {
       ? "closed"
       : r.needs_trust || agent?.status === "waiting"
         ? "waiting"
-        : agent?.status === "working" || agent?.status === "polling"
+        : !agent || agent.status === "working" || agent.status === "polling"
           ? "working"
           : "done";
   return { state: s, agent };
