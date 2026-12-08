@@ -20,7 +20,7 @@ const EMPTY: State = {
   plugins: {},
   github: null,
   closed: [],
-  schedules: { schedules: [], runs: [] },
+  schedules: { folder: "", roots: [], schedules: [], runs: [] },
   chat_dir: "~/chats",
   web_theme: readStored("config-theme") ?? "jugglr",
   web: (() => {

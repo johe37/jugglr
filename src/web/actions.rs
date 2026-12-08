@@ -75,12 +75,10 @@ pub enum Action {
     ScheduleRunNow { schedule: super::schedule::Draft },
     SchedulePause { id: String, paused: bool },
     ScheduleDelete { id: String },
-    /// Merge a run's branch into the branch it started from, and clean it up.
-    ScheduleMerge { run: String },
-    /// Remove a run's workspace, worktree and branch, with any changes.
-    ScheduleDiscard { run: String },
-    /// Take a finished run off the list.
+    /// Take a run off the list, closing its window.
     ScheduleDismiss { run: String },
+    /// Trust the folder of a run whose Claude asks about it.
+    ScheduleTrust { run: String },
     /// Make branch from the workspace's branch in its own worktree, and open a workspace there with the agent.
     StartBranch { workspace: String, branch: String },
     /// Open the worktree that has branch, checking it out next to the workspace when none has it.
@@ -689,20 +687,18 @@ pub fn run(hub: &Hub, action: Action) -> Result<Done, String> {
         }
         Action::ScheduleSave { schedule } => Ok(said(super::schedule::save(schedule)?)),
         Action::ScheduleRunNow { schedule } => {
-            let id = schedule.id.clone();
-            let run = super::schedule::start(hub, &schedule, id, None)?;
+            let run = super::schedule::start(hub, &schedule, None)?;
             if let Some(e) = run.error {
                 return Err(e);
             }
-            Ok(Done { message: Some("Started the run".into()), workspace: run.workspace, path: run.dir, ..Done::default() })
+            Ok(said("Started the run"))
         }
         Action::SchedulePause { id, paused } => Ok(said(super::schedule::set_enabled(&id, !paused)?)),
         Action::ScheduleDelete { id } => Ok(said(super::schedule::delete(&id)?)),
-        Action::ScheduleMerge { run } => Ok(said(super::schedule::merge(hub, &run)?)),
-        Action::ScheduleDiscard { run } => Ok(said(super::schedule::discard(hub, &run)?)),
+        Action::ScheduleTrust { run } => Ok(said(super::schedule::trust(&run)?)),
         Action::ScheduleDismiss { run } => {
-            super::schedule::dismiss(&run)?;
-            Ok(Done::default())
+            let m = super::schedule::dismiss(hub, &run)?;
+            Ok(Done { message: Some(m).filter(|m| !m.is_empty()), ..Done::default() })
         }
         Action::SetAgent { command } => {
             crate::agent::set(&command)?;

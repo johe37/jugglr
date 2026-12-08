@@ -331,7 +331,6 @@ export type Permission = "accept_edits" | "ask";
 
 export interface ScheduleDraft {
   id?: string;
-  path: string;
   prompt: string;
   when: When;
   permission: Permission;
@@ -340,8 +339,9 @@ export interface ScheduleDraft {
 }
 
 export interface Schedule extends Required<ScheduleDraft> {
-  short_path: string;
-  repo: string;
+  /** The folder every run starts in. */
+  dir: string;
+  short_dir: string;
   enabled: boolean;
   /** Null when paused, or a one-off that ran. */
   next: number | null;
@@ -352,19 +352,17 @@ export interface ScheduleRun {
   id: string;
   schedule: string | null;
   prompt: string;
-  path: string;
-  repo: string;
   started: number;
   /** The slot it was due at, when jugglr was not running then. */
   late_for: number | null;
   dir: string | null;
-  branch: string | null;
-  base: string | null;
-  workspace: string | null;
+  /** Its agent's window is open, in a hidden tmux session. */
+  open: boolean;
+  /** The agent's key, once the hub sees it. */
+  agent: string | null;
+  /** Claude asks whether it may trust the folder; before that, the hub sees no agent. */
+  needs_trust: boolean;
   error: string | null;
-  merged: string | null;
-  /** Its worktree was removed outside the Scheduled view. */
-  gone: boolean;
 }
 
 export interface ClosedWorkspace {
@@ -492,7 +490,8 @@ export interface State {
   /** Set while the GitHub plugin is on. */
   github: { loading: boolean; errors: [string, string][]; reviews: GithubItem[]; authored: GithubItem[]; issues: GithubItem[] } | null;
   closed: ClosedWorkspace[];
-  schedules: { schedules: Schedule[]; runs: ScheduleRun[] };
+  /** folder holds every schedule's own folder; the agents may reach the repos under roots. */
+  schedules: { folder: string; roots: string[]; schedules: Schedule[]; runs: ScheduleRun[] };
   chat_dir: string;
   /** The theme from config.toml, used when this browser has not picked one. */
   web_theme: string;
@@ -546,9 +545,8 @@ export type Action =
   | { type: "schedule_run_now"; schedule: ScheduleDraft }
   | { type: "schedule_pause"; id: string; paused: boolean }
   | { type: "schedule_delete"; id: string }
-  | { type: "schedule_merge"; run: string }
-  | { type: "schedule_discard"; run: string }
   | { type: "schedule_dismiss"; run: string }
+  | { type: "schedule_trust"; run: string }
   | { type: "open_workspace"; path: string; kind?: "agent" | "shell" | "nvim" }
   | { type: "close_workspace"; workspace: string }
   | { type: "start_branch"; workspace: string; branch: string }

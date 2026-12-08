@@ -17,7 +17,6 @@ const today = () => {
 
 /** Make or change a scheduled task: what, where, when. Says in words when it runs next and what it may touch. */
 export function ScheduleForm() {
-  const [path, setPath] = createSignal("");
   const [prompt, setPrompt] = createSignal("");
   const [args, setArgs] = createSignal("");
   const [kind, setKind] = createSignal<Kind>("weekdays");
@@ -35,7 +34,6 @@ export function ScheduleForm() {
     on(scheduleForm, (f) => {
       if (!f) return;
       const d = f.draft;
-      setPath(d.path);
       setPrompt(d.prompt);
       setArgs("");
       setPermission(d.permission);
@@ -70,18 +68,17 @@ export function ScheduleForm() {
     }
   };
   const [next] = createResource(
-    () => (scheduleForm() ? JSON.stringify(timing()) : null),
-    (w) => getJSON<{ next: number | null; error: string | null }>(`/api/schedule/next?when=${encodeURIComponent(w)}`).catch(() => ({ next: null, error: null })),
+    () => (scheduleForm() ? { when: JSON.stringify(timing()), prompt: task() } : null),
+    (q) =>
+      getJSON<{ next: number | null; error: string | null; folder: string | null }>(`/api/schedule/next?when=${encodeURIComponent(q.when)}&prompt=${encodeURIComponent(q.prompt)}`).catch(() => ({ next: null, error: null, folder: null })),
   );
-  const draft = () => ({ id: scheduleForm()?.draft.id, path: path(), prompt: task(), when: timing(), permission: permission(), model: model(), tools: tools() });
-  const workspaces = () => {
-    const list = state.workspaces.filter((w) => w.path !== state.chat_dir && w.git).map((w) => ({ path: w.path, label: w.name }));
-    // A schedule's repo may have no open workspace.
-    if (path() && !list.some((w) => w.path === path())) list.unshift({ path: path(), label: path().replace(state.home, "~") });
-    return list;
+  const draft = () => ({ id: scheduleForm()?.draft.id, prompt: task(), when: timing(), permission: permission(), model: model(), tools: tools() });
+  const folder = () => {
+    const id = scheduleForm()?.draft.id;
+    return state.schedules.schedules.find((x) => x.id === id)?.short_dir ?? next.latest?.folder ?? `${state.schedules.folder}/${slug(task())}`;
   };
-  const repoName = () => path().split("/").filter(Boolean).pop() ?? "";
-  const missing = () => (!task() ? "Write what the agent should do" : !path() ? "Pick a workspace" : null);
+  const roots = () => state.schedules.roots.join(", ");
+  const missing = () => (!task() ? "Write what the agent should do" : null);
 
   const close = () => setScheduleForm(null);
   const save = async () => {
@@ -96,7 +93,7 @@ export function ScheduleForm() {
     if (missing()) return toast(missing()!, true);
     const r = await act({ type: "schedule_run_now", schedule: draft() }, { key: "schedule-run-now", quiet: true });
     if (!r.ok) return;
-    toast("Started a test run. The schedule is not saved yet.", false, r.workspace ? { label: "Open", run: () => (close(), go({ view: "workspace", name: r.workspace!, window: null })) } : undefined);
+    toast("Started a test run. The schedule is not saved yet.", false, { label: "Show", run: () => (close(), go({ view: "scheduled" })) });
   };
 
   const Option = (p: { value: Kind; label: string; children?: any }) => (
@@ -142,16 +139,6 @@ export function ScheduleForm() {
             </div>
 
             <div class="flex flex-col gap-4 px-5 pt-4">
-              <div>
-                <label class="mb-1.5 block text-sm font-medium text-fg-2">Workspace</label>
-                <select class={cls(field, "w-full")} value={path()} onChange={(e) => setPath(e.currentTarget.value)}>
-                  <Show when={!path()}>
-                    <option value="">Pick a workspace</option>
-                  </Show>
-                  <For each={workspaces()}>{(w) => <option value={w.path}>{w.label}</option>}</For>
-                </select>
-              </div>
-
               <Show
                 when={skill()}
                 fallback={
@@ -162,7 +149,7 @@ export function ScheduleForm() {
                       rows={3}
                       value={prompt()}
                       onInput={(e) => setPrompt(e.currentTarget.value)}
-                      placeholder="A skill like /review, or what to do in your own words"
+                      placeholder="What to do, in your own words or as a skill like /review. Name the repo if it should work on one."
                       class="w-full resize-y rounded-md border border-line-strong bg-bg px-2.5 py-2 text-sm text-fg outline-none placeholder:text-fg-3 focus:border-accent/60"
                     />
                   </div>
@@ -209,13 +196,15 @@ export function ScheduleForm() {
                 <div class="flex items-start gap-2 text-fg">
                   <Check size={14} class="mt-0.5 shrink-0 text-idle" />
                   <span>
-                    Runs in its own copy, on a new branch <span class="font-mono text-fg-2">scheduled/{slug(task())}-…</span>
-                    <Show when={repoName()}> of {repoName()}</Show>. Your working tree is not touched.
+                    Runs in its own folder, <span class="font-mono text-fg-2">{folder()}</span>.{" "}
+                    <Show when={roots()} fallback="It can only reach that folder.">
+                      It can reach your repos under <span class="font-mono text-fg-2">{roots()}</span>.
+                    </Show>
                   </span>
                 </div>
                 <div class="mt-1 flex items-start gap-2 text-fg-2">
                   <Check size={14} class="mt-0.5 shrink-0 text-idle" />
-                  <span>{permission() === "accept_edits" ? "Claude may edit files there. It asks you before it runs commands." : "Claude asks you before every change and command."}</span>
+                  <span>{permission() === "accept_edits" ? "Claude may edit files without asking. It asks you before it runs commands." : "Claude asks you before every change and command."}</span>
                 </div>
               </div>
 

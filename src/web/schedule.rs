@@ -1,5 +1,6 @@
-//! Scheduled agents: a task that starts an agent at set times. Each run gets its own worktree and branch,
-//! so it never touches the checkout you work in.
+//! Scheduled agents: a task that starts an agent at set times. Each schedule has its own folder that jugglr
+//! picks, as for chats. The task says which repos it works on; the agent may reach the configured roots.
+//! The agents run in a hidden tmux session, so they show in the Scheduled view and not as workspaces.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -27,8 +28,9 @@ pub enum When {
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Schedule {
     pub id: String,
-    /// The repo the runs branch off.
-    pub path: String,
+    /// The folder every run of this schedule starts in, so the agent can keep notes there between runs.
+    #[serde(default)]
+    pub dir: String,
     pub prompt: String,
     pub when: When,
     #[serde(default)]
@@ -57,24 +59,19 @@ pub struct Run {
     pub id: String,
     pub schedule: Option<String>,
     pub prompt: String,
-    pub path: String,
     pub started: u64,
     /// The slot this run was due at, when the hub was not running then.
     #[serde(default)]
     pub late_for: Option<u64>,
     #[serde(default)]
     pub dir: Option<String>,
+    /// The tmux window and pane of the run's agent, in the hidden session.
     #[serde(default)]
-    pub branch: Option<String>,
+    pub window: Option<String>,
     #[serde(default)]
-    pub base: Option<String>,
-    #[serde(default)]
-    pub workspace: Option<String>,
+    pub pane: Option<String>,
     #[serde(default)]
     pub error: Option<String>,
-    /// What merging it said, such as "Merged 2 commits from … into master".
-    #[serde(default)]
-    pub merged: Option<String>,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -90,7 +87,6 @@ struct Store {
 pub struct Draft {
     #[serde(default)]
     pub id: Option<String>,
-    pub path: String,
     pub prompt: String,
     pub when: When,
     #[serde(default)]
@@ -132,10 +128,8 @@ fn now() -> u64 {
 
 fn new_id() -> String {
     static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-    format!("{:x}{:x}", now(), N.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % 4096)
+    format!("{:x}-{:03x}", now(), N.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % 4096)
 }
-
-// ---- Time
 
 fn local(t: i64) -> libc::tm {
     // SAFETY: localtime_r only writes the tm we give it.
@@ -324,9 +318,7 @@ pub fn preview(when: &str) -> Value {
     }
 }
 
-// ---- Running
-
-/// A branch name part from the task: the skill's name, or its first words.
+/// A folder name from the task: the skill's name, or its first words.
 fn slug(prompt: &str) -> String {
     let p = prompt.trim();
     let words: String = match p.strip_prefix('/') {
@@ -339,22 +331,58 @@ fn slug(prompt: &str) -> String {
     if s.is_empty() { "task".into() } else { s.trim_end_matches('-').to_string() }
 }
 
-fn stamp(t: u64) -> String {
-    let tm = local(t as i64);
-    format!("{:04}{:02}{:02}-{:02}{:02}", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min)
+/// Where the schedules' folders are: in the chat folder, since they are agents outside any repo too.
+fn base() -> PathBuf {
+    Path::new(&crate::config::expand(&crate::config::current().chat_dir)).join("scheduled")
+}
+
+/// A folder for a new schedule that no other schedule has. A folder left by a deleted schedule is
+/// skipped too, but not one a test run of a draft made: the saved schedule keeps that one.
+fn new_folder(prompt: &str, taken: &[&str], drafts: &[&str]) -> String {
+    let name = slug(prompt);
+    let mut dir = base().join(&name);
+    for n in 2.. {
+        let d = dir.display().to_string();
+        if !taken.contains(&d.as_str()) && (!dir.exists() || drafts.contains(&d.as_str())) {
+            break;
+        }
+        dir = base().join(format!("{name}-{n}"));
+    }
+    dir.display().to_string()
+}
+
+fn draft_folder(store: &Store, prompt: &str) -> String {
+    let taken: Vec<&str> = store.schedules.iter().map(|s| s.dir.as_str()).collect();
+    let drafts: Vec<&str> = store.runs.iter().filter(|r| r.schedule.is_none()).filter_map(|r| r.dir.as_deref()).collect();
+    new_folder(prompt, &taken, &drafts)
+}
+
+/// The folder a new schedule with this task gets.
+pub fn folder_for(prompt: &str) -> String {
+    shorten(&draft_folder(&load(), prompt))
+}
+
+/// The roots from config.toml that exist: the agent may read and edit the repos under them.
+fn roots() -> Vec<String> {
+    crate::config::current().roots.iter().map(|r| crate::config::expand(r)).filter(|r| Path::new(r).is_dir()).collect()
 }
 
 /// The command line that starts Claude on the task, unattended.
 fn command_line(d: &Draft) -> String {
-    let mut line = format!("{} {}", crate::agent::command(), crate::tmux::shell_quote(d.prompt.trim()));
+    let q = crate::tmux::shell_quote;
+    let mut line = format!("{} {}", crate::agent::command(), q(d.prompt.trim()));
     if d.permission == Permission::AcceptEdits {
         line.push_str(" --permission-mode acceptEdits");
     }
-    if !d.model.trim().is_empty() {
-        line.push_str(&format!(" --model {}", crate::tmux::shell_quote(d.model.trim())));
+    for r in roots() {
+        line.push_str(&format!(" --add-dir {}", q(&r)));
     }
+    if !d.model.trim().is_empty() {
+        line.push_str(&format!(" --model {}", q(d.model.trim())));
+    }
+    // Last: it takes all the words after it.
     if !d.tools.trim().is_empty() {
-        line.push_str(&format!(" --allowedTools {}", crate::tmux::shell_quote(d.tools.trim())));
+        line.push_str(&format!(" --allowedTools {}", q(d.tools.trim())));
     }
     line
 }
@@ -363,55 +391,53 @@ fn check(d: &Draft) -> Result<(), String> {
     if d.prompt.trim().is_empty() {
         return Err("Write what the agent should do".into());
     }
-    if !Path::new(&d.path).is_dir() {
-        return Err(format!("{} is not a directory", shorten(&d.path)));
-    }
-    crate::git::run(&d.path, 5, "git", &["rev-parse", "--show-toplevel"]).map_err(|_| format!("{} is not a git repository", shorten(&d.path)))?;
     spec(&d.when).map(|_| ())
 }
 
-/// Start the task now in a new worktree, and remember the run, also when it fails to start.
-pub fn start(hub: &Hub, d: &Draft, schedule: Option<String>, late_for: Option<u64>) -> Result<Run, String> {
+const SESSION: &str = "_scheduled";
+
+/// A window in the hidden session that runs command in dir; its window and pane ids.
+fn spawn_window(dir: &str, name: &str, command: &str) -> Result<(String, String), String> {
+    let (dir, name) = (crate::tmux::literal(dir), crate::tmux::literal(name));
+    let tail = ["-P", "-F", "#{window_id} #{pane_id}", "-c", &dir, "-n", &name, command];
+    let target = format!("={SESSION}:");
+    // The session goes away with its last window, so it is made when missing.
+    let out = crate::tmux::call(&[&["new-window", "-d", "-t", &target][..], &tail].concat())
+        .or_else(|_| crate::tmux::call(&[&["new-session", "-d", "-s", SESSION][..], &tail].concat()))?;
+    let (w, p) = out.trim().split_once(' ').ok_or("tmux did not say which window it made")?;
+    Ok((w.to_string(), p.to_string()))
+}
+
+/// Start the task now in its schedule's folder, and remember the run, also when it fails to start.
+pub fn start(hub: &Hub, d: &Draft, late_for: Option<u64>) -> Result<Run, String> {
     let started = now();
-    let mut run = Run { id: new_id(), schedule, prompt: d.prompt.trim().into(), path: d.path.clone(), started, late_for, dir: None, branch: None, base: None, workspace: None, error: None, merged: None };
-    let made = (|| -> Result<(String, String, String, String), String> {
+    let store = load();
+    let saved = d.id.as_deref().and_then(|id| store.schedules.iter().find(|s| s.id == id));
+    let dir = match saved {
+        Some(s) if !s.dir.is_empty() => s.dir.clone(),
+        // A test run of a draft shares the folder its task would get.
+        _ => draft_folder(&store, &d.prompt),
+    };
+    let mut run = Run { id: new_id(), schedule: saved.map(|s| s.id.clone()), prompt: d.prompt.trim().into(), started, late_for, dir: Some(dir.clone()), window: None, pane: None, error: None };
+    let made = (|| -> Result<(String, String), String> {
         if !crate::agent::is_claude() {
             return Err("Scheduled runs need Claude Code as the agent".into());
         }
         crate::agent::require(Some(&crate::agent::command()))?;
         check(d)?;
-        let name = format!("scheduled/{}-{}", slug(&d.prompt), stamp(started));
-        let mut branch = name.clone();
-        for n in 2.. {
-            let taken = crate::git::run(&d.path, 5, "git", &["rev-parse", "--verify", "--quiet", &format!("refs/heads/{branch}")]).is_ok();
-            if !taken {
-                break;
-            }
-            branch = format!("{name}-{n}");
-        }
-        let (dir, base) = crate::git::start_branch(&d.path, &branch, &crate::config::worktree_dir())?;
-        let dir = crate::tmux::canonical(&dir);
-        match super::actions::new_workspace(&dir, &crate::agent::name(), Some(&command_line(d))) {
-            Ok((session, _)) => Ok((dir, branch, base, session)),
-            Err(e) => {
-                // Nothing ran in the new worktree, so it and its branch go.
-                let _ = remove_worktree(&d.path, &dir, &branch);
-                Err(e)
-            }
-        }
+        std::fs::create_dir_all(&dir).map_err(|e| format!("Could not create {}: {e}", shorten(&dir)))?;
+        spawn_window(&crate::tmux::canonical(&dir), &crate::agent::name(), &command_line(d))
     })();
     match made {
-        Ok((dir, branch, base, session)) => {
-            run.dir = Some(dir);
-            run.branch = Some(branch);
-            run.base = Some(base);
-            run.workspace = Some(session);
+        Ok((window, pane)) => {
+            run.window = Some(window);
+            run.pane = Some(pane);
         }
         Err(e) => run.error = Some(e),
     }
-    let saved = run.clone();
+    let keep = run.clone();
     edit(|s| {
-        s.runs.insert(0, saved);
+        s.runs.insert(0, keep);
         s.runs.truncate(KEEP_RUNS);
         Ok(())
     })?;
@@ -446,10 +472,10 @@ fn tick(hub: &Hub) {
         }
     };
     for (s, slot) in due {
-        let d = Draft { id: Some(s.id.clone()), path: s.path, prompt: s.prompt, when: s.when, permission: s.permission, model: s.model, tools: s.tools };
+        let d = Draft { id: Some(s.id), prompt: s.prompt, when: s.when, permission: s.permission, model: s.model, tools: s.tools };
         // Two minutes late is still on time: the check runs every 20 seconds.
         let late = (t.saturating_sub(slot) > 120).then_some(slot);
-        let text = match start(hub, &d, Some(s.id), late) {
+        let text = match start(hub, &d, late) {
             Ok(r) => match r.error {
                 None => (format!("Started the scheduled run {}", short_prompt(&r.prompt)), false),
                 Some(e) => (format!("The scheduled run {} could not start: {e}", short_prompt(&r.prompt)), true),
@@ -474,16 +500,19 @@ pub fn spawn(hub: Arc<Hub>) {
     });
 }
 
-// ---- What the page asks
-
 pub fn save(d: Draft) -> Result<String, String> {
     check(&d)?;
     let t = now();
+    if matches!(d.when, When::Once { .. }) && next_slot(&d.when, t).is_none() {
+        return Err("That time has passed".into());
+    }
     edit(|store| {
-        let path = crate::tmux::canonical(&d.path);
+        let dir = draft_folder(store, &d.prompt);
         match d.id.as_deref().and_then(|id| store.schedules.iter_mut().find(|s| s.id == id)) {
             Some(s) => {
-                s.path = path;
+                if s.dir.is_empty() {
+                    s.dir = dir;
+                }
                 s.prompt = d.prompt.trim().into();
                 s.when = d.when;
                 s.permission = d.permission;
@@ -493,7 +522,7 @@ pub fn save(d: Draft) -> Result<String, String> {
                 Ok("Saved the schedule".into())
             }
             None => {
-                let s = Schedule { id: new_id(), path, prompt: d.prompt.trim().into(), when: d.when, permission: d.permission, model: d.model.trim().into(), tools: d.tools.trim().into(), enabled: true, done_until: t };
+                let s = Schedule { id: new_id(), dir, prompt: d.prompt.trim().into(), when: d.when, permission: d.permission, model: d.model.trim().into(), tools: d.tools.trim().into(), enabled: true, done_until: t };
                 store.schedules.push(s);
                 Ok("Scheduled".into())
             }
@@ -518,7 +547,7 @@ pub fn delete(id: &str) -> Result<String, String> {
         if store.schedules.len() == n {
             return Err("This schedule is gone".into());
         }
-        Ok("Deleted the schedule. Its runs stay.".into())
+        Ok("Deleted the schedule. Its folder and runs stay.".into())
     })
 }
 
@@ -526,88 +555,54 @@ fn find_run(id: &str) -> Result<Run, String> {
     load().runs.into_iter().find(|r| r.id == id).ok_or_else(|| "This run is gone".to_string())
 }
 
-/// The run's tmux session, wherever the workspace was renamed to.
-fn session_of(hub: &Hub, r: &Run) -> Option<String> {
-    let dir = r.dir.as_deref()?;
-    hub.snapshot().workspaces.iter().find(|w| crate::tmux::canonical(&w.path) == dir).map(|w| w.name.clone())
+/// The run's pane, while its window is open.
+fn live_pane(r: &Run) -> Option<String> {
+    let pane = r.pane.as_deref()?;
+    crate::tmux::list_all_panes().iter().any(|p| p.pane_id == pane).then(|| pane.to_string())
 }
 
-/// Put the run's commits on its base branch, then remove its workspace, worktree and branch.
-pub fn merge(hub: &Hub, id: &str) -> Result<String, String> {
-    let r = find_run(id)?;
-    let dir = r.dir.clone().ok_or("This run has no branch")?;
-    let working = hub.snapshot().agents.iter().any(|a| crate::tmux::canonical(&a.path) == dir && a.status == crate::state::Status::Working);
-    if working {
-        return Err("The agent is still working. Merge when it is done.".into());
-    }
-    let merged = crate::git::merge_back(&dir)?;
-    if let Some(s) = session_of(hub, &r) {
-        let _ = crate::tmux::kill_session(&s);
-    }
-    let cleaned = crate::git::remove_branch(&dir);
-    edit(|store| {
-        if let Some(x) = store.runs.iter_mut().find(|x| x.id == id) {
-            x.merged = Some(merged.clone());
+fn agent_in<'a>(snap: &'a crate::snapshot::Snapshot, pane: &str) -> Option<&'a crate::snapshot::Agent> {
+    let hub = crate::tmux::socket_path();
+    snap.agents.iter().find(|a| a.target.as_ref().is_some_and(|(s, p)| p == pane && crate::tmux::canonical(s) == hub))
+}
+
+/// Take a run off the list, and close its agent's window when it is still open.
+pub fn dismiss(hub: &Hub, id: &str) -> Result<String, String> {
+    let run = find_run(id)?;
+    let pane = live_pane(&run);
+    if let Some(p) = &pane {
+        if agent_in(&hub.snapshot(), p).is_some_and(|a| a.status == crate::state::Status::Working) {
+            return Err("The agent is still working. Open it to stop it first.".into());
         }
-        Ok(())
-    })?;
-    hub.refresh();
-    Ok(match cleaned {
-        Ok(_) => merged,
-        Err(e) => format!("{merged}. The worktree stays: {e}"),
-    })
-}
-
-/// Throw the run away: its workspace, worktree with any changes, and branch.
-pub fn discard(hub: &Hub, id: &str) -> Result<String, String> {
-    let r = find_run(id)?;
-    if let Some(s) = session_of(hub, &r) {
-        let _ = crate::tmux::kill_session(&s);
-    }
-    if let (Some(dir), Some(branch)) = (&r.dir, &r.branch) {
-        remove_worktree(&r.path, dir, branch)?;
+        let _ = crate::tmux::kill_window(run.window.as_deref().unwrap_or(p));
     }
     edit(|store| {
         store.runs.retain(|x| x.id != id);
         Ok(())
     })?;
     hub.refresh();
-    Ok("Discarded the run".into())
+    Ok(if pane.is_some() { "Closed the run".into() } else { String::new() })
 }
 
-/// Remove the worktree with any changes in it, and the branch, with or without commits.
-fn remove_worktree(repo: &str, dir: &str, branch: &str) -> Result<(), String> {
-    if Path::new(dir).exists() {
-        crate::git::run(repo, 60, "git", &["worktree", "remove", "--force", dir])?;
-        // The repo's folder of worktrees goes with its last one; remove_dir refuses while others are in it.
-        if let Some(parent) = Path::new(dir).parent() {
-            let _ = std::fs::remove_dir(parent);
-        }
-    }
-    let exists = crate::git::run(repo, 5, "git", &["rev-parse", "--verify", "--quiet", &format!("refs/heads/{branch}")]).is_ok();
-    if exists {
-        crate::git::run(repo, 5, "git", &["branch", "-q", "-D", branch])?;
-    }
-    Ok(())
+/// Answer Claude's question whether it may trust the run's folder. Claude runs no hooks before, so no agent shows it.
+pub fn trust(id: &str) -> Result<String, String> {
+    let run = find_run(id)?;
+    let pane = live_pane(&run).ok_or("This run's window is closed")?;
+    // Enter takes the highlighted "Yes, proceed".
+    crate::tmux::send_key(&crate::tmux::socket_path(), &pane, "Enter")?;
+    Ok(format!("Trusted {}", shorten(run.dir.as_deref().unwrap_or_default())))
 }
 
-/// Take a run off the list that has nothing left to throw away.
-pub fn dismiss(id: &str) -> Result<String, String> {
-    edit(|store| {
-        store.runs.retain(|x| x.id != id);
-        Ok(String::new())
-    })
-}
-
-pub fn state() -> Value {
+pub fn state(snap: &crate::snapshot::Snapshot) -> Value {
     let store = load();
-    let name = |p: &str| Path::new(p).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let panes: Vec<String> = if store.runs.iter().any(|r| r.pane.is_some()) { crate::tmux::list_all_panes().into_iter().map(|p| p.pane_id).collect() } else { vec![] };
     json!({
+        "folder": shorten(&base().display().to_string()),
+        "roots": roots().iter().map(|r| shorten(r)).collect::<Vec<_>>(),
         "schedules": store.schedules.iter().map(|s| json!({
             "id": s.id,
-            "path": s.path,
-            "short_path": shorten(&s.path),
-            "repo": name(&s.path),
+            "dir": s.dir,
+            "short_dir": shorten(&s.dir),
             "prompt": s.prompt,
             "when": s.when,
             "permission": s.permission,
@@ -617,22 +612,23 @@ pub fn state() -> Value {
             "next": next_run(s),
             "last": store.runs.iter().find(|r| r.schedule.as_deref() == Some(&s.id)).map(|r| r.started),
         })).collect::<Vec<_>>(),
-        "runs": store.runs.iter().map(|r| json!({
-            "id": r.id,
-            "schedule": r.schedule,
-            "prompt": r.prompt,
-            "path": r.path,
-            "repo": name(&r.path),
-            "started": r.started,
-            "late_for": r.late_for,
-            "dir": r.dir,
-            "branch": r.branch,
-            "base": r.base,
-            "workspace": r.workspace,
-            "error": r.error,
-            "merged": r.merged,
-            "gone": r.merged.is_none() && r.dir.as_deref().is_some_and(|d| !Path::new(d).exists()),
-        })).collect::<Vec<_>>(),
+        "runs": store.runs.iter().map(|r| {
+            let pane = r.pane.as_deref().filter(|p| panes.iter().any(|x| x == p));
+            let agent = pane.and_then(|p| agent_in(snap, p));
+            json!({
+                "id": r.id,
+                "schedule": r.schedule,
+                "prompt": r.prompt,
+                "started": r.started,
+                "late_for": r.late_for,
+                "dir": r.dir,
+                "open": pane.is_some(),
+                "agent": agent.map(|a| &a.key),
+                // Before trust, Claude runs no hooks, so the hub sees no agent in the pane yet.
+                "needs_trust": pane.is_some() && agent.is_none() && r.dir.as_deref().is_some_and(|d| !crate::state::trusted(d)),
+                "error": r.error,
+            })
+        }).collect::<Vec<_>>(),
     })
 }
 
@@ -681,11 +677,18 @@ mod tests {
     }
 
     #[test]
-    fn names_branches_after_the_task() {
+    fn names_folders_after_the_task() {
         assert_eq!(slug("/deps-update minor only"), "deps-update");
         assert_eq!(slug("/git:sync"), "git-sync");
         assert_eq!(slug("Fix the flaky tests, please"), "fix-the-flaky-tests");
         assert_eq!(slug("  "), "task");
+    }
+
+    #[test]
+    fn picks_a_folder_no_schedule_has() {
+        let first = base().join("deps-update").display().to_string();
+        let taken = [first.as_str()];
+        assert!(new_folder("/deps-update", &taken, &[]).ends_with("/scheduled/deps-update-2"));
     }
 
     #[test]

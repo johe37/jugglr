@@ -96,9 +96,12 @@ function SkillRow(p: { ws: Workspace; skill: Skill; open: boolean; toggle: () =>
               <Button size="sm" variant="primary" type="submit" loading={isBusy(`skill:${p.skill.command}`)}>
                 <Play size={12} /> {p.compact ? "Run" : `Run in ${p.ws.name}`}
               </Button>
-              <Button size="sm" variant="secondary" type="button" title="Run it at set times, in its own copy" onClick={() => setScheduleForm({ draft: blankDraft(p.ws.path), skill: { command: p.skill.command, hint: p.skill.hint } })}>
-                <Clock size={12} /> Schedule
-              </Button>
+              {/* A scheduled run starts outside the project, where its own skills are not found. */}
+              <Show when={p.skill.scope !== "Project"}>
+                <Button size="sm" variant="secondary" type="button" title="Run it at set times" onClick={() => setScheduleForm({ draft: blankDraft(), skill: { command: p.skill.command, hint: p.skill.hint } })}>
+                  <Clock size={12} /> Schedule
+                </Button>
+              </Show>
             </form>
           </Show>
           <div class="flex items-center gap-3 text-xs text-fg-3">

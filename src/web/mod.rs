@@ -707,7 +707,9 @@ async fn skills_list(State(hub): State<Arc<Hub>>, Query(q): Query<HashMap<String
 }
 
 async fn schedule_next(Query(q): Query<HashMap<String, String>>) -> Json<Value> {
-    Json(schedule::preview(q.get("when").map_or("", String::as_str)))
+    let mut out = schedule::preview(q.get("when").map_or("", String::as_str));
+    out["folder"] = q.get("prompt").map(|p| schedule::folder_for(p)).into();
+    Json(out)
 }
 
 async fn file(State(hub): State<Arc<Hub>>, Query(q): Query<HashMap<String, String>>) -> Response {
