@@ -9,6 +9,7 @@ const GitlabView = lazy(() => import("../../components/Gitlab").then((m) => ({ d
 const ReviewPanel = lazy(() => import("./Review").then((m) => ({ default: m.ReviewPanel })));
 const RemotePipeline = lazy(() => import("./Review").then((m) => ({ default: m.RemotePipeline })));
 const MrTab = lazy(() => import("./Review").then((m) => ({ default: m.MrTab })));
+const MrChip = lazy(() => import("./Review").then((m) => ({ default: m.MrChip })));
 
 export const gitlab: Plugin = {
   id: "gitlab",
@@ -53,6 +54,8 @@ export const gitlab: Plugin = {
     },
   ],
   tabs: [{ kind: "gitlab", view: MrTab }],
+  workspaceChip: MrChip,
+  workspaceMenu: (ws) => (ws.mr ? [{ label: `Go to !${ws.mr.iid} in GitLab`, icon: <Gitlab size={14} />, run: () => go({ view: "gitlab", key: ws.mr!.key }) }] : []),
   palette: () => [
     { id: "go-gitlab", group: "Go to", title: "GitLab", icon: <Gitlab size={15} />, run: () => go({ view: "gitlab", key: null }) },
     ...allMrs().map((m) => ({

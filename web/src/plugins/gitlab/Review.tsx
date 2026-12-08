@@ -1,12 +1,13 @@
 import { For, Show } from "solid-js";
 import type { Mr, Workspace } from "../../api";
 import { allMrs, pipelineTone } from "../../gitlab";
-import { act, ask, diffId, isBusy, openDiff, state, type DiffTarget, type MrPart } from "../../store";
+import { act, ask, diffId, go, isBusy, openDiff, state, type DiffTarget, type MrPart } from "../../store";
 import { MrDetail } from "../../components/Gitlab";
 import { JobMark } from "../../components/MrPipeline";
 import { ReviewChat, type DetailTab } from "../../components/MrReview";
-import { External, Git, Juggle, Pipeline, Plus } from "../../components/icons";
+import { External, Git, Gitlab, Juggle, Pipeline, Plus } from "../../components/icons";
 import { Badge, Button, Empty, SectionTitle } from "../../components/ui";
+import { cls } from "../../util";
 
 export type Forge = "gitlab" | "github";
 
@@ -24,10 +25,47 @@ export function forgeOf(ws: Workspace): Forge | null {
 
 const PART_LABEL: Record<MrPart, string> = { overview: "Overview", commits: "Commits", changes: "Changes", pipeline: "Pipeline", chat: "Pair review" };
 
-/** Open a part of the workspace's MR as a tab in the workspace, next to its terminals. */
-export function openMrPart(ws: Workspace, mr: Mr, part: MrPart) {
+/** Open a part of the workspace's MR as a tab in the workspace, next to its terminals. Without show, the tab opens behind the one on screen. */
+export function openMrPart(ws: Workspace, mr: Mr, part: MrPart, show = true) {
   const f = FORGE[forgeOf(ws) ?? "gitlab"];
-  openDiff({ workspace: ws.name, path: ws.path, file: null, title: `${f.ref}${mr.iid} ${PART_LABEL[part]}`, kind: "gitlab", item: mr.key, part });
+  openDiff({ workspace: ws.name, path: ws.path, file: null, title: `${f.ref}${mr.iid} ${PART_LABEL[part]}`, kind: "gitlab", item: mr.key, part }, false, show);
+}
+
+const goMr = (mr: Mr) => go({ view: "gitlab", key: mr.key });
+
+/** The workspace's MR in its header: a way back to it in the GitLab view. */
+export function MrChip(p: { ws: Workspace }) {
+  return (
+    <Show when={p.ws.mr}>
+      {(mr) => {
+        const f = () => FORGE[forgeOf(p.ws) ?? "gitlab"];
+        const tone = () => (mr().pipeline ? pipelineTone(mr().pipeline) : null);
+        return (
+          <button
+            type="button"
+            onClick={() => goMr(mr())}
+            class="inline-flex h-5 min-w-0 max-w-72 shrink items-center gap-1 rounded-md bg-accent-soft px-1.5 text-xs font-medium text-accent hover:brightness-110"
+            title={`${f().ref}${mr().iid} ${mr().title}\nGo to it in the ${f().name} view`}
+          >
+            <Gitlab size={12} class="shrink-0" />
+            <span class="shrink-0 tabular-nums">
+              {f().ref}
+              {mr().iid}
+            </span>
+            <span class="hidden truncate font-normal xl:inline">{mr().title}</span>
+            <Show when={tone()}>
+              {(t) => <span class={cls("size-1.5 shrink-0 rounded-full", t() === "add" ? "bg-add" : t() === "danger" ? "bg-danger" : t() === "waiting" ? "bg-waiting" : "bg-fg-3")} title={`Pipeline ${mr().pipeline}`} />}
+            </Show>
+            <Show when={mr().threads.length}>
+              <span class="shrink-0 tabular-nums text-waiting" title="Open threads">
+                {mr().threads.length}
+              </span>
+            </Show>
+          </button>
+        );
+      }}
+    </Show>
+  );
 }
 
 function Row(p: { label: string; children: any; onClick?: () => void }) {
@@ -88,6 +126,9 @@ export function ReviewPanel(p: { ws: Workspace }) {
                     {mr().project} · by {mr().author}
                   </div>
                 </div>
+                <button type="button" onClick={() => goMr(mr())} class="grid size-7 shrink-0 place-items-center rounded-md text-fg-3 hover:bg-hover hover:text-fg" title={`Go to it in the ${f().name} view`}>
+                  <Gitlab size={13} />
+                </button>
                 <a href={mr().url} target="_blank" rel="noopener" class="grid size-7 shrink-0 place-items-center rounded-md text-fg-3 hover:bg-hover hover:text-fg" title={`Open on ${f().name}`}>
                   <External size={13} />
                 </a>

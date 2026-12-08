@@ -1024,6 +1024,7 @@ export function WorkspaceView(p: { name: string; window: string | null }) {
                 </div>
               )}
             </Show>
+            <For each={active().filter((x) => x.workspaceChip)}>{(x) => <Dynamic component={x.workspaceChip} ws={w()} />}</For>
             <Show when={w().tokens?.output ? w().tokens : null}>
               {(t) => (
                 <Badge

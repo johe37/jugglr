@@ -82,5 +82,7 @@ export interface Plugin {
   tabs?: TabView[];
   palette?: () => PaletteItem[];
   workspaceMenu?: (ws: Workspace) => MenuEntry[];
+  /** A chip in the workspace's header, such as the branch's merge request. */
+  workspaceChip?: Component<{ ws: Workspace }>;
   settings?: Component;
 }

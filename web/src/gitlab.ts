@@ -1,4 +1,4 @@
-import { createSignal } from "solid-js";
+import { createEffect, createRoot, createSignal, untrack } from "solid-js";
 import type { Issue, Mr, Todo } from "./api";
 import { act, go, setComposer, state } from "./store";
 
@@ -19,10 +19,26 @@ export function pipelineTone(p: string | null): "add" | "danger" | "waiting" | "
   return "waiting";
 }
 
+/** Put the MR's Changes tab in its workspace, behind the tab on screen, so the MR stays at hand there. Waits for a new workspace to show up. */
+function addChangesTab(m: Mr, workspace: string) {
+  createRoot((dispose) => {
+    const t = setTimeout(dispose, 4000);
+    createEffect(() => {
+      const ws = state.workspaces.find((w) => w.name === workspace);
+      if (!ws) return;
+      clearTimeout(t);
+      dispose();
+      untrack(() => void import("./plugins/gitlab/Review").then((r) => r.openMrPart(ws, m, "changes", false)));
+    });
+  });
+}
+
 /** Open the MR's code in its workspace with a new window of kind, checking it out (and cloning the project) first when needed. */
 export async function openMr(m: Mr, kind: Kind) {
   const r = await act({ type: "checkout", mr: m.key, kind }, { key: `checkout:${m.key}` });
-  if (r.ok && r.workspace) go({ view: "workspace", name: r.workspace, window: r.window ?? null });
+  if (!r.ok || !r.workspace) return;
+  addChangesTab(m, r.workspace);
+  go({ view: "workspace", name: r.workspace, window: r.window ?? null });
 }
 
 /** Check out a worktree for the issue, cloning the project into the cache when missing; Where in the composer can still change it. */
@@ -32,7 +48,9 @@ export async function startIssue(i: Issue) {
 }
 
 export function goWorkspace(m: Mr) {
-  if (m.workspace) go({ view: "workspace", name: m.workspace, window: null });
+  if (!m.workspace) return;
+  addChangesTab(m, m.workspace);
+  go({ view: "workspace", name: m.workspace, window: null });
 }
 
 export type Tab = "todo" | "review" | "mine" | "issues";
