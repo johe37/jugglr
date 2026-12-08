@@ -87,3 +87,21 @@ export function span(secs: number): string {
 
 /** Agents that do something now come first: waiting for you, then working. */
 export const busyFirst = (s: Status) => (s === "waiting" ? 0 : s === "working" ? 1 : s === "polling" ? 2 : 3);
+
+/**
+ * Orders `items` like `prev` (the keys of the last order) so live lists do not reorder on every poll.
+ * New items start below the known ones. An item moves above the one before it only when `beats` says so.
+ */
+export function steady<T>(prev: string[], items: T[], key: (t: T) => string, value: (t: T) => number, beats: (a: number, b: number) => boolean): T[] {
+  const by = new Map(items.map((t) => [key(t), t]));
+  const known = new Set(prev);
+  const list = [...prev.filter((k) => by.has(k)).map((k) => by.get(k)!), ...items.filter((t) => !known.has(key(t))).sort((a, b) => value(b) - value(a))];
+  for (let i = 1; i < list.length; i++) {
+    for (let j = i; j > 0 && beats(value(list[j]), value(list[j - 1])); j--) [list[j - 1], list[j]] = [list[j], list[j - 1]];
+  }
+  return list;
+}
+
+/** CPU in percent of a core jumps a lot between two samples; only a clear lead changes the order. */
+export const beatsCpu = (a: number, b: number) => a > b * 1.5 + 2;
+export const beatsMem = (a: number, b: number) => a > b * 1.1;

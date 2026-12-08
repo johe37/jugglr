@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { bytes, forecast, span } from "./now.ts";
+import { beatsCpu, bytes, forecast, span, steady } from "./now.ts";
 
 const H = 3600;
 
@@ -35,4 +35,13 @@ test("formats sizes and times", () => {
   assert.equal(bytes(1.5 * 1024 ** 3), "1.5 GB");
   assert.equal(span(125), "2m 5s");
   assert.equal(span(2 * H + 60), "2h 1m");
+});
+
+test("keeps the last order unless an item clearly leads", () => {
+  const ks = (l: [string, number][]) => l.map(([k]) => k);
+  const order = (prev: string[], items: [string, number][]) => ks(steady(prev, items, ([k]) => k, ([, v]) => v, beatsCpu));
+  assert.deepEqual(order([], [["a", 5], ["b", 50], ["c", 20]]), ["b", "c", "a"]);
+  assert.deepEqual(order(["b", "c", "a"], [["a", 30], ["b", 40], ["c", 25]]), ["b", "c", "a"], "small changes keep the order");
+  assert.deepEqual(order(["b", "c", "a"], [["a", 90], ["b", 40], ["c", 25]]), ["a", "b", "c"], "a clear lead moves up");
+  assert.deepEqual(order(["b", "c"], [["c", 10], ["d", 12]]), ["c", "d"], "gone items drop and new ones start below");
 });

@@ -1,7 +1,7 @@
-import { type JSX, For, Show, createMemo, createSignal, onCleanup } from "solid-js";
+import { type JSX, For, Index, Show, createMemo, createSignal, onCleanup } from "solid-js";
 import { getJSON, type UsageWindow } from "../api";
-import { type Forecast, type Now as NowData, type Owner, type Proc, busyFirst, bytes, forecast, span } from "../now";
-import { type Route, agentRoute, go, now, sortAgents, state } from "../store";
+import { type Forecast, type Now as NowData, type Owner, type Proc, beatsCpu, beatsMem, busyFirst, bytes, forecast, span, steady } from "../now";
+import { type Route, agentRoute, go, now, state } from "../store";
 import { STATUS, alive, cls } from "../util";
 import { JobMark } from "./MrPipeline";
 import { ShareBar } from "./charts";
@@ -12,6 +12,18 @@ const POLL = 2000;
 const WINDOW = 600;
 
 const pct = (n: number) => `${n < 10 ? n.toFixed(1).replace(/\.0$/, "") : Math.round(n)}%`;
+const ownerKey = (o: Owner | null) => (!o ? "" : o.kind === "agent" ? o.key : `${o.workspace}/${o.window}`);
+
+/** A memo of `items` in a steady order, see `steady`. */
+function useSteady<T>(items: () => T[], key: (t: T) => string, value: (t: T) => number, beats: (a: number, b: number) => boolean) {
+  let prev: string[] = [];
+  return createMemo(() => {
+    const list = steady(prev, items(), key, value, beats);
+    prev = list.map(key);
+    return list;
+  });
+}
+
 const clock = (t: number) => new Date(t * 1000).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
 
 function Sparkline(p: { points: [number, number][]; max: number; color: string; until: number }) {
@@ -137,7 +149,8 @@ function Busy(p: { proc: Proc }) {
 }
 
 function Agents(p: { d: NowData }) {
-  const list = createMemo(() => sortAgents(state.agents.filter((a) => alive(a.status))).sort((a, b) => busyFirst(a.status) - busyFirst(b.status)));
+  // Not by the time of the last event: that changes with every tool call and reorders the list.
+  const list = createMemo(() => state.agents.filter((a) => alive(a.status)).sort((a, b) => busyFirst(a.status) - busyFirst(b.status) || a.name.localeCompare(b.name) || a.key.localeCompare(b.key)));
   return (
     <Card title="Running agents" hint="What each agent does now, and what its processes use. 100% is one full core.">
       <Show when={list().length} fallback={<p class="text-sm text-fg-3">No agents run now.</p>}>
@@ -145,6 +158,7 @@ function Agents(p: { d: NowData }) {
           <For each={list()}>
             {(a) => {
               const r = () => p.d.agents[a.key];
+              const busy = useSteady(() => r()?.busy ?? [], (b) => String(b.pid), (b) => b.cpu, beatsCpu);
               const doing = () => (a.status === "waiting" ? a.message || "Waits for you" : a.status === "working" ? (a.tool ?? "Thinking") : STATUS[a.status].label);
               return (
                 <li>
@@ -171,9 +185,10 @@ function Agents(p: { d: NowData }) {
                         <span class="shrink-0 tabular-nums text-fg-3">for {span(now() / 1000 - a.timestamp)}</span>
                       </Show>
                     </div>
-                    <Show when={r()?.busy.length}>
-                      <div class="flex min-w-0 flex-wrap gap-1.5 pl-[18px]">
-                        <For each={r()!.busy}>{(proc) => <Busy proc={proc} />}</For>
+                    {/* A working agent keeps the line, so the list does not jump when its commands come and go. */}
+                    <Show when={busy().length || a.status === "working"}>
+                      <div class="flex min-h-5 min-w-0 flex-wrap gap-1.5 pl-[18px]">
+                        <Index each={busy()}>{(proc) => <Busy proc={proc()} />}</Index>
                       </div>
                     </Show>
                   </button>
@@ -227,8 +242,14 @@ function Limits(p: { d: NowData }) {
 function Shares(p: { d: NowData }) {
   // Processes are in percent of a core; the machine total in percent of all cores.
   const total = () => p.d.cpu * p.d.host.cores;
+  const ROWS = 6;
+  let prev: string[] = [];
   const rows = createMemo(() => {
-    const top = p.d.shares.filter((s) => s.cpu >= 0.5).slice(0, 6);
+    // A row that is in the list stays while it uses a little, so rows do not blink in and out.
+    const known = new Set(prev.slice(0, ROWS));
+    const list = steady(prev, p.d.shares.filter((s) => s.cpu >= (known.has(ownerKey(s.owner)) ? 0.1 : 0.5)), (s) => ownerKey(s.owner), (s) => s.cpu, beatsCpu);
+    prev = list.map((s) => ownerKey(s.owner));
+    const top = list.slice(0, ROWS);
     const rest = Math.max(0, total() - top.reduce((a, s) => a + s.cpu, 0));
     return { top, rest };
   });
@@ -236,17 +257,19 @@ function Shares(p: { d: NowData }) {
   return (
     <Card title="Who uses the CPU" hint="Agents and terminals with all the processes they started">
       <div class="flex flex-col gap-2.5">
-        <For each={rows().top}>
+        <Index each={rows().top}>
           {(s) => (
-            <div class="grid grid-cols-[minmax(0,11rem)_1fr_auto] items-center gap-3 text-sm">
-              <OwnerLink owner={s.owner} />
-              <ShareBar value={s.cpu} max={max()} />
+            <div class="grid h-5 grid-cols-[minmax(0,11rem)_1fr_auto] items-center gap-3 text-sm">
+              <OwnerLink owner={s().owner} />
+              <ShareBar value={s().cpu} max={max()} />
               <span class="w-24 text-right tabular-nums text-fg-2">
-                {pct(s.cpu)} · {bytes(s.rss)}
+                {pct(s().cpu)} · {bytes(s().rss)}
               </span>
             </div>
           )}
-        </For>
+        </Index>
+        {/* Empty rows keep the card the same height. */}
+        <Index each={Array(ROWS - rows().top.length)}>{() => <div class="h-5" />}</Index>
         <div class="grid grid-cols-[minmax(0,11rem)_1fr_auto] items-center gap-3 text-sm">
           <span class="text-fg-3">Everything else</span>
           <ShareBar value={rows().rest} max={max()} color="var(--fg-3)" />
@@ -258,9 +281,13 @@ function Shares(p: { d: NowData }) {
 }
 
 const SHOWN = 5;
+/** As many as the hub sends, see `TOP` in src/web/now.rs. */
+const TOP = 10;
 
 /** The busiest processes by one measure. The two lists share `more`, so their cards stay the same height. */
 function Top(p: { title: string; hint: string; list: Proc[]; by: "cpu" | "rss"; more: boolean; onMore: () => void }) {
+  const list = useSteady(() => p.list, (t) => String(t.pid), (t) => (p.by === "cpu" ? t.cpu : t.rss), p.by === "cpu" ? beatsCpu : beatsMem);
+  const rows = () => list().slice(0, p.more ? TOP : SHOWN);
   return (
     <Card title={p.title} hint={p.hint}>
       <table class="w-full table-fixed text-sm">
@@ -273,30 +300,37 @@ function Top(p: { title: string; hint: string; list: Proc[]; by: "cpu" | "rss"; 
           </tr>
         </thead>
         <tbody>
-          <For each={p.list.slice(0, p.more ? p.list.length : SHOWN)}>
+          <Index each={rows()}>
             {(t) => (
               <tr class="border-t border-line/60">
-                <td class="truncate px-1 py-1.5" title={t.args ?? t.name}>
-                  <span class="font-mono text-fg">{t.name}</span>
-                  <Show when={t.args && t.args !== t.name}>
-                    <span class="ml-2 font-mono text-xs text-fg-3">{t.args}</span>
+                <td class="truncate px-1 py-1.5" title={t().args ?? t().name}>
+                  <span class="font-mono text-fg">{t().name}</span>
+                  <Show when={t().args && t().args !== t().name}>
+                    <span class="ml-2 font-mono text-xs text-fg-3">{t().args}</span>
                   </Show>
                 </td>
                 <td class="truncate px-1 py-1.5">
-                  <OwnerLink owner={t.owner} />
+                  <OwnerLink owner={t().owner} />
                 </td>
-                <td class={cls("px-1 py-1.5 text-right tabular-nums", p.by === "cpu" ? "font-medium text-fg" : "text-fg-3")}>{pct(t.cpu)}</td>
-                <td class={cls("px-1 py-1.5 text-right tabular-nums", p.by === "rss" ? "font-medium text-fg" : "text-fg-3")}>{bytes(t.rss)}</td>
+                <td class={cls("px-1 py-1.5 text-right tabular-nums", p.by === "cpu" ? "font-medium text-fg" : "text-fg-3")}>{pct(t().cpu)}</td>
+                <td class={cls("px-1 py-1.5 text-right tabular-nums", p.by === "rss" ? "font-medium text-fg" : "text-fg-3")}>{bytes(t().rss)}</td>
               </tr>
             )}
-          </For>
+          </Index>
+          <Index each={Array(Math.max(0, (p.more ? TOP : SHOWN) - rows().length))}>
+            {() => (
+              <tr class="border-t border-line/60">
+                <td class="px-1 py-1.5 font-mono" colSpan={4}>
+                  &nbsp;
+                </td>
+              </tr>
+            )}
+          </Index>
         </tbody>
       </table>
-      <Show when={p.list.length > SHOWN}>
-        <button class="mt-2 px-1 text-sm text-fg-3 hover:text-fg" onClick={() => p.onMore()}>
-          {p.more ? "Show fewer" : `Show ${p.list.length - SHOWN} more`}
-        </button>
-      </Show>
+      <button class="mt-2 px-1 text-sm text-fg-3 hover:text-fg" onClick={() => p.onMore()}>
+        {p.more ? "Show fewer" : "Show more"}
+      </button>
     </Card>
   );
 }
