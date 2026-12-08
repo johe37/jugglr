@@ -260,7 +260,7 @@ export function RunnerSettings() {
     setDraft(null);
   };
   return (
-    <Section title="Local pipelines">
+    <Section title="Local GitLab CI">
       <div class="flex flex-col gap-2">
         <div class="text-base text-fg">Runner variables</div>
         <p class="text-sm text-fg-3">

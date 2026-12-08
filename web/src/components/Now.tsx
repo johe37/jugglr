@@ -303,7 +303,7 @@ function Top(p: { title: string; hint: string; list: Proc[]; by: "cpu" | "rss"; 
 
 function Pipelines(p: { d: NowData }) {
   return (
-    <Card title="Local pipelines" hint="GitLab CI pipelines that glci runs on this machine">
+    <Card title="Local GitLab CI" hint="GitLab CI pipelines that glci runs on this machine">
       <Show when={p.d.pipelines.length} fallback={<p class="text-sm text-fg-3">No pipelines run now.</p>}>
         <ul class="-mx-2 flex flex-col">
           <For each={p.d.pipelines}>

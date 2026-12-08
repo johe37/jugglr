@@ -1,4 +1,4 @@
-# Local pipelines
+# Local GitLab CI
 
 Run a repo's GitLab CI pipeline on your machine before you push, in the web app and the
 desktop app. jugglr uses [glci](https://gitlab.com/gitlab-org/ci-cd/runner-tools/glci): it reads
@@ -105,7 +105,7 @@ there. Click jobs to run only those, with the jobs they need.
 
 A GitLab runner can give every job variables and files that are not in the project, for example
 a CA file and `SSL_CERT_FILE` that points to it. Give them to local pipelines in **Settings** →
-**Local pipelines** → **Runner variables**. Every local pipeline gets them, in every repo. A
+**Local GitLab CI** → **Runner variables**. Every local pipeline gets them, in every repo. A
 variable in the run form wins over one with the same key here.
 
 A **File** variable holds the path of a file with the content. The file is in `/jugglr-files`

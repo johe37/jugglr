@@ -1,6 +1,6 @@
 import { lazy } from "solid-js";
 import { setPanelTab, showPanel, togglePanel } from "../../layout";
-import { Pipeline } from "../../components/icons";
+import { LocalCi } from "../../components/icons";
 import { state } from "../../store";
 import type { Plugin } from "../types";
 
@@ -11,9 +11,9 @@ const RunnerSettings = lazy(() => import("../../components/Settings").then((m) =
 
 export const glci: Plugin = {
   id: "glci",
-  name: "Local pipelines",
+  name: "Local GitLab CI",
   description: "Run a repo's .gitlab-ci.yml on this machine with glci",
-  icon: Pipeline,
+  icon: LocalCi,
   // An old glci has no version command, and lacks flags jugglr uses.
   problems: () => (state.plugins?.glci?.found && !state.plugins.glci.version ? ["glci did not report its version. It may be too old for jugglr: install the latest main, see docs/ci.md"] : []),
   pipelines: [
@@ -33,8 +33,8 @@ export const glci: Plugin = {
     ws.ci
       ? [
           {
-            label: "Local pipelines",
-            icon: <Pipeline size={14} />,
+            label: "Local GitLab CI",
+            icon: <LocalCi size={14} />,
             run: () => {
               if (!showPanel()) togglePanel();
               setPanelTab("ci");
