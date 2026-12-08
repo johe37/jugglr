@@ -238,6 +238,24 @@ pub fn live_claudes() -> Vec<Live> {
         .collect()
 }
 
+// shortcut: ~/.claude.json is Claude Code's internal config, not a public API. Claude trusts a folder when it or a
+// parent has hasTrustDialogAccepted. An unreadable file counts as trusted, so nothing shows a dialog that is not there.
+pub fn trusted(path: &str) -> bool {
+    static CACHE: std::sync::Mutex<Option<(SystemTime, Option<Vec<String>>)>> = std::sync::Mutex::new(None);
+    let file = home().join(".claude.json");
+    let Some(modified) = std::fs::metadata(&file).and_then(|m| m.modified()).ok() else { return true };
+    let mut cache = CACHE.lock().unwrap();
+    if cache.as_ref().is_none_or(|(at, _)| *at != modified) {
+        let parsed = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()).map(|v| {
+            let projects = v["projects"].as_object().cloned().unwrap_or_default();
+            projects.into_iter().filter(|(_, p)| p["hasTrustDialogAccepted"] == true).map(|(k, _)| k).collect()
+        });
+        *cache = Some((modified, parsed));
+    }
+    let Some((_, Some(dirs))) = cache.as_ref() else { return true };
+    std::path::Path::new(path).ancestors().any(|a| dirs.iter().any(|d| std::path::Path::new(d) == a))
+}
+
 /// Where Claude Code keeps the transcripts of sessions started in cwd.
 pub fn project_dir(cwd: &str) -> String {
     cwd.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect()

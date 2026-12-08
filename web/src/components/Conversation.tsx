@@ -616,6 +616,21 @@ export function Questions(p: { agent: Agent; questions: Question[] }) {
   );
 }
 
+/** Claude Code's first-run question: trust the folder, or exit. */
+export function TrustButtons(p: { agent: Agent }) {
+  const trust = (yes: boolean) => act({ type: "trust", agent: p.agent.key, trust: yes }, { key: `trust:${p.agent.key}` });
+  return (
+    <div class="flex gap-2">
+      <Button variant="approve" size="sm" disabled={!p.agent.reachable} loading={isBusy(`trust:${p.agent.key}`)} onClick={() => trust(true)}>
+        <Check size={14} stroke-width={2.25} /> Trust
+      </Button>
+      <Button size="sm" disabled={!p.agent.reachable} onClick={() => trust(false)} title="Exit Claude">
+        <X size={14} /> Exit
+      </Button>
+    </div>
+  );
+}
+
 export function Composer(p: { agent: Agent; ref?: (el: HTMLTextAreaElement) => void; since?: string | null; queued?: number }) {
   const a = () => p.agent;
   return (
@@ -626,6 +641,15 @@ export function Composer(p: { agent: Agent; ref?: (el: HTMLTextAreaElement) => v
       <div class="mx-auto w-full max-w-5xl px-4 pb-4 pt-3 sm:px-8">
         <Show when={a().status === "working" && !a().needs_permission}>
           <WorkingBar agent={a()} since={p.since ?? null} queued={p.queued ?? 0} />
+        </Show>
+        <Show when={a().needs_trust}>
+          <div class="mb-3 rounded-xl border border-waiting/40 bg-waiting-soft/50 p-3 animate-pop-in">
+            <div class="mb-1 text-sm font-medium text-waiting">Do you trust the files in this folder?</div>
+            <div class="mb-3 text-sm text-fg-2">
+              Claude can read, change and run files in <span class="font-mono">{tilde(a().path)}</span>.
+            </div>
+            <TrustButtons agent={a()} />
+          </div>
         </Show>
         <Show when={a().needs_permission}>
           <div class="mb-3 rounded-xl border border-waiting/40 bg-waiting-soft/50 p-3 animate-pop-in">

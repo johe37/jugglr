@@ -25,6 +25,8 @@ pub struct Window {
     pub name: String,
     pub window_id: String,
     pub pane_id: String,
+    /// The current directory of the pane in pane_id.
+    pub path: String,
     pub command: String,
     pub pid: u32,
     pub claude: Option<Session>,
@@ -104,6 +106,8 @@ pub struct Agent {
     transcript_path: Option<String>,
     /// Lives in Claude Code's background daemon; reached with `claude attach`.
     pub background: bool,
+    /// Claude waits for you to trust its folder. Hooks only run after that, so no hook reports it.
+    pub untrusted: bool,
 }
 
 impl Agent {
@@ -674,6 +678,7 @@ impl Collector {
                 name: active.window_name.clone(),
                 window_id: active.window_id.clone(),
                 pane_id: main.pane_id.clone(),
+                path: main.path.clone(),
                 command: main.command.clone(),
                 pid: main.pid,
                 claude,
@@ -726,12 +731,14 @@ impl Collector {
         for ws in workspaces {
             for w in ws.windows.iter().filter(|w| w.is_agent()) {
                 let l = live.iter().position(|l| in_pane(l, &hub, &w.pane_id)).map(|i| live.swap_remove(i));
+                let untrusted = w.claude.is_none() && w.runs_claude && !crate::state::trusted(&w.path);
                 let status = w.claude.as_ref().map(|s| s.status).or(l.as_ref().map(|l| l.status)).unwrap_or_else(|| output_status(w));
                 agents.push(Agent {
+                    status: if untrusted { Status::Waiting } else { status },
+                    untrusted,
                     pid: l.as_ref().map(|l| l.pid),
                     transcript_path: l.as_ref().and_then(|l| transcript_for(&l.cwd, &l.session_id)),
                     key: w.claude.as_ref().map_or(format!("window:{}", w.window_id), |s| format!("agent:{}", s.session_id)),
-                    status,
                     session: w.claude.clone(),
                     workspace: Some(ws.name.clone()),
                     window_id: Some(w.window_id.clone()),
@@ -763,6 +770,7 @@ impl Collector {
                 window_name: None,
                 transcript: None,
                 git: st,
+                untrusted: false,
             });
         }
         // Running Claudes that never reported through the hooks.
@@ -781,6 +789,7 @@ impl Collector {
                 background: l.background,
                 path: l.cwd,
                 transcript: None,
+                untrusted: false,
             });
         }
         // A background session has no pane to place it by, so it goes to the workspace holding its directory.
@@ -812,6 +821,7 @@ impl Collector {
                 transcript: None,
                 background: false,
                 git: st,
+                untrusted: false,
             });
         }
         let tc = &self.transcripts;
@@ -857,7 +867,8 @@ impl Collector {
         let wanted: Vec<String> = self
             .claude_targets
             .iter()
-            .filter(|p| active && std::path::Path::new(p).is_dir())
+            // A spare in an untrusted folder would sit in the trust dialog and swallow the first prompt.
+            .filter(|p| active && std::path::Path::new(p).is_dir() && crate::state::trusted(p))
             .cloned()
             .collect();
         let pool = tmux::claude_pool(all_panes);
@@ -984,7 +995,7 @@ mod tests {
 
     #[test]
     fn only_a_foreground_command_makes_a_terminal_busy() {
-        let win = |command: &str| Window { index: 1, name: "w".into(), window_id: "@1".into(), pane_id: "%1".into(), command: command.into(), pid: 1, claude: None, activity: 0, runs_agent: command == "claude", runs_claude: command == "claude", agent_mark: false, width: 80, height: 24, screen: None };
+        let win = |command: &str| Window { index: 1, name: "w".into(), window_id: "@1".into(), pane_id: "%1".into(), path: "/".into(), command: command.into(), pid: 1, claude: None, activity: 0, runs_agent: command == "claude", runs_claude: command == "claude", agent_mark: false, width: 80, height: 24, screen: None };
         assert!(win("cargo").busy());
         assert!(!win("zsh").busy(), "an idle shell");
         assert!(!win("nvim").busy(), "editors have their own kind");

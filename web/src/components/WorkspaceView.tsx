@@ -10,7 +10,7 @@ import { OpenWorkspace } from "./OpenWorkspace";
 import { FilePane, FileTree, setFindFile, type Mark } from "./FileView";
 import { Commits, MenuItem as PopupItem, Popup, amendFor, setAmendFor } from "./Commits";
 import { Stashes, askStash } from "./Stashes";
-import { Conversation } from "./Conversation";
+import { Conversation, TrustButtons } from "./Conversation";
 import { MemoryPanel } from "./Memory";
 import { ServersPanel } from "./Servers";
 import { SkillsPanel } from "./Skills";
@@ -70,6 +70,15 @@ function WindowPane(p: { win: Win; focus: boolean }) {
   return (
     <div class="flex h-full min-h-0 flex-col">
       <Show when={mode() !== "chat" && agent()?.needs_permission && agent()}>{(a) => <PermissionBar agent={a()} />}</Show>
+      <Show when={mode() !== "chat" && agent()?.needs_trust && agent()}>
+        {(a) => (
+          <div class="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-waiting/40 bg-waiting-soft/50 px-4 py-2 animate-fade-in">
+            <Hand size={14} class="shrink-0 text-waiting" />
+            <span class="min-w-0 flex-1 truncate text-sm font-medium text-waiting">{a().message}</span>
+            <TrustButtons agent={a()} />
+          </div>
+        )}
+      </Show>
       <div class="min-h-0 flex-1">
         <Show
           when={mode() === "chat" && agent()}
@@ -904,7 +913,7 @@ export function WorkspaceView(p: { name: string; window: string | null }) {
     }
     else if (k === "m") {
       const a = agentOf(current());
-      if (!a || a.status !== "waiting" || a.needs_permission) return;
+      if (!a || a.status !== "waiting" || a.needs_permission || a.needs_trust) return;
       act({ type: "mark_done", agent: a.key });
     }
     else return;
@@ -1032,7 +1041,7 @@ export function WorkspaceView(p: { name: string; window: string | null }) {
                     <Show when={modelName(a().model)}>
                       <span class="hidden shrink-0 text-sm text-fg-3 sm:inline" title={a().model ?? undefined}>{modelName(a().model)}</span>
                     </Show>
-                    <Show when={a().status === "waiting" && !a().needs_permission}>
+                    <Show when={a().status === "waiting" && !a().needs_permission && !a().needs_trust}>
                       <Button size="sm" variant="ghost" class="shrink-0" onClick={() => act({ type: "mark_done", agent: a().key })} title="Stop showing it as waiting (m)">
                         <Done size={13} /> Done
                       </Button>

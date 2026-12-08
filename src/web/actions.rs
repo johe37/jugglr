@@ -28,6 +28,8 @@ pub enum Action {
     },
     /// Pick options in each question of the agent's AskUserQuestion dialog, by their numbers from 1.
     Answer { agent: String, pending_tool: Option<serde_json::Value>, picks: Vec<Vec<u8>> },
+    /// Answer Claude Code's dialog that asks if you trust the agent's folder. No trust exits Claude.
+    Trust { agent: String, trust: bool },
     Reply { agent: String, text: String },
     /// Type text into the agent's input without sending it.
     Type { agent: String, text: String },
@@ -462,8 +464,21 @@ pub fn run(hub: &Hub, action: Action) -> Result<Done, String> {
             }
             Ok(said(format!("Answered → {}", a.title())))
         }
+        Action::Trust { agent: key, trust } => {
+            let a = agent(hub, &key)?;
+            if !a.untrusted {
+                return Err("This agent no longer asks about its folder".into());
+            }
+            let (sock, pane) = target(&a)?;
+            // Enter takes the highlighted "Yes, proceed"; Escape exits Claude.
+            tmux::send_key(&sock, &pane, if trust { "Enter" } else { "Escape" })?;
+            Ok(said(if trust { format!("Trusted {}", shorten(&a.path)) } else { format!("Closed Claude in {}", shorten(&a.path)) }))
+        }
         Action::Reply { agent: key, text } => {
             let a = agent(hub, &key)?;
+            if a.untrusted {
+                return Err("Trust the folder first".into());
+            }
             let (sock, pane) = target(&a)?;
             let text = text.trim();
             if text.is_empty() {
@@ -479,6 +494,9 @@ pub fn run(hub: &Hub, action: Action) -> Result<Done, String> {
         }
         Action::Type { agent: key, text } => {
             let a = agent(hub, &key)?;
+            if a.untrusted {
+                return Err("Trust the folder first".into());
+            }
             let (sock, pane) = target(&a)?;
             let text = text.trim();
             if text.is_empty() {

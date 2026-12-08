@@ -301,6 +301,8 @@ export interface Agent {
   permission_mode: string | null;
   pending_tool: PendingTool | null;
   needs_permission: boolean;
+  /** Claude waits in its dialog that asks if you trust the folder; no hook runs until you answer. */
+  needs_trust: boolean;
   tool: string | null;
   prompt: string | null;
   reply: string | null;
@@ -465,6 +467,7 @@ export type LineOp = "stage" | "unstage" | "discard";
 
 export type Action =
   | { type: "approve"; agent: string; pending_tool?: PendingTool | null }
+  | { type: "trust"; agent: string; trust: boolean }
   | { type: "deny"; agent: string; pending_tool?: PendingTool | null }
   | { type: "save_memory"; workspace: string; file: string; old: string; text: string }
   | { type: "open_memory"; workspace: string; file: string }

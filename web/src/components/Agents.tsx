@@ -81,7 +81,7 @@ export function Agents() {
         if (a?.needs_permission) act({ type: "deny", agent: a.key, pending_tool: a.pending_tool }, { key: `deny:${a.key}` });
         break;
       case "m":
-        if (a && !a.needs_permission) act({ type: "mark_done", agent: a.key });
+        if (a && !a.needs_permission && !a.needs_trust) act({ type: "mark_done", agent: a.key });
         break;
       case "r":
         if (a) replies.get(a.key)?.focus();
@@ -319,7 +319,7 @@ export function AgentPage(p: { agentKey: string }) {
                     Open in workspace
                   </Button>
                 </Show>
-                <Show when={ag().status === "waiting" && !ag().needs_permission}>
+                <Show when={ag().status === "waiting" && !ag().needs_permission && !ag().needs_trust}>
                   <Button size="sm" variant="ghost" onClick={() => act({ type: "mark_done", agent: ag().key })} title="Stop showing it as waiting">
                     <Done size={13} /> Done
                   </Button>
