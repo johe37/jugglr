@@ -9,7 +9,7 @@ const ev = (key: string, code: string, mods: { meta?: boolean; ctrl?: boolean; a
 test("normalizes names, aliases and modifier order", () => {
   assert.equal(normalize("Shift+Cmd+]"), "cmd+shift+]");
   assert.equal(normalize("option+command+Left"), "cmd+alt+left");
-  assert.equal(normalize("cmd++"), "cmd++");
+  assert.equal(normalize("cmd++"), "cmd+=");
   assert.equal(normalize("cmd+plus"), "cmd+=");
   assert.equal(normalize("ctrl+Tab"), "ctrl+tab");
   assert.equal(normalize("cmd+cmd+k"), null);
@@ -19,12 +19,15 @@ test("normalizes names, aliases and modifier order", () => {
 
 test("matches a key by its place and by what it types", () => {
   // Swedish layout: ⌥ 9 types ], but the key in the place of ] still matches cmd+shift+].
-  assert.deepEqual(eventCombos(ev("å", "BracketLeft", { meta: true, shift: true })), ["cmd+shift+[", "cmd+shift+å"]);
+  assert.deepEqual(eventCombos(ev("å", "BracketLeft", { meta: true, shift: true })), ["cmd+shift+å", "cmd+shift+["]);
   assert.deepEqual(eventCombos(ev("K", "KeyK", { meta: true, shift: true })), ["cmd+shift+k"]);
   assert.deepEqual(eventCombos(ev("Tab", "Tab", { ctrl: true })), ["ctrl+tab"]);
   assert.deepEqual(eventCombos(ev("ArrowLeft", "ArrowLeft", { meta: true, alt: true, shift: true })), ["cmd+alt+shift+left"]);
-  assert.deepEqual(eventCombos(ev("+", "Equal", { meta: true, shift: true })), ["cmd+shift+=", "cmd+shift++"]);
+  assert.deepEqual(eventCombos(ev("+", "Equal", { meta: true, shift: true })), ["cmd+shift+="]);
   assert.deepEqual(eventCombos(ev("1", "Digit1", { meta: true })), ["cmd+1"]);
+  // Swedish layout: + and - sit where US has - and /.
+  assert.deepEqual(eventCombos(ev("+", "Minus", { meta: true })), ["cmd+=", "cmd+-"]);
+  assert.deepEqual(eventCombos(ev("-", "Slash", { meta: true })), ["cmd+-", "cmd+/"]);
 });
 
 test("strips comments and trailing commas, not inside strings", () => {

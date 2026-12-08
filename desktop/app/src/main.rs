@@ -5,6 +5,7 @@ mod keys;
 // Built everywhere so a Linux build checks it; only macOS shows it.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod menu;
+mod zoom;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -30,7 +31,7 @@ struct AppState {
     ports: Ports,
     dist: Dist,
     control_dir: PathBuf,
-    /// Holds `open_at_start`: connect to this machine when the app starts.
+    /// Holds `open_at_start` (connect to this machine when the app starts) and `zoom_level`.
     settings: PathBuf,
     /// This run of the app, for the hub to tell its forwards from another app's.
     instance: String,
@@ -210,6 +211,10 @@ fn open_window(app: &AppHandle, host: &str, port: u16, url: &str) {
         // The window shows only its hub; links to GitLab and the like go to the browser.
         .on_navigation(move |url| {
             let ours = url.host_str() == Some("127.0.0.1") && url.port() == Some(port);
+            if let (true, Some(how)) = (ours, zoom::request(url)) {
+                zoom::step(&opener, &how);
+                return false;
+            }
             if !ours && url.scheme() != "about" {
                 let _ = opener.opener().open_url(url.as_str(), None::<&str>);
             }
@@ -222,6 +227,7 @@ fn open_window(app: &AppHandle, host: &str, port: u16, url: &str) {
         .build();
     match built {
         Ok(w) => {
+            zoom::apply(app, &w);
             publish(app);
             // Else the launcher comes forward with the host window each time the app is activated.
             // Only macOS can bring it back: from the Dock or the menu.

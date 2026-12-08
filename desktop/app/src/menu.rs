@@ -25,7 +25,17 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         .quit()
         .build()?;
     let edit = SubmenuBuilder::new(app, "Edit").undo().redo().separator().cut().copy().paste().select_all().build()?;
-    let view = SubmenuBuilder::new(app, "View").item(&item("reload", "Reload Page", "Cmd+Shift+R")?).separator().fullscreen().build()?;
+    // The page binds the zoom keys: it reads them by the character typed, which a menu cannot.
+    let plain = |id: &str, text: &str| MenuItemBuilder::new(text).id(id).build(app);
+    let view = SubmenuBuilder::new(app, "View")
+        .item(&item("reload", "Reload Page", "Cmd+Shift+R")?)
+        .separator()
+        .item(&plain("zoom-in", "Zoom In")?)
+        .item(&plain("zoom-out", "Zoom Out")?)
+        .item(&plain("zoom-reset", "Actual Size")?)
+        .separator()
+        .fullscreen()
+        .build()?;
     let window = SubmenuBuilder::new(app, "Window")
         .minimize()
         .maximize()
@@ -43,6 +53,7 @@ pub fn on_event(app: &AppHandle, event: MenuEvent) {
             let _ = app.opener().open_path(path, None::<&str>);
         }
         "hosts" => crate::show_launcher(app),
+        id @ ("zoom-in" | "zoom-out" | "zoom-reset") => crate::zoom::step(app, &id["zoom-".len()..]),
         "reload" => {
             if let Some(w) = focused().filter(|w| w.label().starts_with("host-")) {
                 let _ = w.eval("location.reload()");

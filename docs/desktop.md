@@ -88,8 +88,12 @@ browser keeps most of them for itself; the app gives them to the page. ⌘/ show
 | ⌘B / ⌘⌥B | Sidebar / side panel |
 | ⌘⇧↵ | Focus mode |
 | ⌘⇧A / ⌘⇧I / ⌘⇧L | Go to agents / insights / GitLab |
-| ⌘= / ⌘- / ⌘0 | Terminal text bigger / smaller / default |
+| ⌘+ / ⌘- / ⌘0 | Zoom in / zoom out / actual size |
 | ⌘, / ⌘/ | Settings / keyboard shortcuts |
+
+Zoom changes the whole window, as in VS Code, and every host window keeps the same level. The
+terminal's own text size is in Settings; its commands (`terminal.fontBigger`,
+`terminal.fontSmaller`, `terminal.fontReset`) have no keys unless you bind them.
 
 The keys that edit text keep their meaning: ⌘A, ⌘C, ⌘V, ⌘X, ⌘Z, ⌘← and ⌘→ and ⌘⌫. The menu
 bar has the rest: ⌘⇧H shows the hosts, ⌘⇧R reloads the page, ⌘⇧W closes the app window and

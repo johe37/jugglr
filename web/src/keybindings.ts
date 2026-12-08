@@ -8,7 +8,7 @@ const MOD_NAMES: Record<string, (typeof MOD_ORDER)[number]> = {
   shift: "shift", "⇧": "shift",
 };
 const KEY_NAMES: Record<string, string> = {
-  plus: "=", minus: "-", return: "enter", esc: "escape", spacebar: "space",
+  plus: "=", "+": "=", minus: "-", return: "enter", esc: "escape", spacebar: "space",
   arrowleft: "left", arrowright: "right", arrowup: "up", arrowdown: "down",
   "←": "left", "→": "right", "↑": "up", "↓": "down", "↵": "enter", "⌫": "backspace",
 };
@@ -37,16 +37,17 @@ const CODE_KEYS: Record<string, string> = {
 };
 
 /**
- * The names a key event can match: by where the key sits on a US keyboard, so ⌘ ⇧ ] works on
- * layouts that type ] with Option, and by the character it types.
+ * The names a key event can match: first by the character it types, then by where the key sits
+ * on a US keyboard, so ⌘ ⇧ ] works on layouts that type ] with Option. The character goes first:
+ * on a Swedish keyboard the + key sits where US has -.
  */
 export function eventCombos(e: Pick<KeyboardEvent, "key" | "code" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey">): string[] {
   const mods = [e.metaKey && "cmd", e.ctrlKey && "ctrl", e.altKey && "alt", e.shiftKey && "shift"].filter(Boolean).join("+");
   const names = new Set<string>();
   const code = /^Key([A-Z])$/.exec(e.code)?.[1]?.toLowerCase() ?? /^(?:Digit|Numpad)(\d)$/.exec(e.code)?.[1] ?? /^F\d+$/.exec(e.code)?.[0].toLowerCase() ?? CODE_KEYS[e.code];
-  if (code) names.add(code);
   const key = e.key === " " ? "space" : e.key.toLowerCase();
   names.add(KEY_NAMES[key] ?? key);
+  if (code) names.add(code);
   return [...names].map((k) => (mods ? `${mods}+${k}` : k));
 }
 

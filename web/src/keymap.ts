@@ -68,6 +68,9 @@ function fontStep(by: number) {
   setTermFontSize(TERM_SIZES[Math.max(0, Math.min(TERM_SIZES.length - 1, (i < 0 ? TERM_SIZES.indexOf(13) : i) + by))]);
 }
 
+/** The page has no line to the app; the app cancels this navigation and zooms the window. */
+const zoom = (how: "in" | "out" | "reset") => () => location.assign(`/__jugglr/zoom/${how}`);
+
 /** Views that keep state of their own still get their single key, as if typed outside a text field. */
 const press = (key: string, shiftKey = false) => () => forward({ key, shiftKey });
 /** The workspace's Alt keys, which go by tab: a split tab holds several windows. */
@@ -102,6 +105,9 @@ export const COMMANDS: Record<string, Command> = {
   "agent.toggleView": { group: "Workspace", label: "Chat or terminal for an agent", run: press("v") },
   "agent.reply": { group: "Workspace", label: "Write in the chat's reply box", run: press("r") },
   "agent.markDone": { group: "Workspace", label: "Mark the agent done", run: press("m") },
+  "view.zoomIn": { group: "View", label: "Zoom in", run: zoom("in") },
+  "view.zoomOut": { group: "View", label: "Zoom out", run: zoom("out") },
+  "view.zoomReset": { group: "View", label: "Actual size", run: zoom("reset") },
   "terminal.fontBigger": { group: "Terminal", label: "Bigger text", run: () => fontStep(1) },
   "terminal.fontSmaller": { group: "Terminal", label: "Smaller text", run: () => fontStep(-1) },
   "terminal.fontReset": { group: "Terminal", label: "Default text size", run: () => setTermFontSize(13) },
@@ -136,10 +142,10 @@ export const DEFAULT_KEYS: Record<string, string> = {
   "cmd+p": "file.find",
   "cmd+shift+v": "agent.toggleView",
   "cmd+r": "agent.reply",
-  "cmd+=": "terminal.fontBigger",
-  "cmd+shift+=": "terminal.fontBigger",
-  "cmd+-": "terminal.fontSmaller",
-  "cmd+0": "terminal.fontReset",
+  "cmd+=": "view.zoomIn",
+  "cmd+shift+=": "view.zoomIn",
+  "cmd+-": "view.zoomOut",
+  "cmd+0": "view.zoomReset",
 };
 
 const [bindings, setBindings] = createSignal<Map<string, string>>(new Map());
@@ -157,7 +163,7 @@ export function keysFor(command: string): string[] {
 }
 
 /** Held down, these repeat; the others run once per press. */
-const REPEATS = new Set(["window.next", "window.prev", "terminal.fontBigger", "terminal.fontSmaller"]);
+const REPEATS = new Set(["window.next", "window.prev", "view.zoomIn", "view.zoomOut", "terminal.fontBigger", "terminal.fontSmaller"]);
 
 const MODIFIER_KEYS = new Set(["Shift", "Control", "Alt", "Meta", "AltGraph", "CapsLock"]);
 
