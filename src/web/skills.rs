@@ -178,11 +178,69 @@ pub fn list(dir: &str) -> Value {
                 "scope": f.scope,
                 "kind": f.kind,
                 "path": crate::config::shorten(&f.path.to_string_lossy()),
+                "file": f.path.to_string_lossy(),
+                "editable": editable(&f.scope),
                 "text": std::fs::read_to_string(&f.path).unwrap_or_default(),
             })
         })
         .collect();
     json!({ "skills": items })
+}
+
+// A plugin's or claude.ai's skills come back on their next update, so only your own are written.
+fn editable(scope: &str) -> bool {
+    scope == "Project" || scope == "User"
+}
+
+/// Where a new skill goes: the project's repo root, or the user's skills.
+fn skills_dir(dir: &str, scope: &str) -> Result<PathBuf, String> {
+    match scope {
+        "project" => Ok(PathBuf::from(super::model::toplevel(dir).unwrap_or_else(|| dir.to_string())).join(".claude/skills")),
+        "user" => Ok(crate::config::home().join(".claude/skills")),
+        _ => Err(format!("No skills scope {scope}")),
+    }
+}
+
+fn valid_name(name: &str) -> bool {
+    (1..=64).contains(&name.len()) && name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-') && !name.starts_with('-')
+}
+
+fn skill_text(name: &str, description: &str, body: &str) -> String {
+    let description = description.split_whitespace().collect::<Vec<_>>().join(" ").replace('\\', "\\\\").replace('"', "\\\"");
+    format!("---\nname: {name}\ndescription: \"{description}\"\n---\n\n{}\n", body.trim())
+}
+
+/// Write a new SKILL.md; an existing skill of that name is left alone.
+pub fn create(dir: &str, scope: &str, name: &str, description: &str, body: &str) -> Result<PathBuf, String> {
+    if !valid_name(name) {
+        return Err("A skill name has only lowercase letters, digits and hyphens".into());
+    }
+    if description.trim().is_empty() {
+        return Err("Say what the skill does, so Claude knows when to use it".into());
+    }
+    let folder = skills_dir(dir, scope)?.join(name);
+    let path = folder.join("SKILL.md");
+    if path.exists() {
+        return Err(format!("{} exists already", crate::config::shorten(&path.to_string_lossy())));
+    }
+    std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+    std::fs::write(&path, skill_text(name, description, body)).map_err(|e| e.to_string())?;
+    Ok(path)
+}
+
+/// Only your own skills listed for dir can be written. `old` is the text the page loaded;
+/// a file changed since is not overwritten.
+pub fn save(dir: &str, file: &str, old: &str, text: &str) -> Result<(), String> {
+    let path = PathBuf::from(file);
+    if !find(dir).iter().any(|f| f.path == path && editable(&f.scope)) {
+        return Err(format!("{} is not one of your skills here", crate::config::shorten(file)));
+    }
+    if std::fs::read_to_string(&path).unwrap_or_default() != old {
+        return Err("The skill changed since you opened it; reload it first".into());
+    }
+    let tmp = path.with_extension("md.jugglr");
+    std::fs::write(&tmp, text).map_err(|e| e.to_string())?;
+    std::fs::rename(&tmp, &path).map_err(|e| e.to_string())
 }
 
 #[cfg(test)]
@@ -196,6 +254,14 @@ mod tests {
         let f = front("---\ndescription: >\n  Two\n  lines\nuser-invocable: false\n---\n");
         assert_eq!((f.description.as_str(), f.hidden), ("Two lines", true));
         assert_eq!(front("# Review the diff\n\nMore").description, "Review the diff");
+    }
+
+    #[test]
+    fn writes_front_matter_that_reads_back() {
+        let t = skill_text("deploy", "Ship \"it\"\n  to prod", "Run the deploy.\n");
+        assert_eq!(front(&t), Front { name: Some("deploy".into()), description: "Ship \"it\" to prod".into(), hint: String::new(), hidden: false });
+        assert!(t.ends_with("---\n\nRun the deploy.\n"));
+        assert!(valid_name("my-skill2") && !valid_name("My skill") && !valid_name("../x") && !valid_name("-x"));
     }
 
     #[test]

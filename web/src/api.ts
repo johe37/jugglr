@@ -470,6 +470,8 @@ export type Action =
   | { type: "trust"; agent: string; trust: boolean }
   | { type: "deny"; agent: string; pending_tool?: PendingTool | null }
   | { type: "save_memory"; workspace: string; file: string; old: string; text: string }
+  | { type: "create_skill"; workspace: string; scope: "project" | "user"; name: string; description: string; text: string }
+  | { type: "save_skill"; workspace: string; file: string; old: string; text: string }
   | { type: "open_memory"; workspace: string; file: string }
   | { type: "answer"; agent: string; pending_tool: PendingTool; picks: number[][] }
   | { type: "reply"; agent: string; text: string }

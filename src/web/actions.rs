@@ -50,6 +50,9 @@ pub enum Action {
     OpenFile { workspace: String, file: String, line: Option<u32> },
     /// Write an instruction file of the workspace; old is the text the page loaded.
     SaveMemory { workspace: String, file: String, old: String, text: String },
+    /// Write a new skill for the workspace's project, or for the user with scope "user".
+    CreateSkill { workspace: String, scope: String, name: String, description: String, text: String },
+    SaveSkill { workspace: String, file: String, old: String, text: String },
     /// Open an instruction file of the workspace in the editor.
     OpenMemory { workspace: String, file: String },
     SetAgent { command: String },
@@ -604,6 +607,16 @@ pub fn run(hub: &Hub, action: Action) -> Result<Done, String> {
         Action::SaveMemory { workspace, file, old, text } => {
             let ws = hub.snapshot().workspaces.iter().find(|w| w.name == workspace).cloned().ok_or("This workspace is gone")?;
             super::memory::save(&ws.path, &file, &old, &text)?;
+            Ok(said(format!("Saved {}", shorten(&file))))
+        }
+        Action::CreateSkill { workspace, scope, name, description, text } => {
+            let ws = hub.snapshot().workspaces.iter().find(|w| w.name == workspace).cloned().ok_or("This workspace is gone")?;
+            let path = super::skills::create(&ws.path, &scope, name.trim(), &description, &text)?;
+            Ok(said(format!("Made /{} in {}", name.trim(), shorten(&path.to_string_lossy()))))
+        }
+        Action::SaveSkill { workspace, file, old, text } => {
+            let ws = hub.snapshot().workspaces.iter().find(|w| w.name == workspace).cloned().ok_or("This workspace is gone")?;
+            super::skills::save(&ws.path, &file, &old, &text)?;
             Ok(said(format!("Saved {}", shorten(&file))))
         }
         Action::OpenMemory { workspace, file } => {
