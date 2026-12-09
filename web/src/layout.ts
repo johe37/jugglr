@@ -182,8 +182,9 @@ export function resizable(key: string, initial: number, min: number, max: number
     const x0 = e.clientX;
     const w0 = fold?.hidden() ? 0 : width();
     // Captured, so a release over an iframe or outside the window still ends the drag.
-    const el = e.currentTarget as HTMLElement;
-    el.setPointerCapture(e.pointerId);
+    // The listeners sit on window: a fold or a docking change can unmount the handle mid-drag,
+    // and then its own pointerup and lostpointercapture never arrive.
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     const move = (ev: PointerEvent) => {
       if (ev.buttons === 0) return up();
       const w = w0 + dir * (ev.clientX - x0);
@@ -194,17 +195,17 @@ export function resizable(key: string, initial: number, min: number, max: number
       }
       setWidth(clamp(w));
     };
-    const ends = ["pointerup", "pointercancel", "lostpointercapture"] as const;
+    const ends = ["pointerup", "pointercancel"] as const;
     const up = () => {
-      el.removeEventListener("pointermove", move);
-      for (const t of ends) el.removeEventListener(t, up);
+      window.removeEventListener("pointermove", move);
+      for (const t of ends) window.removeEventListener(t, up);
       document.body.style.cursor = "";
       document.body.style.userSelect = "";
       setResizing(false);
       writeStored(key, String(width()));
     };
-    el.addEventListener("pointermove", move);
-    for (const t of ends) el.addEventListener(t, up);
+    window.addEventListener("pointermove", move);
+    for (const t of ends) window.addEventListener(t, up);
     document.body.style.cursor = "col-resize";
     document.body.style.userSelect = "none";
     setResizing(true);
