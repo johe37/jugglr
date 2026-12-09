@@ -732,8 +732,8 @@ export function setComposer(c: Composer | null) {
   openComposer(c);
 }
 export const newChat = () => setComposer({ path: state.chat_dir, chat: true });
-/** The workspace of chat_dir, for questions that belong to no repo. */
-export const chatWorkspace = () => state.workspaces.find((w) => w.path === state.chat_dir);
+/** The workspaces in chat_dir, one per chat, for questions that belong to no repo. */
+export const chatWorkspaces = () => state.workspaces.filter((w) => w.path === state.chat_dir);
 
 /** Close a chat's window. Ask first only when Claude works. */
 export function closeChat(ws: Workspace, w: Win) {

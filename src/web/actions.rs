@@ -304,8 +304,15 @@ fn short_id(a: &Agent) -> Result<String, String> {
     Ok(id[..8.min(id.len())].to_string())
 }
 
-/// The open workspace for path, if any.
+fn is_chat_dir(path: &str) -> bool {
+    tmux::canonical(path) == tmux::canonical(&crate::config::current().chat_dir)
+}
+
+/// The open workspace for path, if any. A chat never shares one with other chats.
 fn open_for(hub: &Hub, path: &str) -> Option<String> {
+    if is_chat_dir(path) {
+        return None;
+    }
     let real = tmux::canonical(path);
     hub.snapshot().workspaces.iter().find(|w| tmux::canonical(&w.path) == real).map(|w| w.name.clone())
 }
@@ -319,7 +326,11 @@ fn workspace_name(path: &str) -> String {
 
 /// A new workspace for path whose first window is kind, and that window's id.
 pub(super) fn new_workspace(path: &str, kind: &str, command: Option<&str>) -> Result<(String, Option<String>), String> {
-    let session = tmux::ensure_workspace_with(path, &workspace_name(path), kind, command)?;
+    let session = if is_chat_dir(path) {
+        tmux::fresh_workspace(path, "chat", kind, command)?
+    } else {
+        tmux::ensure_workspace_with(path, &workspace_name(path), kind, command)?
+    };
     let w = tmux::call(&["list-windows", "-t", &format!("={session}:"), "-F", "#{window_id}"])?.lines().next().map(String::from);
     Ok((session, w))
 }

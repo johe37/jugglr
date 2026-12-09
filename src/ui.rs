@@ -1629,7 +1629,7 @@ const HELP: &[(&str, &str)] = &[
     ("b", "new branch from the workspace's branch, in its own worktree, with an agent"),
     ("B", "merge that branch back into the branch it came from (rebases first if needed)"),
     ("c / t / e", "new agent / terminal / nvim in the workspace"),
-    ("C", "new chat: the agent in the chats workspace (chat_dir), outside any repo"),
+    ("C", "new chat: the agent in a workspace of its own in chat_dir, outside any repo"),
     ("A", "choose the agent: Claude Code (default), codex, gemini, aider, …"),
     ("x", "close the agent, terminal or workspace; a b branch's worktree goes too"),
     ("R", "rename the workspace"),

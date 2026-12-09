@@ -1074,7 +1074,7 @@ impl App {
         self.modal = Some(Modal::Confirm { question, then: Box::new(then), yes: false, done: Some(done) });
     }
 
-    /// Open the agent in the chats workspace, for questions that belong to no repo.
+    /// Open the agent in a new workspace of its own in chat_dir, for questions that belong to no repo.
     fn new_chat(&mut self) {
         let path = self.cfg.chat_dir.clone();
         if let Err(e) = std::fs::create_dir_all(&path) {
@@ -1082,15 +1082,8 @@ impl App {
         }
         let (command, window) = (crate::agent::command(), crate::agent::name());
         let spare = tmux::spare_for(&path, Some(&command));
-        let real = tmux::canonical(&path);
-        let r = match self.snap.workspaces.iter().find(|w| tmux::canonical(&w.path) == real) {
-            Some(ws) => tmux::new_window(&ws.name, &path, &window, Some(&command), spare.as_deref()),
-            None => {
-                let taken: Vec<String> = self.snap.workspaces.iter().map(|w| w.name.clone()).collect();
-                let name = tmux::unique_session_name(&basename(&path), &taken);
-                tmux::create_workspace(&name, &path, &window, Some(&command), spare.as_deref())
-            }
-        };
+        let name = tmux::unique_session_name("chat", &tmux::taken_names());
+        let r = tmux::create_workspace(&name, &path, &window, Some(&command), spare.as_deref());
         self.finish(r);
     }
 

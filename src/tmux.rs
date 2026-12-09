@@ -610,6 +610,14 @@ pub fn ensure_workspace_with(path: &str, name: &str, window: &str, command: Opti
     Ok(name)
 }
 
+/// A new workspace at path, never an open one: each chat gets its own, so its window bar shows only that chat.
+pub fn fresh_workspace(path: &str, name: &str, window: &str, command: Option<&str>) -> Result<String, String> {
+    crate::agent::require(command)?;
+    let name = unique_session_name(name, &taken_names());
+    run_chain(&create_commands(&name, path, window, command, None))?;
+    Ok(name)
+}
+
 /// Open a review checkout as a workspace with window in it, and switch to it. For Claude, the review prompt is typed but not sent.
 /// A checkout that already has a workspace is only switched to.
 /// Go to the workspace for dir, or open one named name with a window of this kind; Claude gets prompt typed in, if any.

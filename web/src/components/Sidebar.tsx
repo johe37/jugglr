@@ -1,7 +1,7 @@
 import { type JSX, For, Show, createMemo, createRoot, createSignal, onCleanup } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import type { Agent, ClosedWorkspace, Status, UsageWindow, Win, Workspace } from "../api";
-import { act, agentRoute, chatWorkspace, readStored, writeStored, closeChat, closeDiff, pinDiff, diffId, diffLabel, diffTabs, closeWindow, closeWorkspace, connection, creating, go, href, now, isBusy, newChat, openPalette, reopen, route, setComposer, setPrefix, setSettingsOpen, state, store, type Route } from "../store";
+import { act, agentRoute, chatWorkspaces, readStored, writeStored, closeChat, closeDiff, pinDiff, diffId, diffLabel, diffTabs, closeWindow, closeWorkspace, connection, creating, go, href, now, isBusy, newChat, openPalette, reopen, route, setComposer, setPrefix, setSettingsOpen, state, store, type Route } from "../store";
 import { setSidebarNav, showFiveHour, showTokens, showWeekly, sidebarHidden, sidebarNav, tabsMode, toggleSidebarHidden, type SidebarItem } from "../settings";
 import { MenuItem, Popup } from "./Commits";
 import { alive, keyText, cls, tokens, until, worst } from "../util";
@@ -190,18 +190,18 @@ const { workspaces, nesting, chats, closedItems, workspaceAgents, chatAgents } =
   // The same wrapper for the same store object, so <For> keeps its rows when a list is rebuilt,
   // as it is on any agent's status change.
   const chatRows = new WeakMap<Win, { ws: Workspace; win: Win }>();
-  const chats = createMemo(() => {
-    const ws = chatWorkspace();
-    if (!ws) return [];
-    return ws.windows
-      .filter((w) => w.kind === "agent")
-      .map((win) => {
-        let row = chatRows.get(win);
-        if (row?.ws !== ws) chatRows.set(win, (row = { ws, win }));
-        return row;
-      });
-  });
-  // Closing the last chat closes the chats workspace too; its chats show under Chats instead.
+  const chats = createMemo(() =>
+    chatWorkspaces().flatMap((ws) =>
+      ws.windows
+        .filter((w) => w.kind === "agent")
+        .map((win) => {
+          let row = chatRows.get(win);
+          if (row?.ws !== ws) chatRows.set(win, (row = { ws, win }));
+          return row;
+        }),
+    ),
+  );
+  // Closing a chat closes its workspace too; its chats show under Chats instead.
   const closed = createMemo(() => state.closed.filter((c) => c.path !== state.chat_dir));
   const closedChats = createMemo(() =>
     state.agents.filter((a) => a.id && !a.workspace && !alive(a.status) && a.path === state.chat_dir),
